@@ -1,0 +1,108 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Awing.EnvironmentControl.App.ViewModels"
+        x:Class="Awing.EnvironmentControl.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Width="1600"
+        Height="920"
+        MinWidth="1280"
+        MinHeight="760"
+        Title="{Binding Title}"
+        Background="#F4F1E8">
+  <Grid RowDefinitions="Auto,*">
+    <Border Padding="18"
+            Background="#DDE6D5"
+            BorderBrush="#93A785"
+            BorderThickness="0,0,0,1">
+      <StackPanel Spacing="6">
+        <TextBlock FontSize="28"
+                   FontWeight="Bold"
+                   Foreground="#2D3A22"
+                   Text="{Binding Title}" />
+        <TextBlock FontSize="15"
+                   Foreground="#415237"
+                   Text="{Binding Summary}" />
+        <TextBlock FontSize="12"
+                   Foreground="#5B6D4F"
+                   TextWrapping="Wrap"
+                   Text="{Binding Status}" />
+      </StackPanel>
+    </Border>
+
+    <ScrollViewer Grid.Row="1" Margin="14">
+      <ItemsControl ItemsSource="{Binding Sections}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:BusinessSectionViewModel">
+            <StackPanel Margin="0,0,0,18" Spacing="12">
+              <Border Padding="10"
+                      Background="#C9D9BE"
+                      BorderBrush="#93A785"
+                      BorderThickness="1"
+                      CornerRadius="10">
+                <TextBlock FontSize="24"
+                           FontWeight="Bold"
+                           Foreground="#2D3A22"
+                           Text="{Binding Title}" />
+              </Border>
+
+              <ItemsControl ItemsSource="{Binding Groups}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:BusinessGroupViewModel">
+                    <Border Margin="0,0,0,14"
+                            Padding="12"
+                            Background="#FCFBF7"
+                            BorderBrush="#D0C6B8"
+                            BorderThickness="1"
+                            CornerRadius="10">
+                      <StackPanel Spacing="10">
+                        <TextBlock FontSize="20"
+                                   FontWeight="SemiBold"
+                                   Foreground="#394928"
+                                   Text="{Binding Header}" />
+                        <Border BorderBrush="#D8D3C7"
+                                BorderThickness="1"
+                                CornerRadius="8">
+                          <Grid RowDefinitions="Auto,*">
+                            <Grid ColumnDefinitions="480,*" Background="#EDE7D8">
+                              <TextBlock Margin="10,8"
+                                         FontWeight="Bold"
+                                         Text="Property" />
+                              <TextBlock Grid.Column="1"
+                                         Margin="10,8"
+                                         FontWeight="Bold"
+                                         Text="Value" />
+                            </Grid>
+
+                            <ScrollViewer Grid.Row="1" MaxHeight="420">
+                              <ItemsControl ItemsSource="{Binding Rows}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:BusinessPropertyRowViewModel">
+                                    <Border BorderBrush="#EEE8DD" BorderThickness="0,0,0,1">
+                                      <Grid ColumnDefinitions="480,*">
+                                        <TextBlock Margin="10,8"
+                                                   TextWrapping="Wrap"
+                                                   Text="{Binding PropertyPath}" />
+                                        <TextBlock Grid.Column="1"
+                                                   Margin="10,8"
+                                                   TextWrapping="Wrap"
+                                                   Text="{Binding Value}" />
+                                      </Grid>
+                                    </Border>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </ScrollViewer>
+                          </Grid>
+                        </Border>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </Grid>
+</Window>

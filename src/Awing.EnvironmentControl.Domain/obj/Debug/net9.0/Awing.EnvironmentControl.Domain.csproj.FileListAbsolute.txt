@@ -1,0 +1,11 @@
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Domain\bin\Debug\net9.0\Awing.EnvironmentControl.Domain.deps.json
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Domain\bin\Debug\net9.0\Awing.EnvironmentControl.Domain.dll
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Domain\bin\Debug\net9.0\Awing.EnvironmentControl.Domain.pdb
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Domain\obj\Debug\net9.0\Awing.EnvironmentControl.Domain.GeneratedMSBuildEditorConfig.editorconfig
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Domain\obj\Debug\net9.0\Awing.EnvironmentControl.Domain.AssemblyInfoInputs.cache
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Domain\obj\Debug\net9.0\Awing.EnvironmentControl.Domain.AssemblyInfo.cs
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Domain\obj\Debug\net9.0\Awing.EnvironmentControl.Domain.csproj.CoreCompileInputs.cache
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Domain\obj\Debug\net9.0\Awing.EnvironmentControl.Domain.dll
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Domain\obj\Debug\net9.0\refint\Awing.EnvironmentControl.Domain.dll
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Domain\obj\Debug\net9.0\Awing.EnvironmentControl.Domain.pdb
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Domain\obj\Debug\net9.0\ref\Awing.EnvironmentControl.Domain.dll

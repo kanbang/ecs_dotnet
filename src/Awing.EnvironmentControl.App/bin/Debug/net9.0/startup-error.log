@@ -1,0 +1,13 @@
+﻿System.InvalidCastException: Unable to cast object of type 'System.Int32' to type 'System.Double'.
+   at lambda_method41(Closure, Object, Object)
+   at LiteDB.BsonMapper.DeserializeObject(EntityMapper entity, Object obj, BsonDocument value)
+   at LiteDB.BsonMapper.Deserialize(Type type, BsonValue value)
+   at LiteDB.BsonMapper.DeserializeObject(EntityMapper entity, Object obj, BsonDocument value)
+   at LiteDB.BsonMapper.Deserialize(Type type, BsonValue value)
+   at LiteDB.LiteQueryable`1.<ToEnumerable>b__27_2(BsonDocument x)
+   at System.Linq.Enumerable.IEnumerableSelectIterator`2.TryGetFirst(Boolean& found)
+   at System.Linq.Enumerable.First[TSource](IEnumerable`1 source)
+   at Awing.EnvironmentControl.Infrastructure.EnvironmentControlConfigurationRepository.Load(String databasePath) in E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\EnvironmentControlConfigurationRepository.cs:line 18
+   at Awing.EnvironmentControl.App.ViewModels.MainWindowViewModel.CreateDefault() in E:\tfs\ESC\codex\src\Awing.EnvironmentControl.App\ViewModels\MainWindowViewModel.cs:line 28
+   at Awing.EnvironmentControl.App.Views.MainWindow..ctor() in E:\tfs\ESC\codex\src\Awing.EnvironmentControl.App\Views\MainWindow.axaml.cs:line 11
+   at Awing.EnvironmentControl.App.App.OnFrameworkInitializationCompleted() in E:\tfs\ESC\codex\src\Awing.EnvironmentControl.App\App.axaml.cs:line 24

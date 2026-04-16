@@ -1,0 +1,15 @@
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\obj\Debug\net9.0\Awing.EnvironmentControl.Infrastructure.csproj.AssemblyReference.cache
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\obj\Debug\net9.0\Awing.EnvironmentControl.Infrastructure.GeneratedMSBuildEditorConfig.editorconfig
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\obj\Debug\net9.0\Awing.EnvironmentControl.Infrastructure.AssemblyInfoInputs.cache
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\obj\Debug\net9.0\Awing.EnvironmentControl.Infrastructure.AssemblyInfo.cs
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\obj\Debug\net9.0\Awing.EnvironmentControl.Infrastructure.csproj.CoreCompileInputs.cache
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\bin\Debug\net9.0\Awing.EnvironmentControl.Infrastructure.deps.json
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\bin\Debug\net9.0\Awing.EnvironmentControl.Infrastructure.dll
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\bin\Debug\net9.0\Awing.EnvironmentControl.Infrastructure.pdb
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\bin\Debug\net9.0\Awing.EnvironmentControl.Domain.dll
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\bin\Debug\net9.0\Awing.EnvironmentControl.Domain.pdb
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\obj\Debug\net9.0\Awing.En.4E7E87A4.Up2Date
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\obj\Debug\net9.0\Awing.EnvironmentControl.Infrastructure.dll
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\obj\Debug\net9.0\refint\Awing.EnvironmentControl.Infrastructure.dll
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\obj\Debug\net9.0\Awing.EnvironmentControl.Infrastructure.pdb
+E:\tfs\ESC\codex\src\Awing.EnvironmentControl.Infrastructure\obj\Debug\net9.0\ref\Awing.EnvironmentControl.Infrastructure.dll

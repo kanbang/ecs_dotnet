@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "dgSpecHash": "vV5yguRmf7E=",
+  "success": true,
+  "projectFilePath": "E:\\tfs\\ESC\\codex\\src\\Awing.EnvironmentControl.Inspector\\Awing.EnvironmentControl.Inspector.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\kanba\\.nuget\\packages\\litedb\\5.0.21\\litedb.5.0.21.nupkg.sha512",
+    "C:\\Users\\kanba\\.nuget\\packages\\system.buffers\\4.5.1\\system.buffers.4.5.1.nupkg.sha512"
+  ],
+  "logs": []
+}
