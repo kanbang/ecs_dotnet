@@ -9,8 +9,6 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Awing.EnvironmentControl.In
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Awing.EnvironmentControl.App", "src\Awing.EnvironmentControl.App\Awing.EnvironmentControl.App.csproj", "{3D1BBCEF-795D-420A-95A0-9D22D3B8A80B}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Awing.EnvironmentControl.Inspector", "src\Awing.EnvironmentControl.Inspector\Awing.EnvironmentControl.Inspector.csproj", "{7DE435D7-8E5F-40C4-A2F4-1201D6461222}"
-EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -29,10 +27,6 @@ Global
 		{3D1BBCEF-795D-420A-95A0-9D22D3B8A80B}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{3D1BBCEF-795D-420A-95A0-9D22D3B8A80B}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{3D1BBCEF-795D-420A-95A0-9D22D3B8A80B}.Release|Any CPU.Build.0 = Release|Any CPU
-		{7DE435D7-8E5F-40C4-A2F4-1201D6461222}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{7DE435D7-8E5F-40C4-A2F4-1201D6461222}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{7DE435D7-8E5F-40C4-A2F4-1201D6461222}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{7DE435D7-8E5F-40C4-A2F4-1201D6461222}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
