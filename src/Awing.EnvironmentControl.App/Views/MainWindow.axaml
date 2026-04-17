@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui"
+﻿<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Awing.EnvironmentControl.App.ViewModels"
         x:Class="Awing.EnvironmentControl.App.Views.MainWindow"
@@ -7,50 +7,85 @@
         Height="960"
         MinWidth="1400"
         MinHeight="800"
-        Title="{Binding Title}">
+        Title="{Binding Title}"
+        Background="#F5F1E8">
+  <Window.Styles>
+    <Style Selector="Border.section-card">
+      <Setter Property="BorderBrush" Value="#CFC6B5" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="#FFFDF8" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+    <Style Selector="Border.table-frame">
+      <Setter Property="BorderBrush" Value="#D7D0C3" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="#FFFDF8" />
+    </Style>
+    <Style Selector="Border.table-row">
+      <Setter Property="BorderBrush" Value="#E3DDD1" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="TextBlock.header-cell">
+      <Setter Property="Margin" Value="6" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.body-cell">
+      <Setter Property="Margin" Value="6" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.section-title">
+      <Setter Property="FontSize" Value="18" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+  </Window.Styles>
+
   <Grid RowDefinitions="Auto,*">
-    <StackPanel Margin="16" Spacing="4">
-      <TextBlock FontSize="26" FontWeight="Bold" Text="{Binding Title}" />
-      <TextBlock Text="{Binding Summary}" />
-      <TextBlock FontSize="12" Text="{Binding Status}" />
-    </StackPanel>
+    <Border Margin="12,12,12,0" Padding="14" BorderBrush="#CFC6B5" BorderThickness="1" CornerRadius="10" Background="#E8E1D2">
+      <StackPanel Spacing="4">
+        <TextBlock FontSize="26" FontWeight="Bold" Text="{Binding Title}" />
+        <TextBlock Text="{Binding Summary}" />
+        <TextBlock FontSize="12" Text="{Binding Status}" />
+      </StackPanel>
+    </Border>
 
     <TabControl Grid.Row="1" Margin="12">
       <TabItem Header="环境输入">
         <ScrollViewer Margin="8">
-          <StackPanel Spacing="12">
-            <Grid ColumnDefinitions="170,190,170,190" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-              <TextBlock Margin="0,6,0,0" Text="测试日龄" />
-              <TextBox Grid.Column="1" Text="{Binding EnvironmentInput.DayAge}" />
-              <TextBlock Grid.Column="2" Margin="0,6,0,0" Text="测试存栏" />
-              <TextBox Grid.Column="3" Text="{Binding EnvironmentInput.CurrentQuantity}" />
-
-              <TextBlock Grid.Row="1" Margin="0,6,0,0" Text="室外温度 (°C)" />
-              <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding EnvironmentInput.OutdoorTemperature}" />
-              <TextBlock Grid.Row="1" Grid.Column="2" Margin="0,6,0,0" Text="舍内平均温度 (°C)" />
-              <TextBox Grid.Row="1" Grid.Column="3" Text="{Binding EnvironmentInput.IndoorAverageTemperature}" />
-
-              <TextBlock Grid.Row="2" Margin="0,6,0,0" Text="舍内湿度 (%)" />
-              <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding EnvironmentInput.IndoorHumidity}" />
-              <TextBlock Grid.Row="2" Grid.Column="2" Margin="0,6,0,0" Text="CO2 (ppm)" />
-              <TextBox Grid.Row="2" Grid.Column="3" Text="{Binding EnvironmentInput.CO2}" />
-
-              <TextBlock Grid.Row="3" Margin="0,6,0,0" Text="NH3 (ppm)" />
-              <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding EnvironmentInput.NH3}" />
-              <TextBlock Grid.Row="3" Grid.Column="2" Margin="0,6,0,0" Text="静压/负压 (Pa)" />
-              <TextBox Grid.Row="3" Grid.Column="3" Text="{Binding EnvironmentInput.Pressure}" />
-
-              <CheckBox Grid.Row="4" Content="白天场景" IsChecked="{Binding EnvironmentInput.IsDaytime}" />
-              <CheckBox Grid.Row="4" Grid.Column="1" Content="加热开启" IsChecked="{Binding EnvironmentInput.HeatingActive}" />
-              <CheckBox Grid.Row="4" Grid.Column="2" Content="允许除湿" IsChecked="{Binding EnvironmentInput.AllowDehumidification}" />
-              <CheckBox Grid.Row="4" Grid.Column="3" Content="允许纵向通风" IsChecked="{Binding EnvironmentInput.AllowLongitudinalVentilation}" />
-            </Grid>
-            <CheckBox Content="湿帘开启" IsChecked="{Binding EnvironmentInput.WetCurtainActive}" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Content="重新解析" Click="RefreshScenario_Click" />
-              <Button Content="恢复默认" Click="ResetScenario_Click" />
+          <Border Classes="section-card">
+            <StackPanel Spacing="12">
+              <TextBlock Classes="section-title" Text="测试场景输入" />
+              <Grid ColumnDefinitions="170,190,170,190" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                <TextBlock Margin="0,6,0,0" Text="测试日龄" />
+                <TextBox Grid.Column="1" Margin="0,2,12,2" Text="{Binding EnvironmentInput.DayAge}" />
+                <TextBlock Grid.Column="2" Margin="0,6,0,0" Text="测试存栏" />
+                <TextBox Grid.Column="3" Margin="0,2,0,2" Text="{Binding EnvironmentInput.CurrentQuantity}" />
+                <TextBlock Grid.Row="1" Margin="0,6,0,0" Text="室外温度 (°C)" />
+                <TextBox Grid.Row="1" Grid.Column="1" Margin="0,2,12,2" Text="{Binding EnvironmentInput.OutdoorTemperature}" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Margin="0,6,0,0" Text="舍内平均温度 (°C)" />
+                <TextBox Grid.Row="1" Grid.Column="3" Margin="0,2,0,2" Text="{Binding EnvironmentInput.IndoorAverageTemperature}" />
+                <TextBlock Grid.Row="2" Margin="0,6,0,0" Text="舍内湿度 (%)" />
+                <TextBox Grid.Row="2" Grid.Column="1" Margin="0,2,12,2" Text="{Binding EnvironmentInput.IndoorHumidity}" />
+                <TextBlock Grid.Row="2" Grid.Column="2" Margin="0,6,0,0" Text="CO2 (ppm)" />
+                <TextBox Grid.Row="2" Grid.Column="3" Margin="0,2,0,2" Text="{Binding EnvironmentInput.CO2}" />
+                <TextBlock Grid.Row="3" Margin="0,6,0,0" Text="NH3 (ppm)" />
+                <TextBox Grid.Row="3" Grid.Column="1" Margin="0,2,12,2" Text="{Binding EnvironmentInput.NH3}" />
+                <TextBlock Grid.Row="3" Grid.Column="2" Margin="0,6,0,0" Text="静压 / 负压 (Pa)" />
+                <TextBox Grid.Row="3" Grid.Column="3" Margin="0,2,0,2" Text="{Binding EnvironmentInput.Pressure}" />
+                <CheckBox Grid.Row="4" Content="白天场景" IsChecked="{Binding EnvironmentInput.IsDaytime}" />
+                <CheckBox Grid.Row="4" Grid.Column="1" Content="加热开启" IsChecked="{Binding EnvironmentInput.HeatingActive}" />
+                <CheckBox Grid.Row="4" Grid.Column="2" Content="允许除湿" IsChecked="{Binding EnvironmentInput.AllowDehumidification}" />
+                <CheckBox Grid.Row="4" Grid.Column="3" Content="允许纵向通风" IsChecked="{Binding EnvironmentInput.AllowLongitudinalVentilation}" />
+              </Grid>
+              <CheckBox Content="湿帘开启" IsChecked="{Binding EnvironmentInput.WetCurtainActive}" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="重新解析" Click="RefreshScenario_Click" />
+                <Button Content="恢复默认" Click="ResetScenario_Click" />
+              </StackPanel>
             </StackPanel>
-          </StackPanel>
+          </Border>
         </ScrollViewer>
       </TabItem>
 
@@ -59,21 +94,37 @@
           <ItemsControl ItemsSource="{Binding ParameterGroups}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:BusinessGroupViewModel">
-                <StackPanel Margin="0,0,0,12" Spacing="6">
-                  <TextBlock FontSize="18" FontWeight="Bold" Text="{Binding Header}" />
-                  <ItemsControl ItemsSource="{Binding Rows}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:BusinessPropertyRowViewModel">
-                        <Grid ColumnDefinitions="240,360,360,*">
-                          <TextBlock Margin="6" TextWrapping="Wrap" Text="{Binding BusinessMeaning}" />
-                          <TextBlock Grid.Column="1" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                          <TextBlock Grid.Column="2" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                          <TextBlock Grid.Column="3" Margin="6" TextWrapping="Wrap" Text="{Binding Value}" />
-                        </Grid>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
+                <Border Classes="section-card" Margin="0,0,0,12">
+                  <StackPanel Spacing="8">
+                    <TextBlock Classes="section-title" Text="{Binding Header}" />
+                    <Border Classes="table-frame">
+                      <StackPanel Spacing="0">
+                        <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                          <Grid ColumnDefinitions="240,360,360,*">
+                            <TextBlock Classes="header-cell" Text="中文业务含义" />
+                            <TextBlock Grid.Column="1" Classes="header-cell" Text="数据结构路径" />
+                            <TextBlock Grid.Column="2" Classes="header-cell" Text="数据库位置" />
+                            <TextBlock Grid.Column="3" Classes="header-cell" Text="原始值" />
+                          </Grid>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:BusinessPropertyRowViewModel">
+                              <Border Classes="table-row">
+                                <Grid ColumnDefinitions="240,360,360,*">
+                                  <TextBlock Classes="body-cell" Text="{Binding BusinessMeaning}" />
+                                  <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding StructurePath}" />
+                                  <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                                  <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding Value}" />
+                                </Grid>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -82,131 +133,267 @@
 
       <TabItem Header="气体规则">
         <ScrollViewer Margin="8">
-          <ItemsControl ItemsSource="{Binding GasRuleRows}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:GasRuleRowViewModel">
-                <Border Margin="0,0,0,10" Padding="8" BorderThickness="1">
-                  <Grid ColumnDefinitions="160,100,100,120,120,120,120,120,120,*">
-                    <TextBlock Text="{Binding GasType}" />
-                    <TextBlock Grid.Column="1" Text="{Binding StartDayAge}" />
-                    <TextBlock Grid.Column="2" Text="{Binding StopDayAge}" />
-                    <TextBlock Grid.Column="3" Text="{Binding UpperLimitDeviation}" />
-                    <TextBlock Grid.Column="4" Text="{Binding ExceedUpperLimitAirVolumeAdd}" />
-                    <TextBlock Grid.Column="5" Text="{Binding LowerLimitDeviation}" />
-                    <TextBlock Grid.Column="6" Text="{Binding UnderUpperLimitAirVolumeReduce}" />
-                    <TextBlock Grid.Column="7" Text="{Binding NormallyOpen}" />
-                    <TextBlock Grid.Column="8" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                    <TextBlock Grid.Column="9" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <Border Classes="table-frame">
+            <StackPanel Spacing="0">
+              <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="110,90,90,90,90,100,100,100,100,80,220,*">
+                  <TextBlock Classes="header-cell" Text="气体类型" />
+                  <TextBlock Grid.Column="1" Classes="header-cell" Text="开始日龄" />
+                  <TextBlock Grid.Column="2" Classes="header-cell" Text="结束日龄" />
+                  <TextBlock Grid.Column="3" Classes="header-cell" Text="开始时间" />
+                  <TextBlock Grid.Column="4" Classes="header-cell" Text="结束时间" />
+                  <TextBlock Grid.Column="5" Classes="header-cell" Text="上限偏差" />
+                  <TextBlock Grid.Column="6" Classes="header-cell" Text="超上限增风" />
+                  <TextBlock Grid.Column="7" Classes="header-cell" Text="下限偏差" />
+                  <TextBlock Grid.Column="8" Classes="header-cell" Text="低限减风" />
+                  <TextBlock Grid.Column="9" Classes="header-cell" Text="常开" />
+                  <TextBlock Grid.Column="10" Classes="header-cell" Text="数据结构路径" />
+                  <TextBlock Grid.Column="11" Classes="header-cell" Text="数据库位置" />
+                </Grid>
+              </Border>
+              <ItemsControl ItemsSource="{Binding GasRuleRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:GasRuleRowViewModel">
+                    <Border Classes="table-row">
+                      <Grid ColumnDefinitions="110,90,90,90,90,100,100,100,100,80,220,*">
+                        <TextBlock Classes="body-cell" Text="{Binding GasType}" />
+                        <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding StartDayAge}" />
+                        <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding StopDayAge}" />
+                        <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding StartTime}" />
+                        <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding StopTime}" />
+                        <TextBlock Grid.Column="5" Classes="body-cell" Text="{Binding UpperLimitDeviation}" />
+                        <TextBlock Grid.Column="6" Classes="body-cell" Text="{Binding ExceedUpperLimitAirVolumeAdd}" />
+                        <TextBlock Grid.Column="7" Classes="body-cell" Text="{Binding LowerLimitDeviation}" />
+                        <TextBlock Grid.Column="8" Classes="body-cell" Text="{Binding UnderUpperLimitAirVolumeReduce}" />
+                        <TextBlock Grid.Column="9" Classes="body-cell" Text="{Binding NormallyOpen}" />
+                        <TextBlock Grid.Column="10" Classes="body-cell" Text="{Binding StructurePath}" />
+                        <TextBlock Grid.Column="11" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
         </ScrollViewer>
       </TabItem>
-
       <TabItem Header="日龄曲线">
         <TabControl Margin="8">
           <TabItem Header="通风曲线">
             <ScrollViewer>
-              <ItemsControl ItemsSource="{Binding DayAgeVentilationRows}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:DayAgeVentilationRowViewModel">
-                    <Grid ColumnDefinitions="80,100,100,100,100,280,*">
-                      <TextBlock Margin="6" Text="{Binding DayAge}" />
-                      <TextBlock Grid.Column="1" Margin="6" Text="{Binding TranVentMinValue}" />
-                      <TextBlock Grid.Column="2" Margin="6" Text="{Binding TranVentMaxValue}" />
-                      <TextBlock Grid.Column="3" Margin="6" Text="{Binding MaxValueLimit}" />
-                      <TextBlock Grid.Column="4" Margin="6" Text="{Binding LongVentLevelLimit}" />
-                      <TextBlock Grid.Column="5" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                      <TextBlock Grid.Column="6" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <Border Classes="section-card">
+                <StackPanel Spacing="8">
+                  <TextBlock Classes="section-title" Text="日龄通风曲线" />
+                  <Border Classes="table-frame">
+                    <StackPanel Spacing="0">
+                      <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                        <Grid ColumnDefinitions="80,100,100,100,110,280,*">
+                          <TextBlock Classes="header-cell" Text="日龄" />
+                          <TextBlock Grid.Column="1" Classes="header-cell" Text="过渡最小风量" />
+                          <TextBlock Grid.Column="2" Classes="header-cell" Text="过渡最大风量" />
+                          <TextBlock Grid.Column="3" Classes="header-cell" Text="最大值限制" />
+                          <TextBlock Grid.Column="4" Classes="header-cell" Text="纵向档位限制" />
+                          <TextBlock Grid.Column="5" Classes="header-cell" Text="数据结构路径" />
+                          <TextBlock Grid.Column="6" Classes="header-cell" Text="数据库位置" />
+                        </Grid>
+                      </Border>
+                      <ItemsControl ItemsSource="{Binding DayAgeVentilationRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DayAgeVentilationRowViewModel">
+                            <Border Classes="table-row">
+                              <Grid ColumnDefinitions="80,100,100,100,110,280,*">
+                                <TextBlock Classes="body-cell" Text="{Binding DayAge}" />
+                                <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding TranVentMinValue}" />
+                                <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding TranVentMaxValue}" />
+                                <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding MaxValueLimit}" />
+                                <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding LongVentLevelLimit}" />
+                                <TextBlock Grid.Column="5" Classes="body-cell" Text="{Binding StructurePath}" />
+                                <TextBlock Grid.Column="6" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
             </ScrollViewer>
           </TabItem>
+
           <TabItem Header="呼吸量曲线">
             <ScrollViewer>
-              <ItemsControl ItemsSource="{Binding DayAgeRespiratoryRows}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:DayAgeRespiratoryRowViewModel">
-                    <Grid ColumnDefinitions="80,100,100,320,*">
-                      <TextBlock Margin="6" Text="{Binding DayAge}" />
-                      <TextBlock Grid.Column="1" Margin="6" Text="{Binding OutdoorTemp}" />
-                      <TextBlock Grid.Column="2" Margin="6" Text="{Binding TargetValue}" />
-                      <TextBlock Grid.Column="3" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                      <TextBlock Grid.Column="4" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <Border Classes="section-card">
+                <StackPanel Spacing="8">
+                  <TextBlock Classes="section-title" Text="日龄呼吸量曲线明细" />
+                  <Border Classes="table-frame">
+                    <StackPanel Spacing="0">
+                      <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                        <Grid ColumnDefinitions="80,100,100,320,*">
+                          <TextBlock Classes="header-cell" Text="日龄" />
+                          <TextBlock Grid.Column="1" Classes="header-cell" Text="室外温度" />
+                          <TextBlock Grid.Column="2" Classes="header-cell" Text="目标值" />
+                          <TextBlock Grid.Column="3" Classes="header-cell" Text="数据结构路径" />
+                          <TextBlock Grid.Column="4" Classes="header-cell" Text="数据库位置" />
+                        </Grid>
+                      </Border>
+                      <ItemsControl ItemsSource="{Binding DayAgeRespiratoryRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DayAgeRespiratoryRowViewModel">
+                            <Border Classes="table-row">
+                              <Grid ColumnDefinitions="80,100,100,320,*">
+                                <TextBlock Classes="body-cell" Text="{Binding DayAge}" />
+                                <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding OutdoorTemp}" />
+                                <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding TargetValue}" />
+                                <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding StructurePath}" />
+                                <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
             </ScrollViewer>
           </TabItem>
+
           <TabItem Header="温度曲线">
             <ScrollViewer>
-              <ItemsControl ItemsSource="{Binding DayAgeTemperatureRows}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:DayAgeTemperatureRowViewModel">
-                    <Grid ColumnDefinitions="80,90,90,90,90,90,90,90,90,280,*">
-                      <TextBlock Margin="6" Text="{Binding DayAge}" />
-                      <TextBlock Grid.Column="1" Margin="6" Text="{Binding TargetTemperature}" />
-                      <TextBlock Grid.Column="2" Margin="6" Text="{Binding ComfortTemperature}" />
-                      <TextBlock Grid.Column="3" Margin="6" Text="{Binding LowAlarmTemperature}" />
-                      <TextBlock Grid.Column="4" Margin="6" Text="{Binding UpperAlarmTemperature}" />
-                      <TextBlock Grid.Column="5" Margin="6" Text="{Binding LongUpperAlarmTemperature}" />
-                      <TextBlock Grid.Column="6" Margin="6" Text="{Binding StartHeatingTemperature}" />
-                      <TextBlock Grid.Column="7" Margin="6" Text="{Binding StartLongWindTemperature}" />
-                      <TextBlock Grid.Column="8" Margin="6" Text="{Binding StartRefrigerationTemperature}" />
-                      <TextBlock Grid.Column="9" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                      <TextBlock Grid.Column="10" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <Border Classes="section-card">
+                <StackPanel Spacing="8">
+                  <TextBlock Classes="section-title" Text="日龄温度曲线" />
+                  <Border Classes="table-frame">
+                    <StackPanel Spacing="0">
+                      <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                        <Grid ColumnDefinitions="80,90,90,90,90,90,90,90,90,280,*">
+                          <TextBlock Classes="header-cell" Text="日龄" />
+                          <TextBlock Grid.Column="1" Classes="header-cell" Text="目标温度" />
+                          <TextBlock Grid.Column="2" Classes="header-cell" Text="舒适温度" />
+                          <TextBlock Grid.Column="3" Classes="header-cell" Text="低温报警" />
+                          <TextBlock Grid.Column="4" Classes="header-cell" Text="高温报警" />
+                          <TextBlock Grid.Column="5" Classes="header-cell" Text="纵向高温报警" />
+                          <TextBlock Grid.Column="6" Classes="header-cell" Text="开始加热" />
+                          <TextBlock Grid.Column="7" Classes="header-cell" Text="开始纵向" />
+                          <TextBlock Grid.Column="8" Classes="header-cell" Text="开始制冷" />
+                          <TextBlock Grid.Column="9" Classes="header-cell" Text="数据结构路径" />
+                          <TextBlock Grid.Column="10" Classes="header-cell" Text="数据库位置" />
+                        </Grid>
+                      </Border>
+                      <ItemsControl ItemsSource="{Binding DayAgeTemperatureRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DayAgeTemperatureRowViewModel">
+                            <Border Classes="table-row">
+                              <Grid ColumnDefinitions="80,90,90,90,90,90,90,90,90,280,*">
+                                <TextBlock Classes="body-cell" Text="{Binding DayAge}" />
+                                <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding TargetTemperature}" />
+                                <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding ComfortTemperature}" />
+                                <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding LowAlarmTemperature}" />
+                                <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding UpperAlarmTemperature}" />
+                                <TextBlock Grid.Column="5" Classes="body-cell" Text="{Binding LongUpperAlarmTemperature}" />
+                                <TextBlock Grid.Column="6" Classes="body-cell" Text="{Binding StartHeatingTemperature}" />
+                                <TextBlock Grid.Column="7" Classes="body-cell" Text="{Binding StartLongWindTemperature}" />
+                                <TextBlock Grid.Column="8" Classes="body-cell" Text="{Binding StartRefrigerationTemperature}" />
+                                <TextBlock Grid.Column="9" Classes="body-cell" Text="{Binding StructurePath}" />
+                                <TextBlock Grid.Column="10" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
             </ScrollViewer>
           </TabItem>
+
           <TabItem Header="环境曲线">
             <ScrollViewer>
-              <ItemsControl ItemsSource="{Binding DayAgeWeatherRows}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:DayAgeWeatherRowViewModel">
-                    <Grid ColumnDefinitions="80,90,90,90,90,90,90,90,280,*">
-                      <TextBlock Margin="6" Text="{Binding DayAge}" />
-                      <TextBlock Grid.Column="1" Margin="6" Text="{Binding HumidityHeatCompCoefficient}" />
-                      <TextBlock Grid.Column="2" Margin="6" Text="{Binding AirCoolingCompCoefficient}" />
-                      <TextBlock Grid.Column="3" Margin="6" Text="{Binding CO2UpperLimit}" />
-                      <TextBlock Grid.Column="4" Margin="6" Text="{Binding CO2LowerLimit}" />
-                      <TextBlock Grid.Column="5" Margin="6" Text="{Binding NH3UpperLimit}" />
-                      <TextBlock Grid.Column="6" Margin="6" Text="{Binding HeatStressIndex}" />
-                      <TextBlock Grid.Column="7" Margin="6" Text="{Binding TargetHumidity}" />
-                      <TextBlock Grid.Column="8" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                      <TextBlock Grid.Column="9" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <Border Classes="section-card">
+                <StackPanel Spacing="8">
+                  <TextBlock Classes="section-title" Text="日龄环境曲线" />
+                  <Border Classes="table-frame">
+                    <StackPanel Spacing="0">
+                      <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                        <Grid ColumnDefinitions="80,90,90,90,90,90,90,90,280,*">
+                          <TextBlock Classes="header-cell" Text="日龄" />
+                          <TextBlock Grid.Column="1" Classes="header-cell" Text="湿热补偿" />
+                          <TextBlock Grid.Column="2" Classes="header-cell" Text="风冷补偿" />
+                          <TextBlock Grid.Column="3" Classes="header-cell" Text="CO2上限" />
+                          <TextBlock Grid.Column="4" Classes="header-cell" Text="CO2下限" />
+                          <TextBlock Grid.Column="5" Classes="header-cell" Text="NH3上限" />
+                          <TextBlock Grid.Column="6" Classes="header-cell" Text="热应激指数" />
+                          <TextBlock Grid.Column="7" Classes="header-cell" Text="目标湿度" />
+                          <TextBlock Grid.Column="8" Classes="header-cell" Text="数据结构路径" />
+                          <TextBlock Grid.Column="9" Classes="header-cell" Text="数据库位置" />
+                        </Grid>
+                      </Border>
+                      <ItemsControl ItemsSource="{Binding DayAgeWeatherRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DayAgeWeatherRowViewModel">
+                            <Border Classes="table-row">
+                              <Grid ColumnDefinitions="80,90,90,90,90,90,90,90,280,*">
+                                <TextBlock Classes="body-cell" Text="{Binding DayAge}" />
+                                <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding HumidityHeatCompCoefficient}" />
+                                <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding AirCoolingCompCoefficient}" />
+                                <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding CO2UpperLimit}" />
+                                <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding CO2LowerLimit}" />
+                                <TextBlock Grid.Column="5" Classes="body-cell" Text="{Binding NH3UpperLimit}" />
+                                <TextBlock Grid.Column="6" Classes="body-cell" Text="{Binding HeatStressIndex}" />
+                                <TextBlock Grid.Column="7" Classes="body-cell" Text="{Binding TargetHumidity}" />
+                                <TextBlock Grid.Column="8" Classes="body-cell" Text="{Binding StructurePath}" />
+                                <TextBlock Grid.Column="9" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
             </ScrollViewer>
           </TabItem>
+
           <TabItem Header="体重曲线">
             <ScrollViewer>
-              <ItemsControl ItemsSource="{Binding DayAgeWeightRows}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:DayAgeWeightRowViewModel">
-                    <Grid ColumnDefinitions="80,120,280,*">
-                      <TextBlock Margin="6" Text="{Binding DayAge}" />
-                      <TextBlock Grid.Column="1" Margin="6" Text="{Binding Weight}" />
-                      <TextBlock Grid.Column="2" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                      <TextBlock Grid.Column="3" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <Border Classes="section-card">
+                <StackPanel Spacing="8">
+                  <TextBlock Classes="section-title" Text="日龄体重曲线" />
+                  <Border Classes="table-frame">
+                    <StackPanel Spacing="0">
+                      <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                        <Grid ColumnDefinitions="80,120,280,*">
+                          <TextBlock Classes="header-cell" Text="日龄" />
+                          <TextBlock Grid.Column="1" Classes="header-cell" Text="体重" />
+                          <TextBlock Grid.Column="2" Classes="header-cell" Text="数据结构路径" />
+                          <TextBlock Grid.Column="3" Classes="header-cell" Text="数据库位置" />
+                        </Grid>
+                      </Border>
+                      <ItemsControl ItemsSource="{Binding DayAgeWeightRows}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:DayAgeWeightRowViewModel">
+                            <Border Classes="table-row">
+                              <Grid ColumnDefinitions="80,120,280,*">
+                                <TextBlock Classes="body-cell" Text="{Binding DayAge}" />
+                                <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding Weight}" />
+                                <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding StructurePath}" />
+                                <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
             </ScrollViewer>
           </TabItem>
         </TabControl>
       </TabItem>
-
       <TabItem Header="通风档位">
         <TabControl Margin="8">
           <TabItem Header="过渡通风">
@@ -214,80 +401,199 @@
               <ItemsControl ItemsSource="{Binding TransitionalLevelCards}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:VentilationLevelCardViewModel">
-                    <StackPanel Margin="0,0,0,14" Spacing="6">
-                      <TextBlock FontSize="18" FontWeight="Bold" Text="{Binding Header}" />
-                      <TextBlock Text="{Binding Summary}" />
-                      <TextBlock FontWeight="Bold" Text="定频风机列表" />
-                      <ItemsControl ItemsSource="{Binding FixedFans}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="vm:FixedFanRowViewModel">
-                            <Grid ColumnDefinitions="180,120,180,320,*">
-                              <TextBlock Margin="6" Text="{Binding Name}" />
-                              <TextBlock Grid.Column="1" Margin="6" Text="{Binding TotalAirVolume}" />
-                              <TextBlock Grid.Column="2" Margin="6" Text="{Binding OperatingMode}" />
-                              <TextBlock Grid.Column="3" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                              <TextBlock Grid.Column="4" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                            </Grid>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                      <TextBlock FontWeight="Bold" Text="变频风机列表" />
-                      <ItemsControl ItemsSource="{Binding VariableFans}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="vm:VariableFanRowViewModel">
-                            <Grid ColumnDefinitions="180,180,120,320,*">
-                              <TextBlock Margin="6" Text="{Binding Name}" />
-                              <TextBlock Grid.Column="1" Margin="6" Text="{Binding ModelName}" />
-                              <TextBlock Grid.Column="2" Margin="6" Text="{Binding OpenFrequency}" />
-                              <TextBlock Grid.Column="3" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                              <TextBlock Grid.Column="4" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                            </Grid>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </StackPanel>
+                    <Border Classes="section-card" Margin="0,0,0,14">
+                      <StackPanel Spacing="10">
+                        <TextBlock Classes="section-title" Text="{Binding Header}" />
+                        <TextBlock Text="{Binding Summary}" />
+                        <TextBlock FontWeight="Bold" Text="档位概览" />
+                        <Border Classes="table-frame">
+                          <StackPanel Spacing="0">
+                            <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                              <Grid ColumnDefinitions="240,360,360,*">
+                                <TextBlock Classes="header-cell" Text="中文业务含义" />
+                                <TextBlock Grid.Column="1" Classes="header-cell" Text="数据结构路径" />
+                                <TextBlock Grid.Column="2" Classes="header-cell" Text="数据库位置" />
+                                <TextBlock Grid.Column="3" Classes="header-cell" Text="原始值" />
+                              </Grid>
+                            </Border>
+                            <ItemsControl ItemsSource="{Binding OverviewRows}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BusinessPropertyRowViewModel">
+                                  <Border Classes="table-row">
+                                    <Grid ColumnDefinitions="240,360,360,*">
+                                      <TextBlock Classes="body-cell" Text="{Binding BusinessMeaning}" />
+                                      <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding StructurePath}" />
+                                      <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                                      <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding Value}" />
+                                    </Grid>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </Border>
+                        <TextBlock FontWeight="Bold" Text="定频风机列表" />
+                        <Border Classes="table-frame">
+                          <StackPanel Spacing="0">
+                            <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                              <Grid ColumnDefinitions="180,120,180,320,*">
+                                <TextBlock Classes="header-cell" Text="名称" />
+                                <TextBlock Grid.Column="1" Classes="header-cell" Text="总风量" />
+                                <TextBlock Grid.Column="2" Classes="header-cell" Text="运行模式" />
+                                <TextBlock Grid.Column="3" Classes="header-cell" Text="数据结构路径" />
+                                <TextBlock Grid.Column="4" Classes="header-cell" Text="数据库位置" />
+                              </Grid>
+                            </Border>
+                            <ItemsControl ItemsSource="{Binding FixedFans}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:FixedFanRowViewModel">
+                                  <Border Classes="table-row">
+                                    <Grid ColumnDefinitions="180,120,180,320,*">
+                                      <TextBlock Classes="body-cell" Text="{Binding Name}" />
+                                      <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding TotalAirVolume}" />
+                                      <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding OperatingMode}" />
+                                      <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding StructurePath}" />
+                                      <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                                    </Grid>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </Border>
+                        <TextBlock FontWeight="Bold" Text="变频风机列表" />
+                        <Border Classes="table-frame">
+                          <StackPanel Spacing="0">
+                            <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                              <Grid ColumnDefinitions="180,180,120,320,*">
+                                <TextBlock Classes="header-cell" Text="名称" />
+                                <TextBlock Grid.Column="1" Classes="header-cell" Text="型号" />
+                                <TextBlock Grid.Column="2" Classes="header-cell" Text="开启频率" />
+                                <TextBlock Grid.Column="3" Classes="header-cell" Text="数据结构路径" />
+                                <TextBlock Grid.Column="4" Classes="header-cell" Text="数据库位置" />
+                              </Grid>
+                            </Border>
+                            <ItemsControl ItemsSource="{Binding VariableFans}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:VariableFanRowViewModel">
+                                  <Border Classes="table-row">
+                                    <Grid ColumnDefinitions="180,180,120,320,*">
+                                      <TextBlock Classes="body-cell" Text="{Binding Name}" />
+                                      <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding ModelName}" />
+                                      <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding OpenFrequency}" />
+                                      <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding StructurePath}" />
+                                      <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                                    </Grid>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </Border>
+                      </StackPanel>
+                    </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
           </TabItem>
+
           <TabItem Header="纵向通风">
             <ScrollViewer>
               <ItemsControl ItemsSource="{Binding LongitudinalLevelCards}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:VentilationLevelCardViewModel">
-                    <StackPanel Margin="0,0,0,14" Spacing="6">
-                      <TextBlock FontSize="18" FontWeight="Bold" Text="{Binding Header}" />
-                      <TextBlock Text="{Binding Summary}" />
-                      <TextBlock FontWeight="Bold" Text="定频风机列表" />
-                      <ItemsControl ItemsSource="{Binding FixedFans}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="vm:FixedFanRowViewModel">
-                            <Grid ColumnDefinitions="180,120,180,320,*">
-                              <TextBlock Margin="6" Text="{Binding Name}" />
-                              <TextBlock Grid.Column="1" Margin="6" Text="{Binding TotalAirVolume}" />
-                              <TextBlock Grid.Column="2" Margin="6" Text="{Binding OperatingMode}" />
-                              <TextBlock Grid.Column="3" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                              <TextBlock Grid.Column="4" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                            </Grid>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                      <TextBlock FontWeight="Bold" Text="变频风机列表" />
-                      <ItemsControl ItemsSource="{Binding VariableFans}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="vm:VariableFanRowViewModel">
-                            <Grid ColumnDefinitions="180,180,120,320,*">
-                              <TextBlock Margin="6" Text="{Binding Name}" />
-                              <TextBlock Grid.Column="1" Margin="6" Text="{Binding ModelName}" />
-                              <TextBlock Grid.Column="2" Margin="6" Text="{Binding OpenFrequency}" />
-                              <TextBlock Grid.Column="3" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                              <TextBlock Grid.Column="4" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                            </Grid>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </StackPanel>
+                    <Border Classes="section-card" Margin="0,0,0,14">
+                      <StackPanel Spacing="10">
+                        <TextBlock Classes="section-title" Text="{Binding Header}" />
+                        <TextBlock Text="{Binding Summary}" />
+                        <TextBlock FontWeight="Bold" Text="档位概览" />
+                        <Border Classes="table-frame">
+                          <StackPanel Spacing="0">
+                            <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                              <Grid ColumnDefinitions="240,360,360,*">
+                                <TextBlock Classes="header-cell" Text="中文业务含义" />
+                                <TextBlock Grid.Column="1" Classes="header-cell" Text="数据结构路径" />
+                                <TextBlock Grid.Column="2" Classes="header-cell" Text="数据库位置" />
+                                <TextBlock Grid.Column="3" Classes="header-cell" Text="原始值" />
+                              </Grid>
+                            </Border>
+                            <ItemsControl ItemsSource="{Binding OverviewRows}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BusinessPropertyRowViewModel">
+                                  <Border Classes="table-row">
+                                    <Grid ColumnDefinitions="240,360,360,*">
+                                      <TextBlock Classes="body-cell" Text="{Binding BusinessMeaning}" />
+                                      <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding StructurePath}" />
+                                      <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                                      <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding Value}" />
+                                    </Grid>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </Border>
+                        <TextBlock FontWeight="Bold" Text="定频风机列表" />
+                        <Border Classes="table-frame">
+                          <StackPanel Spacing="0">
+                            <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                              <Grid ColumnDefinitions="180,120,180,320,*">
+                                <TextBlock Classes="header-cell" Text="名称" />
+                                <TextBlock Grid.Column="1" Classes="header-cell" Text="总风量" />
+                                <TextBlock Grid.Column="2" Classes="header-cell" Text="运行模式" />
+                                <TextBlock Grid.Column="3" Classes="header-cell" Text="数据结构路径" />
+                                <TextBlock Grid.Column="4" Classes="header-cell" Text="数据库位置" />
+                              </Grid>
+                            </Border>
+                            <ItemsControl ItemsSource="{Binding FixedFans}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:FixedFanRowViewModel">
+                                  <Border Classes="table-row">
+                                    <Grid ColumnDefinitions="180,120,180,320,*">
+                                      <TextBlock Classes="body-cell" Text="{Binding Name}" />
+                                      <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding TotalAirVolume}" />
+                                      <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding OperatingMode}" />
+                                      <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding StructurePath}" />
+                                      <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                                    </Grid>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </Border>
+                        <TextBlock FontWeight="Bold" Text="变频风机列表" />
+                        <Border Classes="table-frame">
+                          <StackPanel Spacing="0">
+                            <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                              <Grid ColumnDefinitions="180,180,120,320,*">
+                                <TextBlock Classes="header-cell" Text="名称" />
+                                <TextBlock Grid.Column="1" Classes="header-cell" Text="型号" />
+                                <TextBlock Grid.Column="2" Classes="header-cell" Text="开启频率" />
+                                <TextBlock Grid.Column="3" Classes="header-cell" Text="数据结构路径" />
+                                <TextBlock Grid.Column="4" Classes="header-cell" Text="数据库位置" />
+                              </Grid>
+                            </Border>
+                            <ItemsControl ItemsSource="{Binding VariableFans}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:VariableFanRowViewModel">
+                                  <Border Classes="table-row">
+                                    <Grid ColumnDefinitions="180,180,120,320,*">
+                                      <TextBlock Classes="body-cell" Text="{Binding Name}" />
+                                      <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding ModelName}" />
+                                      <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding OpenFrequency}" />
+                                      <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding StructurePath}" />
+                                      <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                                    </Grid>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </Border>
+                      </StackPanel>
+                    </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
@@ -295,30 +601,75 @@
           </TabItem>
         </TabControl>
       </TabItem>
-
       <TabItem Header="风机组">
         <ScrollViewer Margin="8">
           <ItemsControl ItemsSource="{Binding FanUnitGroupCards}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:FanUnitGroupCardViewModel">
-                <StackPanel Margin="0,0,0,14" Spacing="6">
-                  <TextBlock FontSize="18" FontWeight="Bold" Text="{Binding Header}" />
-                  <TextBlock Text="{Binding Summary}" />
-                  <ItemsControl ItemsSource="{Binding FanSettings}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:FanSettingRowViewModel">
-                        <Grid ColumnDefinitions="180,140,180,120,320,*">
-                          <TextBlock Margin="6" Text="{Binding SlotName}" />
-                          <TextBlock Grid.Column="1" Margin="6" Text="{Binding FanCode}" />
-                          <TextBlock Grid.Column="2" Margin="6" Text="{Binding FanName}" />
-                          <TextBlock Grid.Column="3" Margin="6" Text="{Binding AirVolume}" />
-                          <TextBlock Grid.Column="4" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                          <TextBlock Grid.Column="5" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                        </Grid>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
+                <Border Classes="section-card" Margin="0,0,0,14">
+                  <StackPanel Spacing="10">
+                    <TextBlock Classes="section-title" Text="{Binding Header}" />
+                    <TextBlock Text="{Binding Summary}" />
+                    <TextBlock FontWeight="Bold" Text="风机组概览" />
+                    <Border Classes="table-frame">
+                      <StackPanel Spacing="0">
+                        <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                          <Grid ColumnDefinitions="240,360,360,*">
+                            <TextBlock Classes="header-cell" Text="中文业务含义" />
+                            <TextBlock Grid.Column="1" Classes="header-cell" Text="数据结构路径" />
+                            <TextBlock Grid.Column="2" Classes="header-cell" Text="数据库位置" />
+                            <TextBlock Grid.Column="3" Classes="header-cell" Text="原始值" />
+                          </Grid>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding OverviewRows}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:BusinessPropertyRowViewModel">
+                              <Border Classes="table-row">
+                                <Grid ColumnDefinitions="240,360,360,*">
+                                  <TextBlock Classes="body-cell" Text="{Binding BusinessMeaning}" />
+                                  <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding StructurePath}" />
+                                  <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                                  <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding Value}" />
+                                </Grid>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                    <TextBlock FontWeight="Bold" Text="风机列表" />
+                    <Border Classes="table-frame">
+                      <StackPanel Spacing="0">
+                        <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                          <Grid ColumnDefinitions="180,140,180,120,320,*">
+                            <TextBlock Classes="header-cell" Text="槽位名称" />
+                            <TextBlock Grid.Column="1" Classes="header-cell" Text="风机编码" />
+                            <TextBlock Grid.Column="2" Classes="header-cell" Text="风机名称" />
+                            <TextBlock Grid.Column="3" Classes="header-cell" Text="风量" />
+                            <TextBlock Grid.Column="4" Classes="header-cell" Text="数据结构路径" />
+                            <TextBlock Grid.Column="5" Classes="header-cell" Text="数据库位置" />
+                          </Grid>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding FanSettings}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:FanSettingRowViewModel">
+                              <Border Classes="table-row">
+                                <Grid ColumnDefinitions="180,140,180,120,320,*">
+                                  <TextBlock Classes="body-cell" Text="{Binding SlotName}" />
+                                  <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding FanCode}" />
+                                  <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding FanName}" />
+                                  <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding AirVolume}" />
+                                  <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding StructurePath}" />
+                                  <TextBlock Grid.Column="5" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                                </Grid>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -327,38 +678,75 @@
 
       <TabItem Header="搅拌风机">
         <ScrollViewer Margin="8">
-          <StackPanel Spacing="10">
-            <ItemsControl ItemsSource="{Binding StirringFanOverviewRows}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:BusinessPropertyRowViewModel">
-                  <Grid ColumnDefinitions="240,360,360,*">
-                    <TextBlock Margin="6" TextWrapping="Wrap" Text="{Binding BusinessMeaning}" />
-                    <TextBlock Grid.Column="1" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                    <TextBlock Grid.Column="2" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                    <TextBlock Grid.Column="3" Margin="6" TextWrapping="Wrap" Text="{Binding Value}" />
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <ItemsControl ItemsSource="{Binding StirringFanCards}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:StructuredCardViewModel">
-                  <StackPanel Margin="0,0,0,14" Spacing="6">
-                    <TextBlock FontSize="18" FontWeight="Bold" Text="{Binding Header}" />
-                    <TextBlock Text="{Binding Summary}" />
-                    <ItemsControl ItemsSource="{Binding Rows}">
+          <StackPanel Spacing="12">
+            <Border Classes="section-card">
+              <StackPanel Spacing="8">
+                <TextBlock Classes="section-title" Text="搅拌风机总览" />
+                <Border Classes="table-frame">
+                  <StackPanel Spacing="0">
+                    <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                      <Grid ColumnDefinitions="240,360,360,*">
+                        <TextBlock Classes="header-cell" Text="中文业务含义" />
+                        <TextBlock Grid.Column="1" Classes="header-cell" Text="数据结构路径" />
+                        <TextBlock Grid.Column="2" Classes="header-cell" Text="数据库位置" />
+                        <TextBlock Grid.Column="3" Classes="header-cell" Text="原始值" />
+                      </Grid>
+                    </Border>
+                    <ItemsControl ItemsSource="{Binding StirringFanOverviewRows}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:BusinessPropertyRowViewModel">
-                          <Grid ColumnDefinitions="240,360,360,*">
-                            <TextBlock Margin="6" TextWrapping="Wrap" Text="{Binding BusinessMeaning}" />
-                            <TextBlock Grid.Column="1" Margin="6" TextWrapping="Wrap" Text="{Binding StructurePath}" />
-                            <TextBlock Grid.Column="2" Margin="6" TextWrapping="Wrap" Text="{Binding DatabaseLocation}" />
-                            <TextBlock Grid.Column="3" Margin="6" TextWrapping="Wrap" Text="{Binding Value}" />
-                          </Grid>
+                          <Border Classes="table-row">
+                            <Grid ColumnDefinitions="240,360,360,*">
+                              <TextBlock Classes="body-cell" Text="{Binding BusinessMeaning}" />
+                              <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding StructurePath}" />
+                              <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                              <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding Value}" />
+                            </Grid>
+                          </Border>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </StackPanel>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <TextBlock Classes="section-title" Text="搅拌风机明细（StirringFanItemConfiguration）" />
+            <ItemsControl ItemsSource="{Binding StirringFanCards}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:StructuredCardViewModel">
+                  <Border Classes="section-card" Margin="0,0,0,14">
+                    <StackPanel Spacing="8">
+                      <TextBlock Classes="section-title" Text="{Binding Header}" />
+                      <TextBlock Text="{Binding Summary}" />
+                      <Border Classes="table-frame">
+                        <StackPanel Spacing="0">
+                          <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                            <Grid ColumnDefinitions="240,360,360,*">
+                              <TextBlock Classes="header-cell" Text="中文业务含义" />
+                              <TextBlock Grid.Column="1" Classes="header-cell" Text="数据结构路径" />
+                              <TextBlock Grid.Column="2" Classes="header-cell" Text="数据库位置" />
+                              <TextBlock Grid.Column="3" Classes="header-cell" Text="原始值" />
+                            </Grid>
+                          </Border>
+                          <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:BusinessPropertyRowViewModel">
+                                <Border Classes="table-row">
+                                  <Grid ColumnDefinitions="240,360,360,*">
+                                    <TextBlock Classes="body-cell" Text="{Binding BusinessMeaning}" />
+                                    <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding StructurePath}" />
+                                    <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding DatabaseLocation}" />
+                                    <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding Value}" />
+                                  </Grid>
+                                </Border>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </Border>
+                    </StackPanel>
+                  </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -371,24 +759,43 @@
           <ItemsControl ItemsSource="{Binding ResolvedGroups}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:ResolvedGroupViewModel">
-                <StackPanel Margin="0,0,0,14" Spacing="6">
-                  <TextBlock FontSize="18" FontWeight="Bold" Text="{Binding Header}" />
-                  <ItemsControl ItemsSource="{Binding Rows}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:ResolvedValueRowViewModel">
-                        <Grid ColumnDefinitions="180,120,70,260,260,120,*">
-                          <TextBlock Margin="6" TextWrapping="Wrap" Text="{Binding Name}" />
-                          <TextBlock Grid.Column="1" Margin="6" TextWrapping="Wrap" Text="{Binding Value}" />
-                          <TextBlock Grid.Column="2" Margin="6" TextWrapping="Wrap" Text="{Binding Unit}" />
-                          <TextBlock Grid.Column="3" Margin="6" TextWrapping="Wrap" Text="{Binding Formula}" />
-                          <TextBlock Grid.Column="4" Margin="6" TextWrapping="Wrap" Text="{Binding Source}" />
-                          <TextBlock Grid.Column="5" Margin="6" TextWrapping="Wrap" Text="{Binding FunctionName}" />
-                          <TextBlock Grid.Column="6" Margin="6" TextWrapping="Wrap" Text="{Binding Notes}" />
-                        </Grid>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </StackPanel>
+                <Border Classes="section-card" Margin="0,0,0,14">
+                  <StackPanel Spacing="8">
+                    <TextBlock Classes="section-title" Text="{Binding Header}" />
+                    <Border Classes="table-frame">
+                      <StackPanel Spacing="0">
+                        <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                          <Grid ColumnDefinitions="180,120,70,260,260,120,*">
+                            <TextBlock Classes="header-cell" Text="名称" />
+                            <TextBlock Grid.Column="1" Classes="header-cell" Text="数值" />
+                            <TextBlock Grid.Column="2" Classes="header-cell" Text="单位" />
+                            <TextBlock Grid.Column="3" Classes="header-cell" Text="计算公式" />
+                            <TextBlock Grid.Column="4" Classes="header-cell" Text="输入来源" />
+                            <TextBlock Grid.Column="5" Classes="header-cell" Text="函数" />
+                            <TextBlock Grid.Column="6" Classes="header-cell" Text="说明" />
+                          </Grid>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding Rows}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ResolvedValueRowViewModel">
+                              <Border Classes="table-row">
+                                <Grid ColumnDefinitions="180,120,70,260,260,120,*">
+                                  <TextBlock Classes="body-cell" Text="{Binding Name}" />
+                                  <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding Value}" />
+                                  <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding Unit}" />
+                                  <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding Formula}" />
+                                  <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding Source}" />
+                                  <TextBlock Grid.Column="5" Classes="body-cell" Text="{Binding FunctionName}" />
+                                  <TextBlock Grid.Column="6" Classes="body-cell" Text="{Binding Notes}" />
+                                </Grid>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
