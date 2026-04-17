@@ -311,11 +311,18 @@ public sealed class ResolvedValueDescriptor
     public required string Category { get; init; }
     public required string Name { get; init; }
     public required string Value { get; init; }
+    public IReadOnlyList<ResolvedValueItemDescriptor> ValueItems { get; init; } = Array.Empty<ResolvedValueItemDescriptor>();
     public string? Unit { get; init; }
     public required string Formula { get; init; }
     public required string Source { get; init; }
     public required string FunctionName { get; init; }
     public string? Notes { get; init; }
+}
+
+public sealed class ResolvedValueItemDescriptor
+{
+    public required string Name { get; init; }
+    public required string Value { get; init; }
 }
 
 public sealed class StirringFanBusinessConfiguration
@@ -345,7 +352,7 @@ public sealed class StirringFanItemConfiguration
     public int StopDayAge { get; init; }
     public string? StartTime { get; init; }
     public string? StopTime { get; init; }
-    public double StartAirVolume { get; init; }
-    public double StopAirVolume { get; init; }
+    public int StartAirVolume { get; init; }
+    public int StopAirVolume { get; init; }
     public bool NormallyOpen { get; init; }
 }

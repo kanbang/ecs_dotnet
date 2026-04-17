@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.ObjectModel;
 using System.Reflection;
+using Awing.EnvironmentControl.App.Services;
 using Awing.EnvironmentControl.Domain.Models;
 using Awing.EnvironmentControl.Domain.Services;
 using Awing.EnvironmentControl.Infrastructure;
@@ -11,16 +12,31 @@ public sealed class MainWindowViewModel : ViewModelBase
 {
     private readonly EnvironmentControlConfiguration _configuration;
     private readonly EnvironmentControlComputationService _computationService;
+    private readonly ResolvedResultReviewStore _reviewStore;
+    private readonly ResolvedResultReviewDocument _reviewDocument;
+    private readonly FeedbackNoteStore _feedbackStore;
 
     private string _summary = string.Empty;
     private string _status = string.Empty;
+    private string _reviewStatus = string.Empty;
+    private string _feedbackStatus = string.Empty;
+    private string _feedbackText = string.Empty;
 
-    public MainWindowViewModel(EnvironmentControlConfiguration configuration, string databasePath)
+    public MainWindowViewModel(EnvironmentControlConfiguration configuration, string databasePath, string reviewFilePath, string feedbackFilePath)
     {
         _configuration = configuration;
         _computationService = new EnvironmentControlComputationService();
+        _reviewStore = new ResolvedResultReviewStore(reviewFilePath);
+        _reviewDocument = _reviewStore.Load();
+        _feedbackStore = new FeedbackNoteStore(feedbackFilePath);
+        var feedbackDocument = _feedbackStore.Load();
 
         Status = $"数据源: {databasePath}";
+        ReviewFilePath = reviewFilePath;
+        ReviewStatus = $"测试结果文件: {reviewFilePath}";
+        FeedbackFilePath = feedbackFilePath;
+        FeedbackText = feedbackDocument.Content;
+        FeedbackStatus = $"反馈文件: {feedbackFilePath}";
         EnvironmentInput = ScenarioInputViewModel.FromScenario(EnvironmentControlScenarioFactory.CreateDefault(configuration));
 
         Replace(ParameterGroups, BuildParameterGroups(configuration));
@@ -35,6 +51,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         Replace(FanUnitGroupCards, BuildFanUnitGroupCards(configuration));
         Replace(StirringFanOverviewRows, BuildStirringFanOverviewRows(configuration.StirringFan));
         Replace(StirringFanCards, BuildStirringFanCards(configuration.StirringFan));
+        InitializeCurveTests(configuration);
 
         RefreshComputation();
     }
@@ -53,6 +70,27 @@ public sealed class MainWindowViewModel : ViewModelBase
         private set => SetProperty(ref _status, value);
     }
 
+    public string ReviewStatus
+    {
+        get => _reviewStatus;
+        private set => SetProperty(ref _reviewStatus, value);
+    }
+
+    public string FeedbackStatus
+    {
+        get => _feedbackStatus;
+        private set => SetProperty(ref _feedbackStatus, value);
+    }
+
+    public string ReviewFilePath { get; }
+    public string FeedbackFilePath { get; }
+
+    public string FeedbackText
+    {
+        get => _feedbackText;
+        set => SetProperty(ref _feedbackText, value);
+    }
+
     public ScenarioInputViewModel EnvironmentInput { get; }
 
     public ObservableCollection<BusinessGroupViewModel> ParameterGroups { get; } = [];
@@ -62,6 +100,12 @@ public sealed class MainWindowViewModel : ViewModelBase
     public ObservableCollection<DayAgeTemperatureRowViewModel> DayAgeTemperatureRows { get; } = [];
     public ObservableCollection<DayAgeWeatherRowViewModel> DayAgeWeatherRows { get; } = [];
     public ObservableCollection<DayAgeWeightRowViewModel> DayAgeWeightRows { get; } = [];
+    public IReadOnlyList<DayAgeSelectionMode> DayAgeSelectionModes { get; } = Enum.GetValues<DayAgeSelectionMode>();
+    public CurveSelectionTestViewModel VentilationCurveTest { get; } = new();
+    public RespiratoryCurveSelectionTestViewModel RespiratoryCurveTest { get; } = new();
+    public CurveSelectionTestViewModel TemperatureCurveTest { get; } = new();
+    public CurveSelectionTestViewModel WeatherCurveTest { get; } = new();
+    public CurveSelectionTestViewModel WeightCurveTest { get; } = new();
     public ObservableCollection<VentilationLevelCardViewModel> TransitionalLevelCards { get; } = [];
     public ObservableCollection<VentilationLevelCardViewModel> LongitudinalLevelCards { get; } = [];
     public ObservableCollection<FanUnitGroupCardViewModel> FanUnitGroupCards { get; } = [];
@@ -71,13 +115,15 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     public static MainWindowViewModel CreateDefault()
     {
-        var root = ResolveWorkspaceRoot(AppContext.BaseDirectory);
+        var root = ResolveWorkspaceRoot();
         var databasePath = Path.Combine(root, "AwingIoT.db");
+        var reviewFilePath = Path.Combine(root, "TestResults", "resolved-result-reviews.json");
+        var feedbackFilePath = Path.Combine(root, "TestResults", "feedback-notes.json");
 
         var repository = new EnvironmentControlConfigurationRepository();
         var configuration = repository.Load(databasePath);
 
-        return new MainWindowViewModel(configuration, databasePath);
+        return new MainWindowViewModel(configuration, databasePath, reviewFilePath, feedbackFilePath);
     }
 
     public void ResetScenario()
@@ -97,6 +143,124 @@ public sealed class MainWindowViewModel : ViewModelBase
 
         Replace(ResolvedGroups, BuildResolvedGroups(result));
     }
+
+    public void SaveFeedback()
+    {
+        _feedbackStore.Save(new FeedbackNoteDocument
+        {
+            Content = FeedbackText,
+            UpdatedAt = DateTimeOffset.Now
+        });
+
+        FeedbackStatus = $"已保存反馈 ({DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}) - {FeedbackFilePath}";
+    }
+
+    public void RefreshVentilationCurveTest() =>
+        UpdateCurveSelectionTest(
+            VentilationCurveTest,
+            VentilationCurveTest.DayAge,
+            dayAge => _computationService.ResolveVentilationCurve(_configuration, dayAge, VentilationCurveTest.SelectionMode),
+            entry => entry is null
+                ? []
+                :
+                [
+                    new CurveTestResultRowViewModel("命中日龄", entry.DayAge.ToString()),
+                    new CurveTestResultRowViewModel("过渡最小风量", entry.TranVentMinValue.ToString()),
+                    new CurveTestResultRowViewModel("过渡最大风量", entry.TranVentMaxValue.ToString()),
+                    new CurveTestResultRowViewModel("最大值限制", entry.MaxValueLimit.ToString()),
+                    new CurveTestResultRowViewModel("纵向档位限制", entry.LongVentLevelLimit.ToString())
+                ]);
+
+    public void RefreshRespiratoryCurveTest()
+    {
+        if (RespiratoryCurveTest.DayAge is null || !TryParseOutdoorTemperature(RespiratoryCurveTest.OutdoorTemperatureText, out var outdoorTemperature))
+        {
+            RespiratoryCurveTest.Summary = "请输入测试日龄和室外温度。";
+            Replace(RespiratoryCurveTest.ResultRows, []);
+            return;
+        }
+
+        var curve = _computationService.ResolveRespiratoryCurve(
+            _configuration,
+            RespiratoryCurveTest.DayAge.Value,
+            RespiratoryCurveTest.SelectionMode);
+        var point = _computationService.ResolveRespiratoryPoint(
+            _configuration,
+            RespiratoryCurveTest.DayAge.Value,
+            outdoorTemperature,
+            RespiratoryCurveTest.SelectionMode);
+
+        if (curve is null || point is null)
+        {
+            RespiratoryCurveTest.Summary = "未找到可用的呼吸量测试结果。";
+            Replace(RespiratoryCurveTest.ResultRows, []);
+            return;
+        }
+
+        RespiratoryCurveTest.Summary =
+            $"测试日龄 {RespiratoryCurveTest.DayAge.Value} 先按策略 {GetSelectionModeLabel(RespiratoryCurveTest.SelectionMode)} 解析呼吸量日龄曲线，再按室外温度 {FormatScalar(outdoorTemperature)} 计算目标呼吸量。";
+
+        Replace(
+            RespiratoryCurveTest.ResultRows,
+            [
+                new CurveTestResultRowViewModel("解析日龄", curve.DayAge.ToString()),
+                new CurveTestResultRowViewModel("测试室外温度", FormatScalar(outdoorTemperature)),
+                new CurveTestResultRowViewModel("解析室外温度点", point.OutdoorTemp.ToString()),
+                new CurveTestResultRowViewModel("目标呼吸量", FormatScalar(point.TargetValue))
+            ]);
+    }
+
+    public void RefreshTemperatureCurveTest() =>
+        UpdateCurveSelectionTest(
+            TemperatureCurveTest,
+            TemperatureCurveTest.DayAge,
+            dayAge => _computationService.ResolveTemperatureCurve(_configuration, dayAge, TemperatureCurveTest.SelectionMode),
+            entry => entry is null
+                ? []
+                :
+                [
+                    new CurveTestResultRowViewModel("命中日龄", entry.DayAge.ToString()),
+                    new CurveTestResultRowViewModel("目标温度", FormatScalar(entry.TargetTemperature)),
+                    new CurveTestResultRowViewModel("舒适温度", FormatScalar(entry.ComfortTemperature)),
+                    new CurveTestResultRowViewModel("低温报警", FormatScalar(entry.LowAlarmTemperature)),
+                    new CurveTestResultRowViewModel("高温报警", FormatScalar(entry.UpperAlarmTemperature)),
+                    new CurveTestResultRowViewModel("纵向高温报警", FormatScalar(entry.LongUpperAlarmTemperature)),
+                    new CurveTestResultRowViewModel("开始加热", FormatScalar(entry.StartHeatingTemperature)),
+                    new CurveTestResultRowViewModel("开始纵向", FormatScalar(entry.StartLongWindTemperature)),
+                    new CurveTestResultRowViewModel("开始制冷", FormatScalar(entry.StartRefrigerationTemperature))
+                ]);
+
+    public void RefreshWeatherCurveTest() =>
+        UpdateCurveSelectionTest(
+            WeatherCurveTest,
+            WeatherCurveTest.DayAge,
+            dayAge => _computationService.ResolveWeatherCurve(_configuration, dayAge, WeatherCurveTest.SelectionMode),
+            entry => entry is null
+                ? []
+                :
+                [
+                    new CurveTestResultRowViewModel("命中日龄", entry.DayAge.ToString()),
+                    new CurveTestResultRowViewModel("湿热补偿", FormatScalar(entry.HumidityHeatCompCoefficient)),
+                    new CurveTestResultRowViewModel("风冷补偿", FormatScalar(entry.AirCoolingCompCoefficient)),
+                    new CurveTestResultRowViewModel("CO2上限", entry.CO2UpperLimit.ToString()),
+                    new CurveTestResultRowViewModel("CO2下限", entry.CO2LowerLimit.ToString()),
+                    new CurveTestResultRowViewModel("NH3上限", entry.NH3UpperLimit.ToString()),
+                    new CurveTestResultRowViewModel("热应激指数", FormatScalar(entry.HeatStressIndex)),
+                    new CurveTestResultRowViewModel("目标湿度", FormatScalar(entry.TargetHumidity))
+                ]);
+
+    public void RefreshWeightCurveTest() =>
+        UpdateCurveSelectionTest(
+            WeightCurveTest,
+            WeightCurveTest.DayAge,
+            dayAge => _computationService.ResolveWeightCurve(_configuration, dayAge, WeightCurveTest.SelectionMode),
+            entry => entry is null
+                ? []
+                :
+                [
+                    new CurveTestResultRowViewModel("命中日龄", entry.DayAge.ToString()),
+                    new CurveTestResultRowViewModel("体重", FormatScalar(entry.Weight))
+                ]);
 
     private static IReadOnlyList<BusinessGroupViewModel> BuildParameterGroups(EnvironmentControlConfiguration configuration) =>
     [
@@ -186,6 +350,68 @@ public sealed class MainWindowViewModel : ViewModelBase
                 $"DayAgeWeightCurve[{index}]"))
             .ToList();
 
+    private void InitializeCurveTests(EnvironmentControlConfiguration configuration)
+    {
+        var defaultDayAge = configuration.Breeding.DayAge;
+
+        VentilationCurveTest.DayAge = defaultDayAge;
+        VentilationCurveTest.SelectionMode = DayAgeSelectionMode.LinearInterpolation;
+        TemperatureCurveTest.DayAge = defaultDayAge;
+        TemperatureCurveTest.SelectionMode = DayAgeSelectionMode.LinearInterpolation;
+        WeatherCurveTest.DayAge = defaultDayAge;
+        WeatherCurveTest.SelectionMode = DayAgeSelectionMode.LinearInterpolation;
+        WeightCurveTest.DayAge = defaultDayAge;
+        WeightCurveTest.SelectionMode = DayAgeSelectionMode.LinearInterpolation;
+        RespiratoryCurveTest.DayAge = defaultDayAge;
+        RespiratoryCurveTest.OutdoorTemperatureText = "20";
+        RespiratoryCurveTest.SelectionMode = DayAgeSelectionMode.LinearInterpolation;
+
+        RefreshVentilationCurveTest();
+        RefreshRespiratoryCurveTest();
+        RefreshTemperatureCurveTest();
+        RefreshWeatherCurveTest();
+        RefreshWeightCurveTest();
+    }
+
+    private void UpdateCurveSelectionTest<T>(
+        CurveSelectionTestViewModel test,
+        int? dayAge,
+        Func<int, T?> resolver,
+        Func<T?, IReadOnlyList<CurveTestResultRowViewModel>> resultFactory)
+        where T : class
+    {
+        if (dayAge is null)
+        {
+            test.Summary = "请输入测试日龄。";
+            Replace(test.ResultRows, []);
+            return;
+        }
+
+        var entry = resolver(dayAge.Value);
+        if (entry is null)
+        {
+            test.Summary = "未找到可用测试结果。";
+            Replace(test.ResultRows, []);
+            return;
+        }
+
+        test.Summary = $"测试日龄 {dayAge.Value} 按策略 {GetSelectionModeLabel(test.SelectionMode)} 计算完成。";
+        Replace(test.ResultRows, resultFactory(entry));
+    }
+
+    private static string GetSelectionModeLabel(DayAgeSelectionMode mode) =>
+        mode switch
+        {
+            DayAgeSelectionMode.Nearest => "就近",
+            DayAgeSelectionMode.MaxBelowOrEqual => "小于等于取最大",
+            DayAgeSelectionMode.MinAboveOrEqual => "大于等于取最小",
+            DayAgeSelectionMode.LinearInterpolation => "线性插值",
+            _ => mode.ToString()
+        };
+
+    private static bool TryParseOutdoorTemperature(string? text, out double value) =>
+        double.TryParse(text, out value);
+
     private static IReadOnlyList<VentilationLevelCardViewModel> BuildTransitionalLevelCards(EnvironmentControlConfiguration configuration) =>
         configuration.Ventilation.TransitionalLevels
             .Select((item, index) => new VentilationLevelCardViewModel(
@@ -269,20 +495,177 @@ public sealed class MainWindowViewModel : ViewModelBase
                 $"Fans[{index}]"))
             .ToList();
 
-    private static IReadOnlyList<ResolvedGroupViewModel> BuildResolvedGroups(EnvironmentControlComputationResult computation) =>
-        computation.Values
+    private IReadOnlyList<ResolvedGroupViewModel> BuildResolvedGroups(EnvironmentControlComputationResult computation)
+    {
+        var scenarioKey = BuildScenarioKey(computation.Scenario, _configuration);
+        var scenarioSummary = BuildScenarioSummary(computation.Scenario, _configuration);
+        var scenarioReview = GetOrCreateScenarioReview(scenarioKey, scenarioSummary);
+
+        return computation.Values
             .GroupBy(item => item.Category)
             .Select(group => new ResolvedGroupViewModel(
                 group.Key,
-                group.Select(item => new ResolvedValueRowViewModel(
-                    item.Name,
-                    item.Value,
-                    item.Unit ?? string.Empty,
-                    item.Formula,
-                    item.Source,
-                    item.FunctionName,
-                    item.Notes ?? string.Empty)).ToList()))
+                group.Select(item =>
+                {
+                    var rowReview = GetOrCreateRowReview(scenarioReview, item);
+                    return new ResolvedValueRowViewModel(
+                        item.Key,
+                        item.Name,
+                        item.Value,
+                        BuildResolvedValueItemRows(item),
+                        item.Unit ?? string.Empty,
+                        item.Formula,
+                        item.Source,
+                        item.FunctionName,
+                        item.Notes ?? string.Empty,
+                        rowReview.IsVerified,
+                        rowReview.Comment,
+                        (isVerified, comment) => SaveRowReview(scenarioReview, rowReview, item, isVerified, comment));
+                }).ToList()))
             .ToList();
+    }
+
+    private static IReadOnlyList<ResolvedValueItemRowViewModel> BuildResolvedValueItemRows(ResolvedValueDescriptor descriptor)
+    {
+        var groupKey = descriptor.Key switch
+        {
+            "matched.temperatureCurve" => "DayAgeTemperatureCurves",
+            "matched.weatherCurve" => "DayAgeWeatherCurves",
+            "matched.ventilationCurve" => "DayAgeVentilationCurves",
+            "matched.respiratoryCurve" => "DayAgeRespiratoryCurves",
+            "matched.weightCurve" => "DayAgeWeightCurves",
+            _ => null
+        };
+
+        return descriptor.ValueItems
+            .Select(item =>
+            {
+                var normalizedPath = NormalizeResolvedValueItemPath(descriptor.Key, item.Name);
+                var metadata = groupKey is null
+                    ? new BusinessMetadata(normalizedPath, normalizedPath)
+                    : BusinessMetadataCatalog.GetMetadata(groupKey, normalizedPath);
+
+                return new ResolvedValueItemRowViewModel(
+                    metadata.BusinessMeaning,
+                    ExtractFieldName(normalizedPath),
+                    item.Value);
+            })
+            .ToList();
+    }
+
+    private ResolvedScenarioReview GetOrCreateScenarioReview(string scenarioKey, string scenarioSummary)
+    {
+        var existing = _reviewDocument.Scenarios.FirstOrDefault(item => item.ScenarioKey == scenarioKey);
+        if (existing is not null)
+        {
+            existing.ScenarioSummary = scenarioSummary;
+            return existing;
+        }
+
+        var created = new ResolvedScenarioReview
+        {
+            ScenarioKey = scenarioKey,
+            ScenarioSummary = scenarioSummary,
+            UpdatedAt = DateTimeOffset.Now
+        };
+
+        _reviewDocument.Scenarios.Add(created);
+        SaveReviewDocument($"已创建测试场景记录: {scenarioSummary}");
+        return created;
+    }
+
+    private ResolvedRowReview GetOrCreateRowReview(ResolvedScenarioReview scenarioReview, ResolvedValueDescriptor descriptor)
+    {
+        var existing = scenarioReview.Rows.FirstOrDefault(item => item.ResultKey == descriptor.Key);
+        if (existing is not null)
+        {
+            existing.Category = descriptor.Category;
+            existing.Name = descriptor.Name;
+            existing.Value = descriptor.Value;
+            existing.Unit = descriptor.Unit ?? string.Empty;
+            return existing;
+        }
+
+        var created = new ResolvedRowReview
+        {
+            ResultKey = descriptor.Key,
+            Category = descriptor.Category,
+            Name = descriptor.Name,
+            Value = descriptor.Value,
+            Unit = descriptor.Unit ?? string.Empty,
+            UpdatedAt = DateTimeOffset.Now
+        };
+
+        scenarioReview.Rows.Add(created);
+        return created;
+    }
+
+    private void SaveRowReview(
+        ResolvedScenarioReview scenarioReview,
+        ResolvedRowReview rowReview,
+        ResolvedValueDescriptor descriptor,
+        bool isVerified,
+        string comment)
+    {
+        rowReview.Category = descriptor.Category;
+        rowReview.Name = descriptor.Name;
+        rowReview.Value = descriptor.Value;
+        rowReview.Unit = descriptor.Unit ?? string.Empty;
+        rowReview.IsVerified = isVerified;
+        rowReview.Comment = comment;
+        rowReview.UpdatedAt = DateTimeOffset.Now;
+        scenarioReview.UpdatedAt = rowReview.UpdatedAt;
+
+        SaveReviewDocument($"已自动保存测试结果: {descriptor.Name}");
+    }
+
+    private void SaveReviewDocument(string message)
+    {
+        _reviewStore.Save(_reviewDocument);
+        ReviewStatus = $"{message} ({DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}) - {ReviewFilePath}";
+    }
+
+    private static string BuildScenarioKey(EnvironmentControlScenario scenario, EnvironmentControlConfiguration configuration) =>
+        string.Join("|",
+            scenario.EffectiveDayAge(configuration),
+            scenario.EffectiveCurrentQuantity(configuration),
+            FormatScenarioNumber(scenario.OutdoorTemperature),
+            FormatScenarioNumber(scenario.IndoorAverageTemperature),
+            FormatScenarioNumber(scenario.IndoorHumidity),
+            scenario.CO2?.ToString() ?? "null",
+            scenario.NH3?.ToString() ?? "null",
+            FormatScenarioNumber(scenario.Pressure),
+            scenario.IsDaytime,
+            scenario.HeatingActive,
+            scenario.AllowDehumidification,
+            scenario.AllowLongitudinalVentilation,
+            scenario.WetCurtainActive);
+
+    private static string BuildScenarioSummary(EnvironmentControlScenario scenario, EnvironmentControlConfiguration configuration) =>
+        $"日龄={scenario.EffectiveDayAge(configuration)}, 存栏={scenario.EffectiveCurrentQuantity(configuration)}, 室外温度={FormatScenarioNumber(scenario.OutdoorTemperature)}, 舍内均温={FormatScenarioNumber(scenario.IndoorAverageTemperature)}, 湿度={FormatScenarioNumber(scenario.IndoorHumidity)}, CO2={scenario.CO2?.ToString() ?? "null"}, NH3={scenario.NH3?.ToString() ?? "null"}";
+
+    private static string FormatScenarioNumber(object? value) =>
+        value switch
+        {
+            double number => number.ToString("0.###"),
+            float number => number.ToString("0.###"),
+            decimal number => number.ToString("0.###"),
+            null => "null",
+            _ => value.ToString() ?? "null"
+        };
+
+    private static string NormalizeResolvedValueItemPath(string descriptorKey, string path) =>
+        descriptorKey switch
+        {
+            _ => path
+        };
+
+    private static string ExtractFieldName(string path)
+    {
+        var segment = path.Split('.').LastOrDefault() ?? path;
+        var bracketIndex = segment.IndexOf('[');
+        return bracketIndex >= 0 ? segment[..bracketIndex] : segment;
+    }
 
     private static StructuredCardViewModel CreateCard(
         string groupKey,
@@ -398,7 +781,31 @@ public sealed class MainWindowViewModel : ViewModelBase
         }
     }
 
-    private static string ResolveWorkspaceRoot(string current)
+    private static string ResolveWorkspaceRoot()
+    {
+        var candidates = new[]
+        {
+            Path.GetDirectoryName(Environment.ProcessPath ?? string.Empty),
+            Environment.CurrentDirectory,
+            AppContext.BaseDirectory
+        }
+        .Where(path => !string.IsNullOrWhiteSpace(path))
+        .Distinct(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var candidate in candidates)
+        {
+            var resolved = ResolveWorkspaceRootFrom(candidate!);
+            if (resolved is not null)
+            {
+                return resolved;
+            }
+        }
+
+        throw new DirectoryNotFoundException(
+            $"Unable to locate LiteDB database. Checked executable directory, current directory, and AppContext.BaseDirectory. ExecutableDirectory={Path.GetDirectoryName(Environment.ProcessPath ?? string.Empty)}, CurrentDirectory={Environment.CurrentDirectory}, AppContext.BaseDirectory={AppContext.BaseDirectory}");
+    }
+
+    private static string? ResolveWorkspaceRootFrom(string current)
     {
         var directory = new DirectoryInfo(current);
         while (directory is not null)
@@ -412,7 +819,7 @@ public sealed class MainWindowViewModel : ViewModelBase
             directory = directory.Parent;
         }
 
-        throw new DirectoryNotFoundException("Unable to locate LiteDB database from current directory.");
+        return null;
     }
 }
 
@@ -574,6 +981,107 @@ public sealed class ResolvedGroupViewModel
     public ObservableCollection<ResolvedValueRowViewModel> Rows { get; }
 }
 
+public sealed class CurveSelectionTestViewModel : ViewModelBase
+{
+    private int? _dayAge;
+    private DayAgeSelectionMode _selectionMode = DayAgeSelectionMode.LinearInterpolation;
+    private string _summary = string.Empty;
+
+    public int? DayAge { get => _dayAge; set => SetProperty(ref _dayAge, value); }
+    public DayAgeSelectionMode SelectionMode { get => _selectionMode; set => SetProperty(ref _selectionMode, value); }
+    public string Summary { get => _summary; set => SetProperty(ref _summary, value); }
+    public ObservableCollection<CurveTestResultRowViewModel> ResultRows { get; } = [];
+}
+
+public sealed class RespiratoryCurveSelectionTestViewModel : ViewModelBase
+{
+    private int? _dayAge;
+    private string _outdoorTemperatureText = string.Empty;
+    private DayAgeSelectionMode _selectionMode = DayAgeSelectionMode.LinearInterpolation;
+    private string _summary = string.Empty;
+
+    public int? DayAge { get => _dayAge; set => SetProperty(ref _dayAge, value); }
+    public string OutdoorTemperatureText { get => _outdoorTemperatureText; set => SetProperty(ref _outdoorTemperatureText, value); }
+    public DayAgeSelectionMode SelectionMode { get => _selectionMode; set => SetProperty(ref _selectionMode, value); }
+    public string Summary { get => _summary; set => SetProperty(ref _summary, value); }
+    public ObservableCollection<CurveTestResultRowViewModel> ResultRows { get; } = [];
+}
+
+public sealed record CurveTestResultRowViewModel(string Name, string Value);
+public sealed record ResolvedValueItemRowViewModel(string BusinessName, string FieldName, string Value);
+
+public sealed class ResolvedValueRowViewModel : ViewModelBase
+{
+    private readonly Action<bool, string> _saveAction;
+    private bool _isVerified;
+    private string _comment;
+
+    public ResolvedValueRowViewModel(
+        string key,
+        string name,
+        string value,
+        IReadOnlyList<ResolvedValueItemRowViewModel> valueItems,
+        string unit,
+        string formula,
+        string source,
+        string functionName,
+        string notes,
+        bool isVerified,
+        string comment,
+        Action<bool, string> saveAction)
+    {
+        Key = key;
+        Name = name;
+        Value = value;
+        ValueItems = new ObservableCollection<ResolvedValueItemRowViewModel>(valueItems);
+        Unit = unit;
+        Formula = formula;
+        Source = source;
+        FunctionName = functionName;
+        Notes = notes;
+        _isVerified = isVerified;
+        _comment = comment;
+        _saveAction = saveAction;
+    }
+
+    public string Key { get; }
+    public string Name { get; }
+    public string Value { get; }
+    public string ScalarValueDisplay => HasValueItems ? string.Empty : Value;
+    public ObservableCollection<ResolvedValueItemRowViewModel> ValueItems { get; }
+    public bool HasValueItems => ValueItems.Count > 0;
+    public bool HasScalarValue => !HasValueItems;
+    public string Unit { get; }
+    public string Formula { get; }
+    public string Source { get; }
+    public string FunctionName { get; }
+    public string Notes { get; }
+
+    public bool IsVerified
+    {
+        get => _isVerified;
+        set
+        {
+            if (SetProperty(ref _isVerified, value))
+            {
+                _saveAction(_isVerified, _comment);
+            }
+        }
+    }
+
+    public string Comment
+    {
+        get => _comment;
+        set
+        {
+            if (SetProperty(ref _comment, value))
+            {
+                _saveAction(_isVerified, _comment);
+            }
+        }
+    }
+}
+
 public sealed record BusinessPropertyRowViewModel(string BusinessMeaning, string StructurePath, string DatabaseLocation, string Value);
 public sealed record GasRuleRowViewModel(string GasType, string StartDayAge, string StopDayAge, string StartTime, string StopTime, string UpperLimitDeviation, string ExceedUpperLimitAirVolumeAdd, string LowerLimitDeviation, string UnderUpperLimitAirVolumeReduce, string NormallyOpen, string StructurePath, string DatabaseLocation);
 public sealed record DayAgeVentilationRowViewModel(string DayAge, string TranVentMinValue, string TranVentMaxValue, string MaxValueLimit, string LongVentLevelLimit, string StructurePath, string DatabaseLocation);
@@ -584,4 +1092,3 @@ public sealed record DayAgeWeightRowViewModel(string DayAge, string Weight, stri
 public sealed record FixedFanRowViewModel(string Name, string TotalAirVolume, string OperatingMode, string StructurePath, string DatabaseLocation);
 public sealed record VariableFanRowViewModel(string Name, string ModelName, string OpenFrequency, string StructurePath, string DatabaseLocation);
 public sealed record FanSettingRowViewModel(string SlotName, string FanCode, string FanName, string AirVolume, string StructurePath, string DatabaseLocation);
-public sealed record ResolvedValueRowViewModel(string Name, string Value, string Unit, string Formula, string Source, string FunctionName, string Notes);
