@@ -21,6 +21,7 @@ public sealed class MainWindowViewModel : ViewModelBase
     private string _reviewStatus = string.Empty;
     private string _feedbackStatus = string.Empty;
     private string _feedbackText = string.Empty;
+    private string _planningSummary = string.Empty;
 
     public MainWindowViewModel(EnvironmentControlConfiguration configuration, string databasePath, string reviewFilePath, string feedbackFilePath)
     {
@@ -38,6 +39,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         FeedbackText = feedbackDocument.Content;
         FeedbackStatus = $"反馈文件: {feedbackFilePath}";
         EnvironmentInput = ScenarioInputViewModel.FromScenario(EnvironmentControlScenarioFactory.CreateDefault(configuration));
+        SimulationWorkbench = new SimulationWorkbenchViewModel(configuration);
 
         Replace(ParameterGroups, BuildParameterGroups(configuration));
         Replace(GasRuleRows, BuildGasRuleRows(configuration));
@@ -91,7 +93,14 @@ public sealed class MainWindowViewModel : ViewModelBase
         set => SetProperty(ref _feedbackText, value);
     }
 
+    public string PlanningSummary
+    {
+        get => _planningSummary;
+        private set => SetProperty(ref _planningSummary, value);
+    }
+
     public ScenarioInputViewModel EnvironmentInput { get; }
+    public SimulationWorkbenchViewModel SimulationWorkbench { get; }
 
     public ObservableCollection<BusinessGroupViewModel> ParameterGroups { get; } = [];
     public ObservableCollection<GasRuleRowViewModel> GasRuleRows { get; } = [];
@@ -112,6 +121,9 @@ public sealed class MainWindowViewModel : ViewModelBase
     public ObservableCollection<BusinessPropertyRowViewModel> StirringFanOverviewRows { get; } = [];
     public ObservableCollection<StructuredCardViewModel> StirringFanCards { get; } = [];
     public ObservableCollection<ResolvedGroupViewModel> ResolvedGroups { get; } = [];
+    public ObservableCollection<PlanningRowViewModel> PlanningDecisionRows { get; } = [];
+    public ObservableCollection<CyclePlanRowViewModel> CyclePlanRows { get; } = [];
+    public ObservableCollection<CommandTimelineRowViewModel> CommandTimelineRows { get; } = [];
 
     public static MainWindowViewModel CreateDefault()
     {
@@ -135,12 +147,25 @@ public sealed class MainWindowViewModel : ViewModelBase
     public void RefreshComputation()
     {
         var scenario = EnvironmentInput.ToScenario();
+        var planningResult = _computationService.Plan(
+            _configuration,
+            scenario,
+            options: new EnvironmentControlPlannerOptions
+            {
+                PlanningCycleCount = 6,
+                FreezeLeadTime = TimeSpan.FromSeconds(15),
+                AirInletLeadTime = TimeSpan.FromSeconds(5)
+            });
         var result = _computationService.Compute(_configuration, scenario);
 
         Summary =
             $"数据库日龄 {_configuration.Breeding.DayAge}，测试日龄 {scenario.EffectiveDayAge(_configuration)}，" +
             $"数据库存栏 {_configuration.Breeding.CurrentQuantity}，测试存栏 {scenario.EffectiveCurrentQuantity(_configuration)}";
 
+        PlanningSummary = BuildPlanningSummary(planningResult);
+        Replace(PlanningDecisionRows, BuildPlanningDecisionRows(planningResult));
+        Replace(CyclePlanRows, BuildCyclePlanRows(planningResult.PublishedPlan));
+        Replace(CommandTimelineRows, BuildCommandTimelineRows(planningResult.PublishedPlan));
         Replace(ResolvedGroups, BuildResolvedGroups(result));
     }
 
@@ -495,6 +520,63 @@ public sealed class MainWindowViewModel : ViewModelBase
                 $"Fans[{index}]"))
             .ToList();
 
+    private static string BuildPlanningSummary(VentilationPlanningResult result) =>
+        $"当前模式 {result.Decision.Mode}，目标档位 {result.Decision.TargetLevel ?? "null"}，最终需求风量 {FormatNullableScalar(result.Decision.FinalDemandAirVolume)}，" +
+        $"发布计划版本 {result.PublishedPlan.PlanRevision}，周期数 {result.PublishedPlan.Cycles.Count}，冻结提前量 {result.PublishedPlan.FreezeLeadTime.TotalSeconds:0}s";
+
+    private static IReadOnlyList<PlanningRowViewModel> BuildPlanningDecisionRows(VentilationPlanningResult result) =>
+    [
+        new("当前时间", FormatScalar(result.Snapshot.Timestamp)),
+        new("当前日龄", result.Context.DayAge.ToString()),
+        new("当前存栏", result.Context.CurrentQuantity.ToString()),
+        new("通风模式", result.Decision.Mode.ToString()),
+        new("执行阶段", result.Decision.ExecutionPhase.ToString()),
+        new("目标档位", result.Decision.TargetLevel ?? string.Empty),
+        new("基础风量", FormatNullableScalar(result.Decision.BaseAirVolume)),
+        new("修正后风量", FormatNullableScalar(result.Decision.CorrectedAirVolume)),
+        new("最终需求风量", FormatNullableScalar(result.Decision.FinalDemandAirVolume)),
+        new("计划风量", FormatNullableScalar(result.Decision.ExecutionTarget.PlannedAirVolume)),
+        new("变频频率", result.Decision.ExecutionTarget.VariableFanFrequency.ToString()),
+        new("风机开启时长(秒)", result.Decision.ExecutionTarget.FanOpenDurationSeconds.ToString()),
+        new("交替数量", result.Decision.ExecutionTarget.AlternateRunCount.ToString()),
+        new("小窗开度", $"{result.Decision.ExecutionTarget.AirInletOpeningPercent:0.##}%"),
+        new("触发规则", result.Decision.TriggeredRules.Count == 0 ? "(none)" : string.Join(", ", result.Decision.TriggeredRules)),
+        new("决策说明", result.Decision.Reason)
+    ];
+
+    private static IReadOnlyList<CyclePlanRowViewModel> BuildCyclePlanRows(VentilationPlan plan) =>
+        plan.Cycles
+            .OrderBy(item => item.CycleSequence)
+            .Select(item => new CyclePlanRowViewModel(
+                item.CycleSequence.ToString(),
+                item.IsFrozen ? "true" : "false",
+                FormatScalar(item.StartTime),
+                FormatScalar(item.EndTime),
+                item.Mode.ToString(),
+                item.Level ?? string.Empty,
+                FormatNullableScalar(item.TargetAirVolume),
+                FormatNullableScalar(item.PlannedAirVolume),
+                item.VariableFanFrequency.ToString(),
+                item.FanOpenDurationSeconds.ToString(),
+                item.AlternateRunCount.ToString(),
+                $"{item.AirInletOpeningPercent:0.##}%"))
+            .ToList();
+
+    private static IReadOnlyList<CommandTimelineRowViewModel> BuildCommandTimelineRows(VentilationPlan plan) =>
+        plan.Cycles
+            .SelectMany(cycle => cycle.Commands.Select(command => new CommandTimelineRowViewModel(
+                cycle.CycleSequence.ToString(),
+                FormatScalar(command.Timestamp),
+                command.EquipmentType.ToString(),
+                command.EquipmentId,
+                command.CommandType.ToString(),
+                command.Value is null ? string.Empty : FormatScalar(command.Value),
+                command.Unit ?? string.Empty,
+                command.Reason ?? string.Empty)))
+            .OrderBy(item => item.Timestamp)
+            .ThenBy(item => item.CycleSequence)
+            .ToList();
+
     private IReadOnlyList<ResolvedGroupViewModel> BuildResolvedGroups(EnvironmentControlComputationResult computation)
     {
         var scenarioKey = BuildScenarioKey(computation.Scenario, _configuration);
@@ -832,6 +914,7 @@ public sealed class ScenarioInputViewModel : ViewModelBase
     private double? _indoorHumidity;
     private int? _co2;
     private int? _nh3;
+    private double? _windSpeed;
     private double? _pressure;
     private bool _isDaytime;
     private bool _heatingActive;
@@ -846,6 +929,7 @@ public sealed class ScenarioInputViewModel : ViewModelBase
     public double? IndoorHumidity { get => _indoorHumidity; set => SetProperty(ref _indoorHumidity, value); }
     public int? CO2 { get => _co2; set => SetProperty(ref _co2, value); }
     public int? NH3 { get => _nh3; set => SetProperty(ref _nh3, value); }
+    public double? WindSpeed { get => _windSpeed; set => SetProperty(ref _windSpeed, value); }
     public double? Pressure { get => _pressure; set => SetProperty(ref _pressure, value); }
     public bool IsDaytime { get => _isDaytime; set => SetProperty(ref _isDaytime, value); }
     public bool HeatingActive { get => _heatingActive; set => SetProperty(ref _heatingActive, value); }
@@ -869,6 +953,7 @@ public sealed class ScenarioInputViewModel : ViewModelBase
         IndoorHumidity = scenario.IndoorHumidity;
         CO2 = scenario.CO2;
         NH3 = scenario.NH3;
+        WindSpeed = scenario.WindSpeed;
         Pressure = scenario.Pressure;
         IsDaytime = scenario.IsDaytime;
         HeatingActive = scenario.HeatingActive;
@@ -887,6 +972,7 @@ public sealed class ScenarioInputViewModel : ViewModelBase
             IndoorHumidity = IndoorHumidity,
             CO2 = CO2,
             NH3 = NH3,
+            WindSpeed = WindSpeed,
             Pressure = Pressure,
             IsDaytime = IsDaytime,
             HeatingActive = HeatingActive,
@@ -1009,6 +1095,9 @@ public sealed class RespiratoryCurveSelectionTestViewModel : ViewModelBase
 
 public sealed record CurveTestResultRowViewModel(string Name, string Value);
 public sealed record ResolvedValueItemRowViewModel(string BusinessName, string FieldName, string Value);
+public sealed record PlanningRowViewModel(string Name, string Value);
+public sealed record CyclePlanRowViewModel(string CycleSequence, string IsFrozen, string StartTime, string EndTime, string Mode, string Level, string TargetAirVolume, string PlannedAirVolume, string VariableFanFrequency, string FanOpenDurationSeconds, string AlternateRunCount, string AirInletOpening);
+public sealed record CommandTimelineRowViewModel(string CycleSequence, string Timestamp, string EquipmentType, string EquipmentId, string CommandType, string Value, string Unit, string Reason);
 
 public sealed class ResolvedValueRowViewModel : ViewModelBase
 {

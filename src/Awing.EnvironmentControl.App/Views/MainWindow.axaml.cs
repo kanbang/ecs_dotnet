@@ -1,15 +1,24 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Awing.EnvironmentControl.App.ViewModels;
 
 namespace Awing.EnvironmentControl.App.Views;
 
 public partial class MainWindow : Window
 {
+    private readonly DispatcherTimer _simulationTimer;
+    private DateTimeOffset _lastSimulationTickUtc;
+
     public MainWindow()
     {
         InitializeComponent();
         DataContext = MainWindowViewModel.CreateDefault();
+        _simulationTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(100)
+        };
+        _simulationTimer.Tick += SimulationTimer_Tick;
     }
 
     private void RefreshScenario_Click(object? sender, RoutedEventArgs e)
@@ -74,5 +83,68 @@ public partial class MainWindow : Window
         {
             vm.RefreshWeightCurveTest();
         }
+    }
+
+    private void StartSimulation_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm)
+        {
+            return;
+        }
+
+        vm.SimulationWorkbench.Start();
+        _lastSimulationTickUtc = DateTimeOffset.UtcNow;
+        _simulationTimer.Start();
+    }
+
+    private void PauseSimulation_Click(object? sender, RoutedEventArgs e)
+    {
+        _simulationTimer.Stop();
+
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.SimulationWorkbench.Pause();
+        }
+    }
+
+    private void ResetSimulation_Click(object? sender, RoutedEventArgs e)
+    {
+        _simulationTimer.Stop();
+
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.SimulationWorkbench.Reset();
+        }
+    }
+
+    private void StepSimulation_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.SimulationWorkbench.StepOnce();
+        }
+    }
+
+    private void ApplySimulationInput_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.SimulationWorkbench.ApplyInput();
+        }
+    }
+
+    private void SimulationTimer_Tick(object? sender, EventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var elapsed = _lastSimulationTickUtc == default
+            ? _simulationTimer.Interval
+            : now - _lastSimulationTickUtc;
+        _lastSimulationTickUtc = now;
+        vm.SimulationWorkbench.Advance(elapsed);
     }
 }

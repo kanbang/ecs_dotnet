@@ -9,6 +9,7 @@ public sealed class EnvironmentControlScenario
     public double? IndoorHumidity { get; init; }
     public int? CO2 { get; init; }
     public int? NH3 { get; init; }
+    public double? WindSpeed { get; init; }
     public double? Pressure { get; init; }
     public bool IsDaytime { get; init; }
     public bool HeatingActive { get; init; }
@@ -21,6 +22,28 @@ public sealed class EnvironmentControlScenario
 
     public int EffectiveCurrentQuantity(EnvironmentControlConfiguration configuration) =>
         OverrideCurrentQuantity ?? configuration.Breeding.CurrentQuantity;
+
+    public EnvironmentControlSnapshot ToSnapshot(
+        EnvironmentControlConfiguration configuration,
+        DateTimeOffset? timestamp = null) =>
+        new()
+        {
+            Timestamp = timestamp ?? DateTimeOffset.Now,
+            DayAge = EffectiveDayAge(configuration),
+            CurrentQuantity = EffectiveCurrentQuantity(configuration),
+            IndoorAvgTemp = IndoorAverageTemperature,
+            OutdoorTemp = OutdoorTemperature,
+            Humidity = IndoorHumidity,
+            CO2 = CO2,
+            NH3 = NH3,
+            WindSpeed = WindSpeed,
+            Pressure = Pressure,
+            IsDaytime = IsDaytime,
+            HeatingActive = HeatingActive,
+            AllowDehumidification = AllowDehumidification,
+            AllowLongitudinalVentilation = AllowLongitudinalVentilation,
+            WetCurtainActive = WetCurtainActive
+        };
 }
 
 public static class EnvironmentControlScenarioFactory
@@ -35,6 +58,7 @@ public static class EnvironmentControlScenarioFactory
             IndoorHumidity = 70,
             CO2 = 100,
             NH3 = 0,
+            WindSpeed = null,
             Pressure = 0,
             IsDaytime = true,
             HeatingActive = false,

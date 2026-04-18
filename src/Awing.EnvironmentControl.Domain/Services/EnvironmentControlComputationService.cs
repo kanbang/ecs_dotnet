@@ -6,60 +6,53 @@ namespace Awing.EnvironmentControl.Domain.Services;
 
 public sealed class EnvironmentControlComputationService
 {
+    private readonly EnvironmentControlPlanningService _planningService = new();
+
+    public VentilationPlanningResult Plan(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlSnapshot snapshot,
+        VentilationControlState? currentState = null,
+        VentilationPlan? currentPlan = null,
+        EnvironmentControlPlannerOptions? options = null) =>
+        _planningService.Plan(configuration, snapshot, currentState, currentPlan, options);
+
+    public VentilationPlanningResult Plan(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlScenario scenario,
+        VentilationControlState? currentState = null,
+        VentilationPlan? currentPlan = null,
+        EnvironmentControlPlannerOptions? options = null) =>
+        _planningService.Plan(configuration, scenario, currentState, currentPlan, options);
+
     public DayAgeTemperatureCurveEntry? ResolveTemperatureCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
         DayAgeSelectionMode mode) =>
-        SelectByDayAge(
-            configuration.Ventilation.DayAgeTemperatureCurves,
-            dayAge,
-            item => item.DayAge,
-            mode,
-            InterpolateTemperatureCurve);
+        VentilationCurveResolver.ResolveTemperatureCurve(configuration, dayAge, mode);
 
     public DayAgeWeatherCurveEntry? ResolveWeatherCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
         DayAgeSelectionMode mode) =>
-        SelectByDayAge(
-            configuration.Ventilation.DayAgeWeatherCurves,
-            dayAge,
-            item => item.DayAge,
-            mode,
-            InterpolateWeatherCurve);
+        VentilationCurveResolver.ResolveWeatherCurve(configuration, dayAge, mode);
 
     public DayAgeVentilationCurveEntry? ResolveVentilationCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
         DayAgeSelectionMode mode) =>
-        SelectByDayAge(
-            configuration.Ventilation.DayAgeVentilationCurves,
-            dayAge,
-            item => item.DayAge,
-            mode,
-            InterpolateVentilationCurve);
+        VentilationCurveResolver.ResolveVentilationCurve(configuration, dayAge, mode);
 
     public DayAgeWeightCurveEntry? ResolveWeightCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
         DayAgeSelectionMode mode) =>
-        SelectByDayAge(
-            configuration.Ventilation.DayAgeWeightCurves,
-            dayAge,
-            item => item.DayAge,
-            mode,
-            InterpolateWeightCurve);
+        VentilationCurveResolver.ResolveWeightCurve(configuration, dayAge, mode);
 
     public DayAgeRespiratoryCurveEntry? ResolveRespiratoryCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
         DayAgeSelectionMode mode) =>
-        SelectByDayAge(
-            configuration.Ventilation.DayAgeRespiratoryCurves,
-            dayAge,
-            item => item.DayAge,
-            mode,
-            InterpolateRespiratoryCurve);
+        VentilationCurveResolver.ResolveRespiratoryCurve(configuration, dayAge, mode);
 
     public OutdoorRespiratoryPoint? ResolveRespiratoryPointByCurve(
         DayAgeRespiratoryCurveEntry? curve,
@@ -71,16 +64,7 @@ public sealed class EnvironmentControlComputationService
             return curve?.Points.FirstOrDefault();
         }
 
-        return SelectByNumeric(
-            curve.Points,
-            outdoorTemperature.Value,
-            item => item.OutdoorTemp,
-            mode,
-            (lower, upper, ratio) => new OutdoorRespiratoryPoint
-            {
-                OutdoorTemp = InterpolateInt(lower.OutdoorTemp, upper.OutdoorTemp, ratio),
-                TargetValue = InterpolateDouble(lower.TargetValue, upper.TargetValue, ratio)
-            });
+        return VentilationCurveResolver.ResolveRespiratoryPoint(curve, outdoorTemperature, mode);
     }
 
     public OutdoorRespiratoryPoint? ResolveRespiratoryPoint(
