@@ -1,6 +1,8 @@
 ﻿<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Awing.EnvironmentControl.App.ViewModels"
+        xmlns:lvc="using:LiveChartsCore.SkiaSharpView.Avalonia"
+        xmlns:views="using:Awing.EnvironmentControl.App.Views"
         x:Class="Awing.EnvironmentControl.App.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Width="1800"
@@ -55,198 +57,138 @@
       <TabItem Header="实时模拟">
         <Grid Margin="8"
               ColumnDefinitions="360,*,340"
-              RowDefinitions="Auto,*,220">
-          <Border Grid.RowSpan="3"
+              RowDefinitions="*,220">
+          <Border Grid.Row="0"
+                  Grid.RowSpan="2"
                   Classes="section-card"
-                  Background="#FBF7EF">
-            <StackPanel Spacing="12">
+                  Background="#FBF7EF"
+                  VerticalAlignment="Stretch">
+            <Grid RowDefinitions="Auto,Auto,*,Auto"
+                  VerticalAlignment="Stretch">
               <TextBlock Classes="section-title" Text="实时模拟工作台" />
-              <TextBlock Text="{Binding SimulationWorkbench.SessionSummary}" TextWrapping="Wrap" />
+              <TextBlock Grid.Row="1" Margin="0,8,0,12" Text="{Binding SimulationWorkbench.SessionSummary}" TextWrapping="Wrap" />
 
-              <Border CornerRadius="8" Padding="12" Background="#1F2A30">
-                <StackPanel DataContext="{Binding SimulationWorkbench}"
-                            x:DataType="vm:SimulationWorkbenchViewModel"
-                            Spacing="10">
-                  <TextBlock Foreground="#FDF8EF" FontSize="18" FontWeight="Bold" Text="控制与环境输入" />
-                  <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-                    <TextBlock Grid.Row="0" Margin="0,6,0,0" Foreground="#D6E2E9" Text="步长 (s)" />
-                    <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding SimulationStepSeconds}" />
-                    <TextBlock Grid.Row="1" Margin="0,6,0,0" Foreground="#D6E2E9" Text="播放倍速" />
-                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding PlaybackSpeed}" />
-                    <TextBlock Grid.Row="2" Margin="0,6,0,0" Foreground="#D6E2E9" Text="规划周期数" />
-                    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding PlanningCycleCount}" />
-                    <TextBlock Grid.Row="3" Margin="0,6,0,0" Foreground="#D6E2E9" Text="日龄" />
-                    <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding SimulationInput.DayAge}" />
-                    <TextBlock Grid.Row="4" Margin="0,6,0,0" Foreground="#D6E2E9" Text="存栏" />
-                    <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding SimulationInput.CurrentQuantity}" />
-                    <TextBlock Grid.Row="5" Margin="0,6,0,0" Foreground="#D6E2E9" Text="室外温度" />
-                    <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding SimulationInput.OutdoorTemperature}" />
-                    <TextBlock Grid.Row="6" Margin="0,6,0,0" Foreground="#D6E2E9" Text="舍内温度" />
-                    <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding SimulationInput.IndoorAverageTemperature}" />
-                    <TextBlock Grid.Row="7" Margin="0,6,0,0" Foreground="#D6E2E9" Text="湿度" />
-                    <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding SimulationInput.IndoorHumidity}" />
-                    <TextBlock Grid.Row="8" Margin="0,6,0,0" Foreground="#D6E2E9" Text="CO2" />
-                    <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding SimulationInput.CO2}" />
-                    <TextBlock Grid.Row="9" Margin="0,6,0,0" Foreground="#D6E2E9" Text="NH3" />
-                    <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding SimulationInput.NH3}" />
-                    <TextBlock Grid.Row="10" Margin="0,6,0,0" Foreground="#D6E2E9" Text="风速 / 静压" />
-                    <Grid Grid.Row="10" Grid.Column="1" ColumnDefinitions="*,8,*">
-                      <TextBox Text="{Binding SimulationInput.WindSpeed}" />
-                      <TextBox Grid.Column="2" Text="{Binding SimulationInput.Pressure}" />
-                    </Grid>
-                  </Grid>
+              <Border Grid.Row="2" CornerRadius="8" Padding="12" Background="#EAF1F7" BorderBrush="#C2D2E1" BorderThickness="1" VerticalAlignment="Stretch">
+                <ScrollViewer DataContext="{Binding SimulationWorkbench}"
+                              x:DataType="vm:SimulationWorkbenchViewModel"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                  <StackPanel Spacing="10">
+                      <TextBlock Foreground="#1F3A56" FontSize="18" FontWeight="Bold" Text="控制与环境输入" />
+                      <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                        <TextBlock Grid.Row="0" Margin="0,6,0,0" Foreground="#35516B" Text="步长 (s)" />
+                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding SimulationStepSeconds}" Background="#FFFFFF" />
+                        <TextBlock Grid.Row="1" Margin="0,6,0,0" Foreground="#35516B" Text="播放倍速" />
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding PlaybackSpeed}" Background="#FFFFFF" />
+                        <TextBlock Grid.Row="2" Margin="0,6,0,0" Foreground="#35516B" Text="规划周期数" />
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding PlanningCycleCount}" Background="#FFFFFF" />
+                        <TextBlock Grid.Row="3" Margin="0,6,0,0" Foreground="#35516B" Text="时间轴缩放" />
+                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding TimelineZoom}" Background="#FFFFFF" />
+                        <TextBlock Grid.Row="4" Margin="0,6,0,0" Foreground="#35516B" Text="日龄" />
+                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding SimulationInput.DayAge}" Background="#FFFFFF" />
+                        <TextBlock Grid.Row="5" Margin="0,6,0,0" Foreground="#35516B" Text="存栏" />
+                        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding SimulationInput.CurrentQuantity}" Background="#FFFFFF" />
+                        <TextBlock Grid.Row="6" Margin="0,6,0,0" Foreground="#35516B" Text="室外温度" />
+                        <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding SimulationInput.OutdoorTemperature}" Background="#FFFFFF" />
+                        <TextBlock Grid.Row="7" Margin="0,6,0,0" Foreground="#35516B" Text="舍内温度" />
+                        <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding SimulationInput.IndoorAverageTemperature}" Background="#FFFFFF" />
+                        <TextBlock Grid.Row="8" Margin="0,6,0,0" Foreground="#35516B" Text="湿度" />
+                        <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding SimulationInput.IndoorHumidity}" Background="#FFFFFF" />
+                        <TextBlock Grid.Row="9" Margin="0,6,0,0" Foreground="#35516B" Text="CO2" />
+                        <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding SimulationInput.CO2}" Background="#FFFFFF" />
+                        <TextBlock Grid.Row="10" Margin="0,6,0,0" Foreground="#35516B" Text="NH3" />
+                        <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding SimulationInput.NH3}" Background="#FFFFFF" />
+                        <TextBlock Grid.Row="11" Margin="0,6,0,0" Foreground="#35516B" Text="风速 / 静压" />
+                        <Grid Grid.Row="11" Grid.Column="1" ColumnDefinitions="*,8,*">
+                          <TextBox Text="{Binding SimulationInput.WindSpeed}" Background="#FFFFFF" />
+                          <TextBox Grid.Column="2" Text="{Binding SimulationInput.Pressure}" Background="#FFFFFF" />
+                        </Grid>
+                      </Grid>
 
-                  <WrapPanel ItemHeight="32" ItemWidth="150">
-                    <CheckBox Content="白天场景" Foreground="#FDF8EF" IsChecked="{Binding SimulationInput.IsDaytime}" />
-                    <CheckBox Content="加热开启" Foreground="#FDF8EF" IsChecked="{Binding SimulationInput.HeatingActive}" />
-                    <CheckBox Content="允许除湿" Foreground="#FDF8EF" IsChecked="{Binding SimulationInput.AllowDehumidification}" />
-                    <CheckBox Content="允许纵向通风" Foreground="#FDF8EF" IsChecked="{Binding SimulationInput.AllowLongitudinalVentilation}" />
-                    <CheckBox Content="湿帘开启" Foreground="#FDF8EF" IsChecked="{Binding SimulationInput.WetCurtainActive}" />
-                  </WrapPanel>
+                      <WrapPanel ItemHeight="32" ItemWidth="150">
+                        <CheckBox Content="白天场景" Foreground="#23415E" IsChecked="{Binding SimulationInput.IsDaytime}" />
+                        <CheckBox Content="加热开启" Foreground="#23415E" IsChecked="{Binding SimulationInput.HeatingActive}" />
+                        <CheckBox Content="允许除湿" Foreground="#23415E" IsChecked="{Binding SimulationInput.AllowDehumidification}" />
+                        <CheckBox Content="允许纵向通风" Foreground="#23415E" IsChecked="{Binding SimulationInput.AllowLongitudinalVentilation}" />
+                        <CheckBox Content="湿帘开启" Foreground="#23415E" IsChecked="{Binding SimulationInput.WetCurtainActive}" />
+                      </WrapPanel>
 
-                  <WrapPanel ItemHeight="34" ItemWidth="120">
-                    <Button Content="应用输入" Click="ApplySimulationInput_Click" />
-                    <Button Content="单步推进" Click="StepSimulation_Click" />
-                    <Button Content="启动" Click="StartSimulation_Click" />
-                    <Button Content="暂停" Click="PauseSimulation_Click" />
-                    <Button Content="重置" Click="ResetSimulation_Click" />
-                  </WrapPanel>
-                </StackPanel>
-              </Border>
-            </StackPanel>
-          </Border>
-
-          <Border Grid.Column="1" Classes="section-card" Margin="12,0,12,12" Background="#FFFDF8">
-            <StackPanel DataContext="{Binding SimulationWorkbench}"
-                        x:DataType="vm:SimulationWorkbenchViewModel"
-                        Spacing="10">
-              <TextBlock Classes="section-title" Text="时间轴" />
-              <TextBlock Text="{Binding ViewportSummary}" TextWrapping="Wrap" />
-              <Border Background="#F1E9DA" BorderBrush="#D7D0C3" BorderThickness="1" CornerRadius="8" Padding="8">
-                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                  <Grid RowDefinitions="24,120,44,44">
-                  <Canvas Height="24" Width="{Binding TimelineWidth}">
-                    <ItemsControl ItemsSource="{Binding TickMarkers}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <Canvas />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:SimulationTimelineMarkerViewModel">
-                          <TextBlock Canvas.Left="{Binding Left}"
-                                     Foreground="#586E75"
-                                     FontSize="11"
-                                     Text="{Binding Label}"
-                                     ToolTip.Tip="{Binding ToolTip}" />
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <Border Canvas.Left="{Binding CurrentTimeMarkerLeft}" Width="2" Height="24" Background="#C0392B" />
-                  </Canvas>
-
-                  <Canvas Grid.Row="1" Height="120" Width="{Binding TimelineWidth}">
-                    <ItemsControl ItemsSource="{Binding AirVolumeBars}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <Canvas />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:SimulationTimelineBarViewModel">
-                          <Border Canvas.Left="{Binding Left}"
-                                  Canvas.Bottom="0"
-                                  Width="{Binding Width}"
-                                  Height="{Binding Height}"
-                                  Background="{Binding Fill}"
-                                  CornerRadius="3"
-                                  Opacity="0.86"
-                                  ToolTip.Tip="{Binding ToolTip}" />
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <Border Canvas.Left="{Binding CurrentTimeMarkerLeft}" Width="2" Height="120" Background="#C0392B" />
-                  </Canvas>
-
-                  <Canvas Grid.Row="2" Height="44" Width="{Binding TimelineWidth}">
-                    <ItemsControl ItemsSource="{Binding ModeBands}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <Canvas />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:SimulationTimelineBandViewModel">
-                          <Border Canvas.Left="{Binding Left}"
-                                  Width="{Binding Width}"
-                                  Height="30"
-                                  Background="{Binding Fill}"
-                                  CornerRadius="4"
-                                  ToolTip.Tip="{Binding ToolTip}">
-                            <TextBlock Margin="6,4"
-                                       Foreground="White"
-                                       FontWeight="Bold"
-                                       Text="{Binding Label}"
-                                       TextWrapping="NoWrap" />
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <Border Canvas.Left="{Binding CurrentTimeMarkerLeft}" Width="2" Height="44" Background="#C0392B" />
-                  </Canvas>
-
-                  <Canvas Grid.Row="3" Height="44" Width="{Binding TimelineWidth}">
-                    <ItemsControl ItemsSource="{Binding CycleBands}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <Canvas />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:SimulationTimelineBandViewModel">
-                          <Border Canvas.Left="{Binding Left}"
-                                  Width="{Binding Width}"
-                                  Height="30"
-                                  Background="{Binding Fill}"
-                                  CornerRadius="4"
-                                  ToolTip.Tip="{Binding ToolTip}">
-                            <TextBlock Margin="6,4"
-                                       Foreground="White"
-                                       FontWeight="Bold"
-                                       Text="{Binding Label}" />
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <ItemsControl ItemsSource="{Binding CommandMarkers}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                          <Canvas />
-                        </ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:SimulationTimelineMarkerViewModel">
-                          <StackPanel Canvas.Left="{Binding Left}" Spacing="2" ToolTip.Tip="{Binding ToolTip}">
-                            <Border Width="3" Height="30" Background="{Binding Fill}" />
-                            <TextBlock FontSize="10" Text="{Binding Label}" />
-                          </StackPanel>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <Border Canvas.Left="{Binding CurrentTimeMarkerLeft}" Width="2" Height="44" Background="#C0392B" />
-                  </Canvas>
-                  </Grid>
+                      <Border BorderBrush="#B7C9D9" BorderThickness="1" CornerRadius="6" Padding="8" Background="#F7FAFD">
+                        <StackPanel Spacing="8">
+                          <TextBlock Foreground="#1F3A56" FontWeight="Bold" Text="动态漂移速率 (/min)" />
+                          <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                            <TextBlock Margin="0,6,0,0" Foreground="#35516B" Text="室外 / 舍内温度" />
+                            <Grid Grid.Column="1" ColumnDefinitions="*,8,*">
+                              <TextBox Text="{Binding SignalInput.OutdoorTemperatureRatePerMinute}" Background="#FFFFFF" />
+                              <TextBox Grid.Column="2" Text="{Binding SignalInput.IndoorTemperatureRatePerMinute}" Background="#FFFFFF" />
+                            </Grid>
+                            <TextBlock Grid.Row="1" Margin="0,6,0,0" Foreground="#35516B" Text="湿度 / CO2" />
+                            <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,8,*">
+                              <TextBox Text="{Binding SignalInput.HumidityRatePerMinute}" Background="#FFFFFF" />
+                              <TextBox Grid.Column="2" Text="{Binding SignalInput.CO2RatePerMinute}" Background="#FFFFFF" />
+                            </Grid>
+                            <TextBlock Grid.Row="2" Margin="0,6,0,0" Foreground="#35516B" Text="NH3 / 风速" />
+                            <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,8,*">
+                              <TextBox Text="{Binding SignalInput.NH3RatePerMinute}" Background="#FFFFFF" />
+                              <TextBox Grid.Column="2" Text="{Binding SignalInput.WindSpeedRatePerMinute}" Background="#FFFFFF" />
+                            </Grid>
+                            <TextBlock Grid.Row="3" Margin="0,6,0,0" Foreground="#35516B" Text="静压" />
+                            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding SignalInput.PressureRatePerMinute}" Background="#FFFFFF" />
+                          </Grid>
+                        </StackPanel>
+                      </Border>
+                  </StackPanel>
                 </ScrollViewer>
               </Border>
-            </StackPanel>
+
+              <Border Grid.Row="3" Margin="0,12,0,0" Background="#D8E6F2" BorderBrush="#B5CADC" BorderThickness="1" CornerRadius="6" Padding="8">
+                <WrapPanel ItemHeight="34" ItemWidth="120">
+                  <Button Background="#1F5A91" Foreground="White" Content="应用输入" Click="ApplySimulationInput_Click" />
+                  <Button Background="#2B6CA3" Foreground="White" Content="单步推进" Click="StepSimulation_Click" />
+                  <Button Background="#1F7A5A" Foreground="White" Content="启动" Click="StartSimulation_Click" />
+                  <Button Background="#8A5A2B" Foreground="White" Content="暂停" Click="PauseSimulation_Click" />
+                  <Button Background="#8A2B3B" Foreground="White" Content="重置" Click="ResetSimulation_Click" />
+                </WrapPanel>
+              </Border>
+            </Grid>
           </Border>
 
-          <Border Grid.Column="2" Classes="section-card" Background="#F8F5EE">
-            <StackPanel DataContext="{Binding SimulationWorkbench}"
-                        x:DataType="vm:SimulationWorkbenchViewModel"
-                        Spacing="10">
+          <Border Grid.Row="0" Grid.Column="1" Classes="section-card" Margin="12,0,12,12" Background="#FFFDF8">
+            <Grid DataContext="{Binding SimulationWorkbench}"
+                  x:DataType="vm:SimulationWorkbenchViewModel"
+                  RowDefinitions="Auto,Auto,Auto,*">
+              <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                <TextBlock Classes="section-title" Text="时序图表" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                  <Button Background="#6A7D8F" Foreground="White" Content="缩小" Click="TimelineZoomOut_Click" />
+                  <Button Background="#2B6CA3" Foreground="White" Content="放大" Click="TimelineZoomIn_Click" />
+                  <Button Background="#1F7A5A" Foreground="White" Content="回到当前" Click="TimelineCenterOnCurrent_Click" />
+                  <Button Background="#34495E" Foreground="White" Content="全屏" Click="OpenTimelineFullscreen_Click" />
+                </StackPanel>
+                <TextBlock Grid.Row="1"
+                           Margin="0,10,0,0"
+                           Foreground="#5C6773"
+                           Text="{Binding ViewportSummary}"
+                           TextWrapping="Wrap" />
+                <TextBlock Grid.Row="1"
+                           Grid.Column="1"
+                           Margin="16,10,0,0"
+                           HorizontalAlignment="Right"
+                           Foreground="#5C6773"
+                           Text="{Binding TimelineRangeLabel}" />
+              </Grid>
+
+              <views:TimelineChartsView Grid.Row="2" Grid.RowSpan="2" />
+            </Grid>
+          </Border>
+
+          <Border Grid.Row="0" Grid.Column="2" Classes="section-card" Background="#F8F5EE">
+            <Grid DataContext="{Binding SimulationWorkbench}"
+                  x:DataType="vm:SimulationWorkbenchViewModel"
+                  RowDefinitions="Auto,*">
               <TextBlock Classes="section-title" Text="当前状态" />
-              <Border Classes="table-frame">
+              <Border Grid.Row="1" Classes="table-frame">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="0">
                   <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
                     <Grid ColumnDefinitions="120,*">
@@ -263,20 +205,22 @@
                             <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding Value}" />
                           </Grid>
                         </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
                 </StackPanel>
+                </ScrollViewer>
               </Border>
-            </StackPanel>
+            </Grid>
           </Border>
 
-          <Border Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Classes="section-card" Margin="12,0,0,0" Background="#FFFDF8">
-            <StackPanel DataContext="{Binding SimulationWorkbench}"
-                        x:DataType="vm:SimulationWorkbenchViewModel"
-                        Spacing="8">
+          <Border Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="section-card" Margin="12,0,0,0" Background="#FFFDF8">
+            <Grid DataContext="{Binding SimulationWorkbench}"
+                  x:DataType="vm:SimulationWorkbenchViewModel"
+                  RowDefinitions="Auto,*">
               <TextBlock Classes="section-title" Text="最近事件" />
-              <Border Classes="table-frame">
+              <Border Grid.Row="1" Classes="table-frame">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="0">
                   <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
                     <Grid ColumnDefinitions="90,170,220,*">
@@ -297,12 +241,13 @@
                             <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding Details}" />
                           </Grid>
                         </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
                 </StackPanel>
+                </ScrollViewer>
               </Border>
-            </StackPanel>
+            </Grid>
           </Border>
         </Grid>
       </TabItem>
@@ -1198,135 +1143,6 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-          </StackPanel>
-        </ScrollViewer>
-      </TabItem>
-
-      <TabItem Header="规划验证">
-        <ScrollViewer Margin="8">
-          <StackPanel Spacing="12">
-            <Border Classes="section-card">
-              <StackPanel Spacing="6">
-                <TextBlock Classes="section-title" Text="规划总览" />
-                <TextBlock Text="{Binding PlanningSummary}" TextWrapping="Wrap" />
-              </StackPanel>
-            </Border>
-
-            <Border Classes="section-card">
-              <StackPanel Spacing="8">
-                <TextBlock Classes="section-title" Text="决策结果" />
-                <Border Classes="table-frame">
-                  <StackPanel Spacing="0">
-                    <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
-                      <Grid ColumnDefinitions="220,*">
-                        <TextBlock Classes="header-cell" Text="结果项" />
-                        <TextBlock Grid.Column="1" Classes="header-cell" Text="结果值" />
-                      </Grid>
-                    </Border>
-                    <ItemsControl ItemsSource="{Binding PlanningDecisionRows}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:PlanningRowViewModel">
-                          <Border Classes="table-row">
-                            <Grid ColumnDefinitions="220,*">
-                              <TextBlock Classes="body-cell" Text="{Binding Name}" />
-                              <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding Value}" />
-                            </Grid>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-            </Border>
-
-            <Border Classes="section-card">
-              <StackPanel Spacing="8">
-                <TextBlock Classes="section-title" Text="周期计划" />
-                <Border Classes="table-frame">
-                  <StackPanel Spacing="0">
-                    <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
-                      <Grid ColumnDefinitions="80,80,150,150,140,120,110,110,90,90,90,90">
-                        <TextBlock Classes="header-cell" Text="周期序号" />
-                        <TextBlock Grid.Column="1" Classes="header-cell" Text="冻结" />
-                        <TextBlock Grid.Column="2" Classes="header-cell" Text="开始时间" />
-                        <TextBlock Grid.Column="3" Classes="header-cell" Text="结束时间" />
-                        <TextBlock Grid.Column="4" Classes="header-cell" Text="模式" />
-                        <TextBlock Grid.Column="5" Classes="header-cell" Text="档位" />
-                        <TextBlock Grid.Column="6" Classes="header-cell" Text="目标风量" />
-                        <TextBlock Grid.Column="7" Classes="header-cell" Text="计划风量" />
-                        <TextBlock Grid.Column="8" Classes="header-cell" Text="频率" />
-                        <TextBlock Grid.Column="9" Classes="header-cell" Text="开启时长" />
-                        <TextBlock Grid.Column="10" Classes="header-cell" Text="交替数" />
-                        <TextBlock Grid.Column="11" Classes="header-cell" Text="小窗开度" />
-                      </Grid>
-                    </Border>
-                    <ItemsControl ItemsSource="{Binding CyclePlanRows}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:CyclePlanRowViewModel">
-                          <Border Classes="table-row">
-                            <Grid ColumnDefinitions="80,80,150,150,140,120,110,110,90,90,90,90">
-                              <TextBlock Classes="body-cell" Text="{Binding CycleSequence}" />
-                              <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding IsFrozen}" />
-                              <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding StartTime}" />
-                              <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding EndTime}" />
-                              <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding Mode}" />
-                              <TextBlock Grid.Column="5" Classes="body-cell" Text="{Binding Level}" />
-                              <TextBlock Grid.Column="6" Classes="body-cell" Text="{Binding TargetAirVolume}" />
-                              <TextBlock Grid.Column="7" Classes="body-cell" Text="{Binding PlannedAirVolume}" />
-                              <TextBlock Grid.Column="8" Classes="body-cell" Text="{Binding VariableFanFrequency}" />
-                              <TextBlock Grid.Column="9" Classes="body-cell" Text="{Binding FanOpenDurationSeconds}" />
-                              <TextBlock Grid.Column="10" Classes="body-cell" Text="{Binding AlternateRunCount}" />
-                              <TextBlock Grid.Column="11" Classes="body-cell" Text="{Binding AirInletOpening}" />
-                            </Grid>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-            </Border>
-
-            <Border Classes="section-card">
-              <StackPanel Spacing="8">
-                <TextBlock Classes="section-title" Text="命令时间轴" />
-                <Border Classes="table-frame">
-                  <StackPanel Spacing="0">
-                    <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
-                      <Grid ColumnDefinitions="80,160,120,180,120,100,80,*">
-                        <TextBlock Classes="header-cell" Text="周期序号" />
-                        <TextBlock Grid.Column="1" Classes="header-cell" Text="时间戳" />
-                        <TextBlock Grid.Column="2" Classes="header-cell" Text="设备类型" />
-                        <TextBlock Grid.Column="3" Classes="header-cell" Text="设备ID" />
-                        <TextBlock Grid.Column="4" Classes="header-cell" Text="命令" />
-                        <TextBlock Grid.Column="5" Classes="header-cell" Text="数值" />
-                        <TextBlock Grid.Column="6" Classes="header-cell" Text="单位" />
-                        <TextBlock Grid.Column="7" Classes="header-cell" Text="说明" />
-                      </Grid>
-                    </Border>
-                    <ItemsControl ItemsSource="{Binding CommandTimelineRows}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:CommandTimelineRowViewModel">
-                          <Border Classes="table-row">
-                            <Grid ColumnDefinitions="80,160,120,180,120,100,80,*">
-                              <TextBlock Classes="body-cell" Text="{Binding CycleSequence}" />
-                              <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding Timestamp}" />
-                              <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding EquipmentType}" />
-                              <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding EquipmentId}" />
-                              <TextBlock Grid.Column="4" Classes="body-cell" Text="{Binding CommandType}" />
-                              <TextBlock Grid.Column="5" Classes="body-cell" Text="{Binding Value}" />
-                              <TextBlock Grid.Column="6" Classes="body-cell" Text="{Binding Unit}" />
-                              <TextBlock Grid.Column="7" Classes="body-cell" Text="{Binding Reason}" />
-                            </Grid>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-            </Border>
           </StackPanel>
         </ScrollViewer>
       </TabItem>

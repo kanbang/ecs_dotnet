@@ -25,10 +25,15 @@ public sealed class VentilationBusinessConfiguration
     public required VentilationStrategyConfiguration Strategy { get; init; }
     public required NegativePressureConfiguration NegativePressure { get; init; }
     public required VentilationRectificationConfiguration Rectification { get; init; }
+    public required ApparentTemperatureCompensationConfiguration ApparentTemperatureCompensation { get; init; }
     public required DehumidificationBusinessConfiguration Dehumidification { get; init; }
     public required IReadOnlyList<GasRuleConfiguration> GasRules { get; init; }
+    public required AirInletBusinessConfiguration AirInlet { get; init; }
     public required IReadOnlyList<TransitionalVentilationLevelConfiguration> TransitionalLevels { get; init; }
     public required IReadOnlyList<LongitudinalVentilationLevelConfiguration> LongitudinalLevels { get; init; }
+    public required IReadOnlyList<VariableFanSettingsConfiguration> VariableFanSettings { get; init; }
+    public required IReadOnlyList<FanModelAirVolumeContrastConfiguration> FanModelAirVolumeContrasts { get; init; }
+    public required IReadOnlyList<VariableFanModelAirVolumeContrastConfiguration> VariableFanModelAirVolumeContrasts { get; init; }
     public required IReadOnlyList<DayAgeVentilationCurveEntry> DayAgeVentilationCurves { get; init; }
     public required IReadOnlyList<DayAgeRespiratoryCurveEntry> DayAgeRespiratoryCurves { get; init; }
     public required IReadOnlyList<DayAgeTemperatureCurveEntry> DayAgeTemperatureCurves { get; init; }
@@ -79,6 +84,11 @@ public sealed class VentilationOperatingModeCycle
     public int TranMiniCycleTime { get; init; }
     public int LongCycleTime { get; init; }
     public bool AirInletSustainOpen { get; init; }
+    public int? PlanningHorizonCycles { get; init; }
+
+    [BsonIgnore]
+    public VentilationOperatingModePolicy? OperatingModePolicy =>
+        EnumParser.TryParseVentilationOperatingModePolicy(VentOperatingMode, out var value) ? value : null;
 }
 
 public sealed class MiniVentilationStrategy
@@ -162,6 +172,41 @@ public sealed class VentilationRectificationConfiguration
     public DateTimeOffset? StartTime { get; init; }
 }
 
+public sealed class ApparentTemperatureCompensationConfiguration
+{
+    [BsonField("HumidityHeatCompConfig")]
+    public required HumidityHeatCompensationConfiguration HumidityHeat { get; init; }
+
+    [BsonField("AirCooledCompConfig")]
+    public required AirCoolingCompensationConfiguration AirCooling { get; init; }
+}
+
+public sealed class HumidityHeatCompensationConfiguration
+{
+    public bool IsActive { get; init; }
+    public int StartDayAge { get; init; }
+    public int StopDayAge { get; init; }
+    public string? StartTime { get; init; }
+    public string? StopTime { get; init; }
+    public double CompHumidityUpperLimit { get; init; }
+    public double CompHumidityLowerLimit { get; init; }
+    public double HumidityHysteresis { get; init; }
+    public int ReactionTime { get; init; }
+    public double MaxCompensationTemp { get; init; }
+    public bool NormallyOpen { get; init; }
+}
+
+public sealed class AirCoolingCompensationConfiguration
+{
+    public bool IsActive { get; init; }
+    public bool IsTunnelVentilationActive { get; init; }
+    public int StartDayAge { get; init; }
+    public int StopDayAge { get; init; }
+    public string? StartTime { get; init; }
+    public string? StopTime { get; init; }
+    public bool NormallyOpen { get; init; }
+}
+
 public sealed class DehumidificationBusinessConfiguration
 {
     public bool EnabledStatus { get; init; }
@@ -189,16 +234,90 @@ public sealed class GasRuleConfiguration
     public double? LowerLimitDeviation { get; init; }
     public int? UnderUpperLimitAirVolumeReduce { get; init; }
     public bool NormallyOpen { get; init; }
+
+    [BsonIgnore]
+    public GasKind? GasKind =>
+        EnumParser.TryParseGasKind(GasType, out var value) ? value : null;
+}
+
+public sealed class AirInletBusinessConfiguration
+{
+    public required AirInletTempDiffAdjustConfiguration TempDiffAdjust { get; init; }
+    public required IReadOnlyList<AirInletEquipmentConfiguration> Equipments { get; init; }
+    public required IReadOnlyList<FanAirInletMappingConfiguration> LevelMappings { get; init; }
+}
+
+public sealed class AirInletTempDiffAdjustConfiguration
+{
+    public bool IsActive { get; init; }
+    public int Variation { get; init; }
+    public int MaxVariation { get; init; }
+    public double TempDiffHysteresis { get; init; }
+    public int TempDiffHysteresisTime { get; init; }
+    public double TempDiffMinValue { get; init; }
+}
+
+public sealed class AirInletEquipmentConfiguration
+{
+    public string? Name { get; init; }
+    public int MaxOpeningAngle { get; init; }
+    public int MinOpeningAngle { get; init; }
+    public int OpenTime { get; init; }
+    public int CloseTime { get; init; }
+    public double SecondOpenAngle { get; init; }
+    public double SecondCloseAngle { get; init; }
+    public int PullRodCompensationRatio { get; init; }
+    public int Quantity { get; init; }
+    public double Width { get; init; }
+    public double Height { get; init; }
+    public string? AirInletMode { get; init; }
+    public double MinOpeningAngleArea { get; init; }
+    public double MaxOpeningAngleArea { get; init; }
+    public bool IsActive { get; init; }
+}
+
+public sealed class FanAirInletMappingConfiguration
+{
+    public int VentId { get; init; }
+    public string? LevelName { get; init; }
+    public string? VentilationMode { get; init; }
+
+    [BsonField("AirInletList")]
+    public IReadOnlyList<AirInletOpeningItemConfiguration> AirInlets { get; init; } = Array.Empty<AirInletOpeningItemConfiguration>();
+
+    [BsonIgnore]
+    public VentilationMode? ParsedVentilationMode =>
+        EnumParser.TryParseVentilationMode(VentilationMode, out var value) ? value : null;
+}
+
+public sealed class AirInletOpeningItemConfiguration
+{
+    public string? Name { get; init; }
+    public bool IsActive { get; init; }
+    public int OpeningPercentage { get; init; }
+    public string? AirInletMode { get; init; }
+    public string? AirInletType { get; init; }
 }
 
 public sealed class TransitionalVentilationLevelConfiguration
 {
     public int Sort { get; init; }
     public string? LevelName { get; init; }
+
+    [BsonField("AirVolume")]
     public IReadOnlyList<int> AirVolume { get; init; } = Array.Empty<int>();
+
     public int MinOpenDuration { get; init; }
     public IReadOnlyList<FanUnitConfiguration> FanUnitList { get; init; } = Array.Empty<FanUnitConfiguration>();
     public IReadOnlyList<VariableFanUnitConfiguration> VariableFanUnitList { get; init; } = Array.Empty<VariableFanUnitConfiguration>();
+
+    [BsonIgnore]
+    public AirVolumeRangeConfiguration AirVolumeRange =>
+        new()
+        {
+            Minimum = AirVolume.Count > 0 ? AirVolume.Min() : 0,
+            Maximum = AirVolume.Count > 0 ? AirVolume.Max() : 0
+        };
 }
 
 public sealed class LongitudinalVentilationLevelConfiguration
@@ -215,6 +334,10 @@ public sealed class FanUnitConfiguration
     public string? Name { get; init; }
     public int TotalAirVolume { get; init; }
     public string? OperatingMode { get; init; }
+
+    [BsonIgnore]
+    public FanOperationMode? OperationMode =>
+        EnumParser.TryParseFanOperationMode(OperatingMode, out var value) ? value : null;
 }
 
 public sealed class VariableFanUnitConfiguration
@@ -222,6 +345,37 @@ public sealed class VariableFanUnitConfiguration
     public string? Name { get; init; }
     public string? ModelName { get; init; }
     public int OpenFrequency { get; init; }
+}
+
+public sealed class VariableFanSettingsConfiguration
+{
+    public string? Name { get; init; }
+    public int MinOpenFrequency { get; init; }
+    public int MaxOpenFrequency { get; init; }
+    public string? ModelName { get; init; }
+}
+
+public sealed class FanModelAirVolumeContrastConfiguration
+{
+    public string? ModelName { get; init; }
+    public int NegativePressure { get; init; }
+    public int AirVolume { get; init; }
+    public int NPAirVolume { get; init; }
+}
+
+public sealed class VariableFanModelAirVolumeContrastConfiguration
+{
+    public string? ModelName { get; init; }
+    public int Frequency { get; init; }
+    public int NegativePressure { get; init; }
+    public int AirVolume { get; init; }
+    public int NPAirVolume { get; init; }
+}
+
+public sealed class AirVolumeRangeConfiguration
+{
+    public int Minimum { get; init; }
+    public int Maximum { get; init; }
 }
 
 public sealed class DayAgeVentilationCurveEntry
@@ -249,15 +403,121 @@ public sealed class OutdoorRespiratoryPoint
 
 public sealed class DayAgeTemperatureCurveEntry
 {
+    private double _comfortTemperatureDeviation;
+    private double _lowAlarmTemperatureDeviation;
+    private double _upperAlarmTemperatureDeviation;
+    private double _longUpperAlarmTemperatureDeviation;
+    private double _startHeatingTemperatureDeviation;
+    private double _startLongWindTemperatureDeviation;
+    private double _startRefrigerationTemperatureDeviation;
+
     public int DayAge { get; init; }
     public double TargetTemperature { get; init; }
-    public double ComfortTemperature { get; init; }
-    public double LowAlarmTemperature { get; init; }
-    public double UpperAlarmTemperature { get; init; }
-    public double LongUpperAlarmTemperature { get; init; }
-    public double StartHeatingTemperature { get; init; }
-    public double StartLongWindTemperature { get; init; }
-    public double StartRefrigerationTemperature { get; init; }
+
+    [BsonField("ComfortTemperature")]
+    public double ComfortTemperatureDeviation
+    {
+        get => _comfortTemperatureDeviation;
+        init => _comfortTemperatureDeviation = value;
+    }
+
+    [BsonField("LowAlarmTemperature")]
+    public double LowAlarmTemperatureDeviation
+    {
+        get => _lowAlarmTemperatureDeviation;
+        init => _lowAlarmTemperatureDeviation = value;
+    }
+
+    [BsonField("UpperAlarmTemperature")]
+    public double UpperAlarmTemperatureDeviation
+    {
+        get => _upperAlarmTemperatureDeviation;
+        init => _upperAlarmTemperatureDeviation = value;
+    }
+
+    [BsonField("LongUpperAlarmTemperature")]
+    public double LongUpperAlarmTemperatureDeviation
+    {
+        get => _longUpperAlarmTemperatureDeviation;
+        init => _longUpperAlarmTemperatureDeviation = value;
+    }
+
+    [BsonField("StartHeatingTemperature")]
+    public double StartHeatingTemperatureDeviation
+    {
+        get => _startHeatingTemperatureDeviation;
+        init => _startHeatingTemperatureDeviation = value;
+    }
+
+    [BsonField("StartLongWindTemperature")]
+    public double StartLongWindTemperatureDeviation
+    {
+        get => _startLongWindTemperatureDeviation;
+        init => _startLongWindTemperatureDeviation = value;
+    }
+
+    [BsonField("StartRefrigerationTemperature")]
+    public double StartRefrigerationTemperatureDeviation
+    {
+        get => _startRefrigerationTemperatureDeviation;
+        init => _startRefrigerationTemperatureDeviation = value;
+    }
+
+    [BsonIgnore]
+    [Obsolete("Use ComfortTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
+    public double ComfortTemperature
+    {
+        get => _comfortTemperatureDeviation;
+        init => _comfortTemperatureDeviation = value;
+    }
+
+    [BsonIgnore]
+    [Obsolete("Use LowAlarmTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
+    public double LowAlarmTemperature
+    {
+        get => _lowAlarmTemperatureDeviation;
+        init => _lowAlarmTemperatureDeviation = value;
+    }
+
+    [BsonIgnore]
+    [Obsolete("Use UpperAlarmTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
+    public double UpperAlarmTemperature
+    {
+        get => _upperAlarmTemperatureDeviation;
+        init => _upperAlarmTemperatureDeviation = value;
+    }
+
+    [BsonIgnore]
+    [Obsolete("Use LongUpperAlarmTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
+    public double LongUpperAlarmTemperature
+    {
+        get => _longUpperAlarmTemperatureDeviation;
+        init => _longUpperAlarmTemperatureDeviation = value;
+    }
+
+    [BsonIgnore]
+    [Obsolete("Use StartHeatingTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
+    public double StartHeatingTemperature
+    {
+        get => _startHeatingTemperatureDeviation;
+        init => _startHeatingTemperatureDeviation = value;
+    }
+
+    [BsonIgnore]
+    [Obsolete("Use StartLongWindTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
+    public double StartLongWindTemperature
+    {
+        get => _startLongWindTemperatureDeviation;
+        init => _startLongWindTemperatureDeviation = value;
+    }
+
+    [BsonIgnore]
+    [Obsolete("Use StartRefrigerationTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
+    public double StartRefrigerationTemperature
+    {
+        get => _startRefrigerationTemperatureDeviation;
+        init => _startRefrigerationTemperatureDeviation = value;
+    }
 }
 
 public sealed class DayAgeWeatherCurveEntry
@@ -355,4 +615,131 @@ public sealed class StirringFanItemConfiguration
     public int StartAirVolume { get; init; }
     public int StopAirVolume { get; init; }
     public bool NormallyOpen { get; init; }
+}
+
+public enum VentilationOperatingModePolicy
+{
+    Unknown = 0,
+    Cycle = 1,
+    Continuous = 2
+}
+
+public enum GasKind
+{
+    Unknown = 0,
+    CO2 = 1,
+    NH3 = 2
+}
+
+public enum FanOperationMode
+{
+    Unknown = 0,
+    Sustain = 1,
+    Circulate = 2,
+    Alternately = 3,
+    Closed = 4
+}
+
+internal static class EnumParser
+{
+    public static bool TryParseVentilationOperatingModePolicy(string? value, out VentilationOperatingModePolicy policy)
+    {
+        switch (value?.Trim().ToLowerInvariant())
+        {
+            case "cycle":
+            case "cyclic":
+            case "periodic":
+            case "循环":
+                policy = VentilationOperatingModePolicy.Cycle;
+                return true;
+            case "continuous":
+            case "sustain":
+            case "持续":
+            case "常开":
+                policy = VentilationOperatingModePolicy.Continuous;
+                return true;
+            default:
+                policy = VentilationOperatingModePolicy.Unknown;
+                return false;
+        }
+    }
+
+    public static bool TryParseGasKind(string? value, out GasKind gasKind)
+    {
+        switch (value?.Trim().ToUpperInvariant())
+        {
+            case "CO2":
+                gasKind = GasKind.CO2;
+                return true;
+            case "NH3":
+                gasKind = GasKind.NH3;
+                return true;
+            default:
+                gasKind = GasKind.Unknown;
+                return false;
+        }
+    }
+
+    public static bool TryParseFanOperationMode(string? value, out FanOperationMode mode)
+    {
+        switch (value?.Trim().ToLowerInvariant())
+        {
+            case "sustain":
+            case "always":
+            case "持续":
+            case "常开":
+                mode = FanOperationMode.Sustain;
+                return true;
+            case "circulate":
+            case "cycling":
+            case "循环":
+                mode = FanOperationMode.Circulate;
+                return true;
+            case "alternate":
+            case "alternately":
+            case "alternating":
+            case "交替":
+                mode = FanOperationMode.Alternately;
+                return true;
+            case "close":
+            case "closed":
+            case "关闭":
+                mode = FanOperationMode.Closed;
+                return true;
+            default:
+                mode = FanOperationMode.Unknown;
+                return false;
+        }
+    }
+
+    public static bool TryParseVentilationMode(string? value, out VentilationMode mode)
+    {
+        switch (value?.Trim().ToLowerInvariant())
+        {
+            case "mini":
+            case "miniventilation":
+            case "minimum":
+            case "最小":
+            case "最小通风":
+                mode = VentilationMode.MiniVentilation;
+                return true;
+            case "transitional":
+            case "transition":
+            case "transitionalventilation":
+            case "过渡":
+            case "过渡通风":
+                mode = VentilationMode.TransitionalVentilation;
+                return true;
+            case "longitudinal":
+            case "tunnel":
+            case "longitudinalventilation":
+            case "纵向":
+            case "纵向通风":
+                mode = VentilationMode.LongitudinalVentilation;
+                return true;
+            default:
+                mode = default;
+                return false;
+        }
+    }
 }

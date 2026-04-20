@@ -1,6 +1,8 @@
 using Awing.EnvironmentControl.Domain.Models;
+using Awing.EnvironmentControl.Domain.Services;
+using Awing.EnvironmentControl.Validation.Models;
 
-namespace Awing.EnvironmentControl.Domain.Services;
+namespace Awing.EnvironmentControl.Validation.Services;
 
 public sealed class EnvironmentSimulationEngine
 {
@@ -19,6 +21,7 @@ public sealed class EnvironmentSimulationEngine
     public EnvironmentSimulationSession CreateSession(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlScenario scenario,
+        EnvironmentSimulationSignalProfile? signalProfile = null,
         EnvironmentSimulationOptions? options = null)
     {
         options ??= new EnvironmentSimulationOptions();
@@ -27,7 +30,7 @@ public sealed class EnvironmentSimulationEngine
         {
             Configuration = configuration,
             TimeSource = new SimulationTimeSource(options.StartTime),
-            InputSource = new ScenarioEnvironmentInputSource(scenario),
+            InputSource = new ScenarioEnvironmentInputSource(scenario, options.StartTime, signalProfile),
             Options = options,
             Status = EnvironmentSimulationStatus.Stopped,
             CurrentState = EnvironmentControlState.Empty

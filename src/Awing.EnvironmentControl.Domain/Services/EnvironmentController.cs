@@ -57,7 +57,7 @@ public sealed class EnvironmentController : IEnvironmentController
         var publishedPlan = _planMergeService.Merge(currentPlan, candidatePlan, input.Timestamp, options.FreezeLeadTime);
         var publishedCycles = publishedPlan.Cycles.Select(ToRuntimeCycle).ToList();
         var currentCycle = ResolveCurrentCycle(publishedCycles, input.Timestamp);
-        var nextState = BuildNextState(state, decision, publishedPlan, publishedCycles, currentCycle);
+        var nextState = BuildNextState(state, input, decision, publishedPlan, publishedCycles, currentCycle);
         var events = BuildEvents(state, nextState, publishedCycles, currentCycle, candidatePlan, publishedPlan, input.Timestamp);
 
         return new EnvironmentControlTickResult
@@ -67,8 +67,10 @@ public sealed class EnvironmentController : IEnvironmentController
             StateBefore = state,
             StateAfter = nextState,
             Context = context,
+            DesiredMode = decision.DesiredMode,
             Mode = decision.Mode,
             Level = decision.TargetLevel,
+            RequestedLevel = decision.RequestedLevel,
             ExecutionPhase = decision.ExecutionPhase,
             DemandAirVolume = decision.FinalDemandAirVolume,
             PlannedAirVolume = currentCycle?.PlannedAirVolume ?? publishedCycles.FirstOrDefault()?.PlannedAirVolume,
@@ -85,6 +87,7 @@ public sealed class EnvironmentController : IEnvironmentController
         new()
         {
             PreviousFinalDemandAirVolume = state.PreviousFinalDemandAirVolume,
+            PreviousIndoorAverageTemperature = state.PreviousIndoorAverageTemperature,
             CurrentMode = state.CurrentMode,
             CurrentLevel = state.CurrentLevel,
             CurrentExecutionPhase = state.CurrentExecutionPhase,
@@ -92,6 +95,12 @@ public sealed class EnvironmentController : IEnvironmentController
             CurrentAirInletOpening = state.CurrentAirInletOpeningPercent,
             CurrentAlternateSlot = state.CurrentAlternateSlot,
             CurrentPlanRevision = state.CurrentPlanRevision,
+            LastModeOrLevelChangeTimestamp = state.LastModeOrLevelChangeTimestamp,
+            LastAirVolumeChangeTimestamp = state.LastAirVolumeChangeTimestamp,
+            MiniTrend = state.MiniTrend,
+            TranMiniAdjustmentTrend = state.TranMiniAdjustmentTrend,
+            LongitudinalAdjustmentTrend = state.LongitudinalAdjustmentTrend,
+            CrossModeTransition = state.CrossModeTransition,
             EquipmentStates = state.EquipmentStates
         };
 
@@ -158,6 +167,7 @@ public sealed class EnvironmentController : IEnvironmentController
 
     private static EnvironmentControlState BuildNextState(
         EnvironmentControlState previousState,
+        EnvironmentControlInputFrame input,
         VentilationDecision decision,
         VentilationPlan publishedPlan,
         IReadOnlyList<EnvironmentControlCycle> publishedCycles,
@@ -173,13 +183,49 @@ public sealed class EnvironmentController : IEnvironmentController
             CurrentCycleEndTime = currentCycle?.EndTime ?? previousState.CurrentCycleEndTime,
             FreezeLeadTime = publishedPlan.FreezeLeadTime,
             PreviousFinalDemandAirVolume = decision.FinalDemandAirVolume,
+            PreviousIndoorAverageTemperature = input.IndoorAvgTemp ?? previousState.PreviousIndoorAverageTemperature,
             CurrentAirInletOpeningPercent = currentCycle?.AirInletOpeningPercent ?? previousState.CurrentAirInletOpeningPercent,
             CurrentVariableFanFrequency = currentCycle?.VariableFanFrequency ?? previousState.CurrentVariableFanFrequency,
-            CurrentAlternateSlot = previousState.CurrentAlternateSlot,
+            CurrentAlternateSlot = ResolveNextAlternateSlot(previousState.CurrentAlternateSlot, decision.ExecutionTarget),
             CurrentPlanRevision = publishedPlan.PlanRevision,
+            LastModeOrLevelChangeTimestamp = HasModeOrLevelChanged(previousState, decision)
+                ? currentCycle?.StartTime ?? previousState.CurrentCycleStartTime ?? DateTimeOffset.MinValue
+                : previousState.LastModeOrLevelChangeTimestamp,
+            LastAirVolumeChangeTimestamp = HasDemandChanged(previousState, decision.FinalDemandAirVolume)
+                ? currentCycle?.StartTime ?? previousState.CurrentCycleStartTime ?? DateTimeOffset.MinValue
+                : previousState.LastAirVolumeChangeTimestamp,
+            MiniTrend = decision.MiniTrend,
+            TranMiniAdjustmentTrend = decision.TranMiniAdjustmentTrend,
+            LongitudinalAdjustmentTrend = decision.LongitudinalAdjustmentTrend,
+            CrossModeTransition = decision.CrossModeTransition,
             PublishedCycles = publishedCycles,
             EquipmentStates = previousState.EquipmentStates
         };
+    }
+
+    private static int ResolveNextAlternateSlot(int currentAlternateSlot, VentilationExecutionTarget target)
+    {
+        var alternateFanCount = target.TransitionalLevel?.FanUnitList.Count(fan => fan.OperationMode == FanOperationMode.Alternately) ?? 0;
+        if (alternateFanCount == 0 || target.AlternateRunCount <= 0)
+        {
+            return currentAlternateSlot;
+        }
+
+        return (currentAlternateSlot + target.AlternateRunCount) % alternateFanCount;
+    }
+
+    private static bool HasModeOrLevelChanged(EnvironmentControlState previousState, VentilationDecision decision) =>
+        previousState.CurrentMode != decision.Mode
+        || !string.Equals(previousState.CurrentLevel, decision.TargetLevel, StringComparison.Ordinal);
+
+    private static bool HasDemandChanged(EnvironmentControlState previousState, double? nextDemand)
+    {
+        if (previousState.PreviousFinalDemandAirVolume is null || nextDemand is null)
+        {
+            return nextDemand is not null;
+        }
+
+        return Math.Abs(previousState.PreviousFinalDemandAirVolume.Value - nextDemand.Value) > 1;
     }
 
     private static IReadOnlyList<EnvironmentControlEvent> BuildEvents(

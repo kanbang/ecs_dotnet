@@ -2,6 +2,7 @@ namespace Awing.EnvironmentControl.Domain.Models;
 
 public sealed class EnvironmentControlScenario
 {
+    public DateTimeOffset? BatchStartTime { get; init; }
     public int? OverrideDayAge { get; init; }
     public int? OverrideCurrentQuantity { get; init; }
     public double? OutdoorTemperature { get; init; }
@@ -17,8 +18,22 @@ public sealed class EnvironmentControlScenario
     public bool AllowLongitudinalVentilation { get; init; }
     public bool WetCurtainActive { get; init; }
 
-    public int EffectiveDayAge(EnvironmentControlConfiguration configuration) =>
-        OverrideDayAge ?? configuration.Breeding.DayAge;
+    public int EffectiveDayAge(EnvironmentControlConfiguration configuration, DateTimeOffset? atTime = null)
+    {
+        if (OverrideDayAge is not null)
+        {
+            return OverrideDayAge.Value;
+        }
+
+        if (BatchStartTime is not null)
+        {
+            var timestamp = atTime ?? DateTimeOffset.Now;
+            var elapsedDays = (timestamp.Date - BatchStartTime.Value.Date).TotalDays;
+            return Math.Max(1, (int)Math.Floor(elapsedDays) + 1);
+        }
+
+        return configuration.Breeding.DayAge;
+    }
 
     public int EffectiveCurrentQuantity(EnvironmentControlConfiguration configuration) =>
         OverrideCurrentQuantity ?? configuration.Breeding.CurrentQuantity;
@@ -29,7 +44,8 @@ public sealed class EnvironmentControlScenario
         new()
         {
             Timestamp = timestamp ?? DateTimeOffset.Now,
-            DayAge = EffectiveDayAge(configuration),
+            BatchStartTime = BatchStartTime,
+            DayAge = EffectiveDayAge(configuration, timestamp ?? DateTimeOffset.Now),
             CurrentQuantity = EffectiveCurrentQuantity(configuration),
             IndoorAvgTemp = IndoorAverageTemperature,
             OutdoorTemp = OutdoorTemperature,
@@ -51,6 +67,7 @@ public static class EnvironmentControlScenarioFactory
     public static EnvironmentControlScenario CreateDefault(EnvironmentControlConfiguration configuration) =>
         new()
         {
+            BatchStartTime = DateTimeOffset.Now.AddDays(-(configuration.Breeding.DayAge - 1)),
             OverrideDayAge = configuration.Breeding.DayAge,
             OverrideCurrentQuantity = configuration.Breeding.CurrentQuantity,
             OutdoorTemperature = 20,

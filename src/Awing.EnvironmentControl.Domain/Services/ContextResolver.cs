@@ -22,6 +22,24 @@ public sealed class ContextResolver
         var weightCurve = VentilationCurveResolver.ResolveWeightCurve(configuration, dayAge, options.CurveSelectionMode);
         var respiratoryCurve = VentilationCurveResolver.ResolveRespiratoryCurve(configuration, dayAge, options.CurveSelectionMode);
         var respiratoryPoint = VentilationCurveResolver.ResolveRespiratoryPoint(respiratoryCurve, snapshot.OutdoorTemp, options.CurveSelectionMode);
+        var targetTemperature = temperatureCurve?.TargetTemperature;
+        double? comfortTemperature = temperatureCurve is null
+            ? null
+            : temperatureCurve.TargetTemperature + temperatureCurve.ComfortTemperatureDeviation + rectification.ComfortTemperatureRect;
+        double? startLongWindTemperature = temperatureCurve is null
+            ? null
+            : temperatureCurve.TargetTemperature + temperatureCurve.StartLongWindTemperatureDeviation + rectification.StartLongWindTempDeviationRect;
+        int? transitionalMinAirVolume = ventilationCurve is null ? null : ventilationCurve.TranVentMinValue + rectification.TranVentMinValueRect;
+        int? transitionalMaxAirVolume = ventilationCurve is null ? null : ventilationCurve.TranVentMaxValue + rectification.TranVentMaxValueRect;
+        var minimumLongitudinalStartDeviation = configuration.Ventilation.LongitudinalLevels.Count == 0
+            ? (double?)null
+            : configuration.Ventilation.LongitudinalLevels.Min(item => item.StartTempDeviation);
+        double? longitudinalOutdoorTemperatureThreshold = ventilationCurve is null
+            ? null
+            : ventilationCurve.LongVentLevelLimit + configuration.Ventilation.Strategy.LongitudinalVentilation.OutLowTempLimitDeviation;
+        var longitudinalExitTemperatureThreshold = startLongWindTemperature is null || minimumLongitudinalStartDeviation is null
+            ? null
+            : startLongWindTemperature + minimumLongitudinalStartDeviation + configuration.Ventilation.Strategy.LongitudinalVentilation.ExitTempDeviation;
 
         double? rawMinVentilationBase = weightCurve is null || respiratoryPoint is null
             ? null
@@ -32,6 +50,10 @@ public sealed class ContextResolver
         double? correctedMinimumVentilationBase = resolvedMinVentilationBase is null
             ? null
             : resolvedMinVentilationBase.Value + rectification.MiniVentilationQuantityRect;
+        var transitionalTargetPressure = ResolveTransitionalTargetPressure(configuration.Ventilation.NegativePressure.Transitional, snapshot.OutdoorTemp, snapshot.IndoorAvgTemp);
+        double? longitudinalTargetPressure = configuration.Ventilation.NegativePressure.Longitudinal.IsActive
+            ? configuration.Ventilation.NegativePressure.Longitudinal.TargetPressure
+            : null;
 
         return new ResolvedVentilationContext
         {
@@ -43,18 +65,85 @@ public sealed class ContextResolver
             RespiratoryCurve = respiratoryCurve,
             RespiratoryPoint = respiratoryPoint,
             WeightCurve = weightCurve,
-            ComfortTemperature = temperatureCurve?.ComfortTemperature + rectification.ComfortTemperatureRect,
-            StartLongWindTemperature = temperatureCurve?.StartLongWindTemperature + rectification.StartLongWindTempDeviationRect,
-            TransitionalMinAirVolume = ventilationCurve is null ? null : ventilationCurve.TranVentMinValue + rectification.TranVentMinValueRect,
-            TransitionalMaxAirVolume = ventilationCurve is null ? null : ventilationCurve.TranVentMaxValue + rectification.TranVentMaxValueRect,
+            TargetTemperature = targetTemperature,
+            ComfortTemperature = comfortTemperature,
+            StartLongWindTemperature = startLongWindTemperature,
+            LongitudinalOutdoorTemperatureThreshold = longitudinalOutdoorTemperatureThreshold,
+            LongitudinalExitTemperatureThreshold = longitudinalExitTemperatureThreshold,
+            TransitionalMinAirVolume = transitionalMinAirVolume,
+            TransitionalMaxAirVolume = transitionalMaxAirVolume,
             MaxAirVolumeLimit = ventilationCurve?.MaxValueLimit,
             LongitudinalLevelLimitTemperature = ventilationCurve?.LongVentLevelLimit,
+            HumidityHeatCompensationCoefficient = weatherCurve?.HumidityHeatCompCoefficient,
+            AirCoolingCompensationCoefficient = weatherCurve?.AirCoolingCompCoefficient,
             MinimumVentilationBaseRaw = rawMinVentilationBase,
+            MinimumVentilationBaseAfterRespiratoryRect = resolvedMinVentilationBase,
             MinimumVentilationBase = correctedMinimumVentilationBase,
             CO2UpperLimit = weatherCurve?.CO2UpperLimit,
             CO2LowerLimit = weatherCurve?.CO2LowerLimit,
             NH3UpperLimit = weatherCurve?.NH3UpperLimit,
-            TargetHumidity = weatherCurve?.TargetHumidity
+            TargetHumidity = weatherCurve?.TargetHumidity,
+            TransitionalTargetPressure = transitionalTargetPressure,
+            LongitudinalTargetPressure = longitudinalTargetPressure
         };
+    }
+
+    private static double? ResolveTransitionalTargetPressure(
+        TransitionalNegativePressureConfiguration configuration,
+        double? outdoorTemperature,
+        double? indoorAverageTemperature)
+    {
+        if (!configuration.IsActive)
+        {
+            return null;
+        }
+
+        var useTemperatureDifference = string.Equals(
+            configuration.PerformanceMode,
+            "TemperatureDifference",
+            StringComparison.OrdinalIgnoreCase);
+
+        if (useTemperatureDifference)
+        {
+            if (indoorAverageTemperature is null || outdoorTemperature is null)
+            {
+                return null;
+            }
+
+            return InterpolateByRange(
+                indoorAverageTemperature.Value - outdoorTemperature.Value,
+                configuration.LowTempDiff,
+                configuration.LowTempDiffPressure,
+                configuration.HighTempDiff,
+                configuration.HighTempDiffPressure);
+        }
+
+        if (outdoorTemperature is null)
+        {
+            return null;
+        }
+
+        return InterpolateByRange(
+            outdoorTemperature.Value,
+            configuration.LowTemp,
+            configuration.LowTempPressure,
+            configuration.HighTemp,
+            configuration.HighTempPressure);
+    }
+
+    private static double InterpolateByRange(
+        double currentValue,
+        double lowPoint,
+        double lowValue,
+        double highPoint,
+        double highValue)
+    {
+        if (Math.Abs(highPoint - lowPoint) < double.Epsilon)
+        {
+            return lowValue;
+        }
+
+        var ratio = Math.Clamp((currentValue - lowPoint) / (highPoint - lowPoint), 0, 1);
+        return lowValue + ((highValue - lowValue) * ratio);
     }
 }

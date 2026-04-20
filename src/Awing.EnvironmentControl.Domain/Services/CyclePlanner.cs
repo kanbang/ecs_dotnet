@@ -29,7 +29,6 @@ public sealed class CyclePlanner
                 cycleId,
                 cycleSequence,
                 cycleStart,
-                cycleEnd,
                 currentAirInletOpening,
                 currentVariableFrequency,
                 currentAlternateSlot,
@@ -74,7 +73,6 @@ public sealed class CyclePlanner
         Guid cycleId,
         int cycleSequence,
         DateTimeOffset cycleStart,
-        DateTimeOffset cycleEnd,
         double previousAirInletOpening,
         int previousVariableFrequency,
         int currentAlternateSlot,
@@ -84,56 +82,19 @@ public sealed class CyclePlanner
         var targetAirInletOpening = decision.ExecutionTarget.AirInletOpeningPercent;
         var targetVariableFrequency = decision.ExecutionTarget.VariableFanFrequency;
 
-        var airInletMovingEarlier = targetAirInletOpening > previousAirInletOpening;
-        var fanActionTime = airInletMovingEarlier
+        var airInletMovesFirst = targetAirInletOpening > previousAirInletOpening;
+        var fanActionTime = airInletMovesFirst
             ? cycleStart.Add(options.AirInletLeadTime)
             : cycleStart;
-        var airInletActionTime = airInletMovingEarlier
+        var airInletActionTime = airInletMovesFirst
             ? cycleStart
             : targetAirInletOpening < previousAirInletOpening
                 ? cycleStart.Add(options.AirInletLeadTime)
                 : cycleStart;
 
-        if (targetAirInletOpening != previousAirInletOpening)
-        {
-            commands.Add(new ControlCommand
-            {
-                Timestamp = airInletActionTime,
-                EquipmentType = ControlledEquipmentType.AirInlet,
-                EquipmentId = "AirInlet.Main",
-                CommandType = ControlCommandType.SetOpening,
-                Value = targetAirInletOpening,
-                Unit = "%",
-                Reason = airInletMovingEarlier ? "增风时先开小窗。" : "减风时后关小窗。",
-                CycleId = cycleId,
-                CycleSequence = cycleSequence
-            });
-        }
-
-        if (decision.ExecutionTarget.TransitionalLevel?.VariableFanUnitList.Count > 0
-            || decision.ExecutionTarget.LongitudinalLevel?.VariableFanUnitList.Count > 0)
-        {
-            if (targetVariableFrequency != previousVariableFrequency)
-            {
-                foreach (var variableFan in ResolveVariableFans(decision.ExecutionTarget))
-                {
-                    commands.Add(new ControlCommand
-                    {
-                        Timestamp = fanActionTime,
-                        EquipmentType = ControlledEquipmentType.VariableFanGroup,
-                        EquipmentId = variableFan.Name ?? variableFan.ModelName ?? "VariableFan.Unknown",
-                        CommandType = ControlCommandType.SetFrequency,
-                        Value = targetVariableFrequency,
-                        Unit = "Hz",
-                        Reason = "按档位细调结果设置变频频率。",
-                        CycleId = cycleId,
-                        CycleSequence = cycleSequence
-                    });
-                }
-            }
-        }
-
-        AppendFixedFanCommands(commands, decision.ExecutionTarget, cycleId, cycleSequence, fanActionTime, cycleEnd, currentAlternateSlot);
+        AppendAirInletCommands(commands, decision.ExecutionTarget, cycleId, cycleSequence, airInletActionTime, airInletMovesFirst);
+        AppendVariableFanCommands(commands, decision.ExecutionTarget, cycleId, cycleSequence, fanActionTime, previousVariableFrequency, targetVariableFrequency);
+        AppendFixedFanCommands(commands, decision.ExecutionTarget, cycleId, cycleSequence, fanActionTime, currentAlternateSlot);
 
         return commands
             .OrderBy(command => command.Timestamp)
@@ -142,50 +103,133 @@ public sealed class CyclePlanner
             .ToList();
     }
 
+    private static void AppendAirInletCommands(
+        ICollection<ControlCommand> commands,
+        VentilationExecutionTarget target,
+        Guid cycleId,
+        int cycleSequence,
+        DateTimeOffset timestamp,
+        bool airInletMovesFirst)
+    {
+        var airInletTargets = target.AirInletTargets.Count == 0
+            ? new[]
+            {
+                new AirInletTarget
+                {
+                    EquipmentId = "AirInlet.Main",
+                    OpeningPercent = target.AirInletOpeningPercent
+                }
+            }
+            : target.AirInletTargets;
+
+        foreach (var airInletTarget in airInletTargets)
+        {
+            commands.Add(new ControlCommand
+            {
+                Timestamp = timestamp,
+                EquipmentType = ControlledEquipmentType.AirInlet,
+                EquipmentId = airInletTarget.EquipmentId,
+                CommandType = ControlCommandType.SetOpening,
+                Value = airInletTarget.OpeningPercent,
+                Unit = "%",
+                Reason = airInletMovesFirst ? "增风时小窗先动作" : "减风时小窗后动作",
+                CycleId = cycleId,
+                CycleSequence = cycleSequence
+            });
+        }
+    }
+
+    private static void AppendVariableFanCommands(
+        ICollection<ControlCommand> commands,
+        VentilationExecutionTarget target,
+        Guid cycleId,
+        int cycleSequence,
+        DateTimeOffset timestamp,
+        int previousVariableFrequency,
+        int targetVariableFrequency)
+    {
+        if (targetVariableFrequency == previousVariableFrequency)
+        {
+            return;
+        }
+
+        foreach (var variableFan in ResolveVariableFans(target))
+        {
+            commands.Add(new ControlCommand
+            {
+                Timestamp = timestamp,
+                EquipmentType = ControlledEquipmentType.VariableFanGroup,
+                EquipmentId = variableFan.Name ?? variableFan.ModelName ?? "VariableFan.Unknown",
+                CommandType = ControlCommandType.SetFrequency,
+                Value = targetVariableFrequency,
+                Unit = "Hz",
+                Reason = "按档位优先调节变频风机",
+                CycleId = cycleId,
+                CycleSequence = cycleSequence
+            });
+        }
+    }
+
     private static void AppendFixedFanCommands(
         ICollection<ControlCommand> commands,
         VentilationExecutionTarget target,
         Guid cycleId,
         int cycleSequence,
         DateTimeOffset cycleStart,
-        DateTimeOffset cycleEnd,
         int currentAlternateSlot)
     {
         if (target.Mode == VentilationMode.LongitudinalVentilation)
         {
             foreach (var fanUnit in target.LongitudinalLevel?.VenFanUnitList ?? Array.Empty<FanUnitConfiguration>())
             {
-                AppendTurnOn(commands, fanUnit.Name, cycleId, cycleSequence, cycleStart, "纵向通风档位风机运行。");
+                if (fanUnit.OperationMode == FanOperationMode.Closed)
+                {
+                    continue;
+                }
+
+                AppendTurnOn(commands, fanUnit.Name, cycleId, cycleSequence, cycleStart, "纵向档位风机运行");
             }
 
             return;
         }
 
         var fixedFans = target.TransitionalLevel?.FanUnitList ?? Array.Empty<FanUnitConfiguration>();
-        var alternateFans = fixedFans.Where(IsAlternateFan).ToList();
+        var openDuration = Math.Max(target.FanOpenDurationSeconds, 0);
+        var alternateFans = fixedFans.Where(fan => fan.OperationMode == FanOperationMode.Alternately).ToList();
         var alternateSelection = SelectAlternateFans(alternateFans, target.AlternateRunCount, currentAlternateSlot);
 
         foreach (var fanUnit in fixedFans)
         {
-            if (IsSustainFan(fanUnit))
-            {
-                AppendTurnOn(commands, fanUnit.Name, cycleId, cycleSequence, cycleStart, "档位常开风机。");
-                continue;
-            }
-
-            if (IsAlternateFan(fanUnit) && !alternateSelection.Contains(fanUnit))
+            if (fanUnit.OperationMode == FanOperationMode.Closed)
             {
                 continue;
             }
 
-            var openDuration = Math.Max(target.FanOpenDurationSeconds, target.MinimumOpenDurationSeconds);
-            if (openDuration <= 0)
+            if (fanUnit.OperationMode == FanOperationMode.Sustain)
+            {
+                AppendTurnOn(commands, fanUnit.Name, cycleId, cycleSequence, cycleStart, "常开风机持续运行");
+                continue;
+            }
+
+            if (fanUnit.OperationMode == FanOperationMode.Alternately)
+            {
+                if (!alternateSelection.Contains(fanUnit) || openDuration <= 0)
+                {
+                    continue;
+                }
+
+                AppendTurnOn(commands, fanUnit.Name, cycleId, cycleSequence, cycleStart, "按周期交替运行");
+                AppendTurnOff(commands, fanUnit.Name, cycleId, cycleSequence, cycleStart.AddSeconds(openDuration), "达到交替风机开启时长");
+                continue;
+            }
+
+            if (fanUnit.OperationMode != FanOperationMode.Circulate || openDuration <= 0)
             {
                 continue;
             }
 
-            AppendTurnOn(commands, fanUnit.Name, cycleId, cycleSequence, cycleStart, "按通风周期开启风机。");
-            AppendTurnOff(commands, fanUnit.Name, cycleId, cycleSequence, cycleStart.AddSeconds(openDuration), "达到周期内计划开启时长。");
+            AppendTurnOn(commands, fanUnit.Name, cycleId, cycleSequence, cycleStart, "按周期运行");
+            AppendTurnOff(commands, fanUnit.Name, cycleId, cycleSequence, cycleStart.AddSeconds(openDuration), "达到周期内开启时长");
         }
     }
 
@@ -261,7 +305,7 @@ public sealed class CyclePlanner
 
     private static int UpdateAlternateSlot(int currentAlternateSlot, VentilationExecutionTarget target)
     {
-        var alternateFanCount = target.TransitionalLevel?.FanUnitList.Count(IsAlternateFan) ?? 0;
+        var alternateFanCount = target.TransitionalLevel?.FanUnitList.Count(fan => fan.OperationMode == FanOperationMode.Alternately) ?? 0;
         if (alternateFanCount == 0 || target.AlternateRunCount <= 0)
         {
             return currentAlternateSlot;
@@ -274,17 +318,4 @@ public sealed class CyclePlanner
         target.TransitionalLevel?.VariableFanUnitList
         ?? target.LongitudinalLevel?.VariableFanUnitList
         ?? Array.Empty<VariableFanUnitConfiguration>();
-
-    private static bool IsSustainFan(FanUnitConfiguration fan) =>
-        ContainsMode(fan.OperatingMode, "sustain")
-        || ContainsMode(fan.OperatingMode, "always")
-        || ContainsMode(fan.OperatingMode, "常开");
-
-    private static bool IsAlternateFan(FanUnitConfiguration fan) =>
-        ContainsMode(fan.OperatingMode, "alternate")
-        || ContainsMode(fan.OperatingMode, "交替");
-
-    private static bool ContainsMode(string? value, string token) =>
-        !string.IsNullOrWhiteSpace(value)
-        && value.Contains(token, StringComparison.OrdinalIgnoreCase);
 }

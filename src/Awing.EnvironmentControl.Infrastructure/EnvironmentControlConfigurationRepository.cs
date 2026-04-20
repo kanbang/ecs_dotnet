@@ -20,10 +20,19 @@ public sealed class EnvironmentControlConfigurationRepository
         var negativePressure = ReadSingle<NegativePressureConfiguration>(database, "NegativePressureConfig");
         var dehumidification = ReadSingle<DehumidificationBusinessConfiguration>(database, "DehumidificationConfig");
         var rectification = ReadSingle<VentilationRectificationConfiguration>(database, "VentilationQuantityRectification");
+        var apparentTemperatureCompensation = ReadSingleOrDefault<ApparentTemperatureCompensationConfiguration>(database, "ApparentTemperatureConfig")
+            ?? CreateDefaultApparentTemperatureCompensation();
+        var airInletTempDiffAdjust = ReadSingleOrDefault<AirInletTempDiffAdjustConfiguration>(database, "AirInletTempDiffAdjust")
+            ?? new AirInletTempDiffAdjustConfiguration();
         var fanUnitSettings = ReadMany<FanUnitSettingsGroupConfiguration>(database, "FanUnitSettingsConfig");
+        var variableFanSettings = ReadMany<VariableFanSettingsConfiguration>(database, "VariableFanSettings");
+        var fanModelAirVolumeContrasts = ReadMany<FanModelAirVolumeContrastConfiguration>(database, "FanModelAirVolumeContrast");
+        var variableFanModelAirVolumeContrasts = ReadMany<VariableFanModelAirVolumeContrastConfiguration>(database, "VariableFanModelAirVolumeContrast");
         var stirringFan = ReadSingle<StirringFanBusinessConfiguration>(database, "StirringFanConfig");
 
         var gasRules = ReadMany<GasRuleConfiguration>(database, "GasConfig");
+        var airInletEquipments = ReadMany<AirInletEquipmentConfiguration>(database, "AirInletEquipmentConfig");
+        var fanAirInletMappings = ReadMany<FanAirInletMappingConfiguration>(database, "FanAirInletConfig");
         var transitionalLevels = ReadMany<TransitionalVentilationLevelConfiguration>(database, "TransitionalVentilationLevelConfig")
             .OrderBy(item => item.Sort)
             .ToList();
@@ -54,10 +63,20 @@ public sealed class EnvironmentControlConfigurationRepository
                 Strategy = strategy,
                 NegativePressure = negativePressure,
                 Rectification = rectification,
+                ApparentTemperatureCompensation = apparentTemperatureCompensation,
                 Dehumidification = dehumidification,
                 GasRules = gasRules,
+                AirInlet = new AirInletBusinessConfiguration
+                {
+                    TempDiffAdjust = airInletTempDiffAdjust,
+                    Equipments = airInletEquipments,
+                    LevelMappings = fanAirInletMappings
+                },
                 TransitionalLevels = transitionalLevels,
                 LongitudinalLevels = longitudinalLevels,
+                VariableFanSettings = variableFanSettings,
+                FanModelAirVolumeContrasts = fanModelAirVolumeContrasts,
+                VariableFanModelAirVolumeContrasts = variableFanModelAirVolumeContrasts,
                 DayAgeVentilationCurves = ventilationCurves,
                 DayAgeRespiratoryCurves = respiratoryCurves,
                 DayAgeTemperatureCurves = temperatureCurves,
@@ -81,6 +100,18 @@ public sealed class EnvironmentControlConfigurationRepository
         }
     }
 
+    private static T? ReadSingleOrDefault<T>(LiteDatabase database, string collectionName)
+    {
+        try
+        {
+            return database.GetCollection<T>(collectionName).FindAll().FirstOrDefault();
+        }
+        catch (InvalidCastException exception)
+        {
+            throw CreateMappingException<T>(database, collectionName, exception);
+        }
+    }
+
     private static IReadOnlyList<T> ReadMany<T>(LiteDatabase database, string collectionName)
     {
         try
@@ -91,6 +122,15 @@ public sealed class EnvironmentControlConfigurationRepository
         {
             throw CreateMappingException<T>(database, collectionName, exception);
         }
+    }
+
+    private static ApparentTemperatureCompensationConfiguration CreateDefaultApparentTemperatureCompensation()
+    {
+        return new ApparentTemperatureCompensationConfiguration
+        {
+            HumidityHeat = new HumidityHeatCompensationConfiguration(),
+            AirCooling = new AirCoolingCompensationConfiguration()
+        };
     }
 
     private static Exception CreateMappingException<T>(LiteDatabase database, string collectionName, InvalidCastException exception)

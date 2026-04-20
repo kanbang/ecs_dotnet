@@ -1,4 +1,6 @@
-namespace Awing.EnvironmentControl.Domain.Models;
+using Awing.EnvironmentControl.Domain.Models;
+
+namespace Awing.EnvironmentControl.Validation.Models;
 
 public enum EnvironmentSimulationStatus
 {
@@ -30,23 +32,49 @@ public interface IEnvironmentInputSource
     EnvironmentControlInputFrame CreateInputFrame(DateTimeOffset timestamp);
 }
 
-public sealed class ScenarioEnvironmentInputSource(EnvironmentControlScenario scenario) : IEnvironmentInputSource
+public sealed class EnvironmentSimulationSignalProfile
 {
-    public EnvironmentControlScenario Scenario { get; private set; } = scenario;
+    public double OutdoorTemperatureRatePerMinute { get; init; }
+    public double IndoorTemperatureRatePerMinute { get; init; }
+    public double HumidityRatePerMinute { get; init; }
+    public double CO2RatePerMinute { get; init; }
+    public double NH3RatePerMinute { get; init; }
+    public double WindSpeedRatePerMinute { get; init; }
+    public double PressureRatePerMinute { get; init; }
+
+    public static EnvironmentSimulationSignalProfile Empty { get; } = new();
+}
+
+public sealed class ScenarioEnvironmentInputSource
+{
+    public ScenarioEnvironmentInputSource(
+        EnvironmentControlScenario scenario,
+        DateTimeOffset anchorTime,
+        EnvironmentSimulationSignalProfile? signalProfile = null)
+    {
+        Scenario = scenario;
+        AnchorTime = anchorTime;
+        SignalProfile = signalProfile ?? EnvironmentSimulationSignalProfile.Empty;
+    }
+
+    public EnvironmentControlScenario Scenario { get; private set; }
+    public EnvironmentSimulationSignalProfile SignalProfile { get; private set; }
+    public DateTimeOffset AnchorTime { get; private set; }
 
     public EnvironmentControlInputFrame CreateInputFrame(DateTimeOffset timestamp) =>
         new()
         {
             Timestamp = timestamp,
+            BatchStartTime = Scenario.BatchStartTime,
             DayAge = Scenario.OverrideDayAge,
             CurrentQuantity = Scenario.OverrideCurrentQuantity,
-            IndoorAvgTemp = Scenario.IndoorAverageTemperature,
-            OutdoorTemp = Scenario.OutdoorTemperature,
-            Humidity = Scenario.IndoorHumidity,
-            CO2 = Scenario.CO2,
-            NH3 = Scenario.NH3,
-            WindSpeed = Scenario.WindSpeed,
-            Pressure = Scenario.Pressure,
+            IndoorAvgTemp = ApplyLinearSignal(Scenario.IndoorAverageTemperature, SignalProfile.IndoorTemperatureRatePerMinute, timestamp),
+            OutdoorTemp = ApplyLinearSignal(Scenario.OutdoorTemperature, SignalProfile.OutdoorTemperatureRatePerMinute, timestamp),
+            Humidity = ApplyLinearSignal(Scenario.IndoorHumidity, SignalProfile.HumidityRatePerMinute, timestamp),
+            CO2 = ApplyLinearSignal(Scenario.CO2, SignalProfile.CO2RatePerMinute, timestamp),
+            NH3 = ApplyLinearSignal(Scenario.NH3, SignalProfile.NH3RatePerMinute, timestamp),
+            WindSpeed = ApplyLinearSignal(Scenario.WindSpeed, SignalProfile.WindSpeedRatePerMinute, timestamp),
+            Pressure = ApplyLinearSignal(Scenario.Pressure, SignalProfile.PressureRatePerMinute, timestamp),
             IsDaytime = Scenario.IsDaytime,
             HeatingActive = Scenario.HeatingActive,
             AllowDehumidification = Scenario.AllowDehumidification,
@@ -54,7 +82,28 @@ public sealed class ScenarioEnvironmentInputSource(EnvironmentControlScenario sc
             WetCurtainActive = Scenario.WetCurtainActive
         };
 
-    public void Update(EnvironmentControlScenario scenario) => Scenario = scenario;
+    public void Update(
+        EnvironmentControlScenario scenario,
+        EnvironmentSimulationSignalProfile? signalProfile = null,
+        DateTimeOffset? anchorTime = null)
+    {
+        Scenario = scenario;
+        SignalProfile = signalProfile ?? SignalProfile;
+        AnchorTime = anchorTime ?? AnchorTime;
+    }
+
+    private double ElapsedMinutes(DateTimeOffset timestamp) =>
+        (timestamp - AnchorTime).TotalMinutes;
+
+    private double? ApplyLinearSignal(double? baseValue, double ratePerMinute, DateTimeOffset timestamp) =>
+        baseValue is null
+            ? null
+            : baseValue + (ElapsedMinutes(timestamp) * ratePerMinute);
+
+    private int? ApplyLinearSignal(int? baseValue, double ratePerMinute, DateTimeOffset timestamp) =>
+        baseValue is null
+            ? null
+            : (int)Math.Round(baseValue.Value + (ElapsedMinutes(timestamp) * ratePerMinute), MidpointRounding.AwayFromZero);
 }
 
 public sealed class EnvironmentSimulationOptions

@@ -21,7 +21,6 @@ public sealed class MainWindowViewModel : ViewModelBase
     private string _reviewStatus = string.Empty;
     private string _feedbackStatus = string.Empty;
     private string _feedbackText = string.Empty;
-    private string _planningSummary = string.Empty;
 
     public MainWindowViewModel(EnvironmentControlConfiguration configuration, string databasePath, string reviewFilePath, string feedbackFilePath)
     {
@@ -93,12 +92,6 @@ public sealed class MainWindowViewModel : ViewModelBase
         set => SetProperty(ref _feedbackText, value);
     }
 
-    public string PlanningSummary
-    {
-        get => _planningSummary;
-        private set => SetProperty(ref _planningSummary, value);
-    }
-
     public ScenarioInputViewModel EnvironmentInput { get; }
     public SimulationWorkbenchViewModel SimulationWorkbench { get; }
 
@@ -121,9 +114,6 @@ public sealed class MainWindowViewModel : ViewModelBase
     public ObservableCollection<BusinessPropertyRowViewModel> StirringFanOverviewRows { get; } = [];
     public ObservableCollection<StructuredCardViewModel> StirringFanCards { get; } = [];
     public ObservableCollection<ResolvedGroupViewModel> ResolvedGroups { get; } = [];
-    public ObservableCollection<PlanningRowViewModel> PlanningDecisionRows { get; } = [];
-    public ObservableCollection<CyclePlanRowViewModel> CyclePlanRows { get; } = [];
-    public ObservableCollection<CommandTimelineRowViewModel> CommandTimelineRows { get; } = [];
 
     public static MainWindowViewModel CreateDefault()
     {
@@ -147,25 +137,12 @@ public sealed class MainWindowViewModel : ViewModelBase
     public void RefreshComputation()
     {
         var scenario = EnvironmentInput.ToScenario();
-        var planningResult = _computationService.Plan(
-            _configuration,
-            scenario,
-            options: new EnvironmentControlPlannerOptions
-            {
-                PlanningCycleCount = 6,
-                FreezeLeadTime = TimeSpan.FromSeconds(15),
-                AirInletLeadTime = TimeSpan.FromSeconds(5)
-            });
         var result = _computationService.Compute(_configuration, scenario);
 
         Summary =
             $"数据库日龄 {_configuration.Breeding.DayAge}，测试日龄 {scenario.EffectiveDayAge(_configuration)}，" +
             $"数据库存栏 {_configuration.Breeding.CurrentQuantity}，测试存栏 {scenario.EffectiveCurrentQuantity(_configuration)}";
 
-        PlanningSummary = BuildPlanningSummary(planningResult);
-        Replace(PlanningDecisionRows, BuildPlanningDecisionRows(planningResult));
-        Replace(CyclePlanRows, BuildCyclePlanRows(planningResult.PublishedPlan));
-        Replace(CommandTimelineRows, BuildCommandTimelineRows(planningResult.PublishedPlan));
         Replace(ResolvedGroups, BuildResolvedGroups(result));
     }
 
@@ -246,13 +223,13 @@ public sealed class MainWindowViewModel : ViewModelBase
                 [
                     new CurveTestResultRowViewModel("命中日龄", entry.DayAge.ToString()),
                     new CurveTestResultRowViewModel("目标温度", FormatScalar(entry.TargetTemperature)),
-                    new CurveTestResultRowViewModel("舒适温度", FormatScalar(entry.ComfortTemperature)),
-                    new CurveTestResultRowViewModel("低温报警", FormatScalar(entry.LowAlarmTemperature)),
-                    new CurveTestResultRowViewModel("高温报警", FormatScalar(entry.UpperAlarmTemperature)),
-                    new CurveTestResultRowViewModel("纵向高温报警", FormatScalar(entry.LongUpperAlarmTemperature)),
-                    new CurveTestResultRowViewModel("开始加热", FormatScalar(entry.StartHeatingTemperature)),
-                    new CurveTestResultRowViewModel("开始纵向", FormatScalar(entry.StartLongWindTemperature)),
-                    new CurveTestResultRowViewModel("开始制冷", FormatScalar(entry.StartRefrigerationTemperature))
+                    new CurveTestResultRowViewModel("舒适温差", FormatScalar(entry.ComfortTemperatureDeviation)),
+                    new CurveTestResultRowViewModel("低温报警偏差", FormatScalar(entry.LowAlarmTemperatureDeviation)),
+                    new CurveTestResultRowViewModel("高温报警偏差", FormatScalar(entry.UpperAlarmTemperatureDeviation)),
+                    new CurveTestResultRowViewModel("纵向高温报警偏差", FormatScalar(entry.LongUpperAlarmTemperatureDeviation)),
+                    new CurveTestResultRowViewModel("开始加热偏差", FormatScalar(entry.StartHeatingTemperatureDeviation)),
+                    new CurveTestResultRowViewModel("开始纵向偏差", FormatScalar(entry.StartLongWindTemperatureDeviation)),
+                    new CurveTestResultRowViewModel("开始制冷偏差", FormatScalar(entry.StartRefrigerationTemperatureDeviation))
                 ]);
 
     public void RefreshWeatherCurveTest() =>
@@ -340,13 +317,13 @@ public sealed class MainWindowViewModel : ViewModelBase
             .Select((item, index) => new DayAgeTemperatureRowViewModel(
                 item.DayAge.ToString(),
                 FormatNullableScalar(item.TargetTemperature),
-                FormatNullableScalar(item.ComfortTemperature),
-                FormatNullableScalar(item.LowAlarmTemperature),
-                FormatNullableScalar(item.UpperAlarmTemperature),
-                FormatNullableScalar(item.LongUpperAlarmTemperature),
-                FormatNullableScalar(item.StartHeatingTemperature),
-                FormatNullableScalar(item.StartLongWindTemperature),
-                FormatNullableScalar(item.StartRefrigerationTemperature),
+                FormatNullableScalar(item.ComfortTemperatureDeviation),
+                FormatNullableScalar(item.LowAlarmTemperatureDeviation),
+                FormatNullableScalar(item.UpperAlarmTemperatureDeviation),
+                FormatNullableScalar(item.LongUpperAlarmTemperatureDeviation),
+                FormatNullableScalar(item.StartHeatingTemperatureDeviation),
+                FormatNullableScalar(item.StartLongWindTemperatureDeviation),
+                FormatNullableScalar(item.StartRefrigerationTemperatureDeviation),
                 $"Ventilation.DayAgeTemperatureCurves[{index}]",
                 $"DayAgeTemperatureCurve[{index}]"))
             .ToList();
@@ -520,6 +497,7 @@ public sealed class MainWindowViewModel : ViewModelBase
                 $"Fans[{index}]"))
             .ToList();
 
+    #if false
     private static string BuildPlanningSummary(VentilationPlanningResult result) =>
         $"当前模式 {result.Decision.Mode}，目标档位 {result.Decision.TargetLevel ?? "null"}，最终需求风量 {FormatNullableScalar(result.Decision.FinalDemandAirVolume)}，" +
         $"发布计划版本 {result.PublishedPlan.PlanRevision}，周期数 {result.PublishedPlan.Cycles.Count}，冻结提前量 {result.PublishedPlan.FreezeLeadTime.TotalSeconds:0}s";
@@ -577,6 +555,7 @@ public sealed class MainWindowViewModel : ViewModelBase
             .ThenBy(item => item.CycleSequence)
             .ToList();
 
+    #endif
     private IReadOnlyList<ResolvedGroupViewModel> BuildResolvedGroups(EnvironmentControlComputationResult computation)
     {
         var scenarioKey = BuildScenarioKey(computation.Scenario, _configuration);
@@ -1095,9 +1074,6 @@ public sealed class RespiratoryCurveSelectionTestViewModel : ViewModelBase
 
 public sealed record CurveTestResultRowViewModel(string Name, string Value);
 public sealed record ResolvedValueItemRowViewModel(string BusinessName, string FieldName, string Value);
-public sealed record PlanningRowViewModel(string Name, string Value);
-public sealed record CyclePlanRowViewModel(string CycleSequence, string IsFrozen, string StartTime, string EndTime, string Mode, string Level, string TargetAirVolume, string PlannedAirVolume, string VariableFanFrequency, string FanOpenDurationSeconds, string AlternateRunCount, string AirInletOpening);
-public sealed record CommandTimelineRowViewModel(string CycleSequence, string Timestamp, string EquipmentType, string EquipmentId, string CommandType, string Value, string Unit, string Reason);
 
 public sealed class ResolvedValueRowViewModel : ViewModelBase
 {

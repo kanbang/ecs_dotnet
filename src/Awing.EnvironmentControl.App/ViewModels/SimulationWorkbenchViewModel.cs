@@ -1,6 +1,15 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using Awing.EnvironmentControl.Domain.Models;
-using Awing.EnvironmentControl.Domain.Services;
+using Awing.EnvironmentControl.Validation.Models;
+using Awing.EnvironmentControl.Validation.Services;
+using LiveChartsCore;
+using LiveChartsCore.Defaults;
+using LiveChartsCore.Kernel;
+using LiveChartsCore.Measure;
+using LiveChartsCore.SkiaSharpView;
+using LiveChartsCore.SkiaSharpView.Painting;
+using SkiaSharp;
 
 namespace Awing.EnvironmentControl.App.ViewModels;
 
@@ -8,34 +17,138 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 {
     private readonly EnvironmentControlConfiguration _configuration;
     private readonly EnvironmentSimulationEngine _engine;
+    private readonly DateTimeAxis _sharedTimeAxis;
+    private readonly Axis _airVolumeAxis;
+    private readonly Axis _modeAxis;
+    private readonly Axis _levelAxis;
+    private readonly Axis _actionAxis;
+
     private EnvironmentSimulationSession _session;
     private double _playbackSpeed;
     private int _simulationStepSeconds;
     private int _planningCycleCount;
+    private double _timelineZoom;
+    private double _carryOverSteps;
     private string _sessionSummary = string.Empty;
     private string _viewportSummary = string.Empty;
-    private double _timelineWidth;
-    private double _currentTimeMarkerLeft;
-    private double _carryOverSteps;
+    private string _timelineRangeLabel = string.Empty;
+    private DateTimeOffset? _lastCenteredTime;
+    private long? _timelineDataMinTicks;
+    private long? _timelineDataMaxTicks;
+    private IReadOnlyList<string> _timelineTickLabels = ["", "", "", "", "", "", ""];
+
+    private IReadOnlyList<ISeries> _airVolumeSeries = Array.Empty<ISeries>();
+    private IReadOnlyList<ISeries> _modeSeries = Array.Empty<ISeries>();
+    private IReadOnlyList<ISeries> _levelSeries = Array.Empty<ISeries>();
+    private IReadOnlyList<ISeries> _actionSeries = Array.Empty<ISeries>();
+    private IReadOnlyList<Axis> _timeAxes = Array.Empty<Axis>();
+    private IReadOnlyList<Axis> _airVolumeYAxes = Array.Empty<Axis>();
+    private IReadOnlyList<Axis> _modeYAxes = Array.Empty<Axis>();
+    private IReadOnlyList<Axis> _levelYAxes = Array.Empty<Axis>();
+    private IReadOnlyList<Axis> _actionYAxes = Array.Empty<Axis>();
+    private IReadOnlyList<RectangularSection> _airVolumeSections = Array.Empty<RectangularSection>();
+    private IReadOnlyList<RectangularSection> _modeSections = Array.Empty<RectangularSection>();
+    private IReadOnlyList<RectangularSection> _levelSections = Array.Empty<RectangularSection>();
+    private IReadOnlyList<RectangularSection> _actionSections = Array.Empty<RectangularSection>();
+
+    private readonly Dictionary<string, int> _levelCodeMap = new(StringComparer.OrdinalIgnoreCase);
 
     public SimulationWorkbenchViewModel(EnvironmentControlConfiguration configuration)
     {
         _configuration = configuration;
         _engine = new EnvironmentSimulationEngine();
         SimulationInput = ScenarioInputViewModel.FromScenario(EnvironmentControlScenarioFactory.CreateDefault(configuration));
+        SignalInput = new SimulationSignalInputViewModel();
         _playbackSpeed = 20;
         _simulationStepSeconds = 5;
         _planningCycleCount = 6;
-        _session = CreateSession(SimulationInput.ToScenario());
-        RebuildProjection();
+        _timelineZoom = 4;
+
+        _sharedTimeAxis = new DateTimeAxis(TimeSpan.FromMinutes(1), value =>
+            value.ToString("HH:mm:ss", CultureInfo.InvariantCulture))
+        {
+            LabelsPaint = new SolidColorPaint(new SKColor(0x5D, 0x6D, 0x7E)),
+            TextSize = 11,
+            SeparatorsPaint = new SolidColorPaint(new SKColor(0xDE, 0xD7, 0xCB)) { StrokeThickness = 1 },
+            ForceStepToMin = true,
+            MinStep = TimeSpan.FromSeconds(10).Ticks,
+            AnimationsSpeed = TimeSpan.Zero
+        };
+
+        _airVolumeAxis = new Axis
+        {
+            Name = "风量",
+            NamePaint = null,
+            NameTextSize = 0,
+            LabelsPaint = null,
+            TextSize = 0,
+            MinLimit = 0,
+            SeparatorsPaint = new SolidColorPaint(new SKColor(0xEA, 0xE2, 0xD4)) { StrokeThickness = 1 },
+            AnimationsSpeed = TimeSpan.Zero
+        };
+
+        _modeAxis = new Axis
+        {
+            Name = "模式",
+            NamePaint = null,
+            NameTextSize = 0,
+            LabelsPaint = null,
+            TextSize = 0,
+            MinStep = 1,
+            MinLimit = 0.5,
+            MaxLimit = 3.5,
+            Labeler = _ => string.Empty,
+            SeparatorsPaint = new SolidColorPaint(new SKColor(0xEA, 0xE2, 0xD4)) { StrokeThickness = 1 },
+            AnimationsSpeed = TimeSpan.Zero
+        };
+
+        _levelAxis = new Axis
+        {
+            Name = "档位",
+            NamePaint = null,
+            NameTextSize = 0,
+            LabelsPaint = null,
+            TextSize = 0,
+            MinStep = 1,
+            MinLimit = 0,
+            Labeler = _ => string.Empty,
+            SeparatorsPaint = new SolidColorPaint(new SKColor(0xEA, 0xE2, 0xD4)) { StrokeThickness = 1 },
+            AnimationsSpeed = TimeSpan.Zero
+        };
+
+        _actionAxis = new Axis
+        {
+            Name = "动作",
+            NamePaint = null,
+            NameTextSize = 0,
+            LabelsPaint = null,
+            TextSize = 0,
+            MinStep = 1,
+            MinLimit = 0.5,
+            MaxLimit = 5.5,
+            Labeler = _ => string.Empty,
+            SeparatorsPaint = new SolidColorPaint(new SKColor(0xEA, 0xE2, 0xD4)) { StrokeThickness = 1 },
+            AnimationsSpeed = TimeSpan.Zero
+        };
+
+        _timeAxes = [_sharedTimeAxis];
+        _airVolumeYAxes = [_airVolumeAxis];
+        _modeYAxes = [_modeAxis];
+        _levelYAxes = [_levelAxis];
+        _actionYAxes = [_actionAxis];
+
+        _session = CreateSession(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
+        RebuildProjection(resetViewport: true);
     }
 
     public ScenarioInputViewModel SimulationInput { get; }
 
+    public SimulationSignalInputViewModel SignalInput { get; }
+
     public double PlaybackSpeed
     {
         get => _playbackSpeed;
-        set => SetProperty(ref _playbackSpeed, Math.Max(0.25, value));
+        set => SetProperty(ref _playbackSpeed, Math.Clamp(value, 0.25, 500));
     }
 
     public int SimulationStepSeconds
@@ -50,6 +163,19 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         set => SetProperty(ref _planningCycleCount, Math.Max(1, value));
     }
 
+    public double TimelineZoom
+    {
+        get => _timelineZoom;
+        set
+        {
+            if (SetProperty(ref _timelineZoom, Math.Clamp(value, 1, 24)))
+            {
+                ApplyViewport(centerTime: _lastCenteredTime ?? _session.TimeSource.CurrentTime);
+                RefreshViewportMetadata();
+            }
+        }
+    }
+
     public string SessionSummary
     {
         get => _sessionSummary;
@@ -62,24 +188,107 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         private set => SetProperty(ref _viewportSummary, value);
     }
 
-    public double TimelineWidth
+    public string TimelineRangeLabel
     {
-        get => _timelineWidth;
-        private set => SetProperty(ref _timelineWidth, value);
+        get => _timelineRangeLabel;
+        private set => SetProperty(ref _timelineRangeLabel, value);
     }
 
-    public double CurrentTimeMarkerLeft
+    public IReadOnlyList<string> TimelineTickLabels
     {
-        get => _currentTimeMarkerLeft;
-        private set => SetProperty(ref _currentTimeMarkerLeft, value);
+        get => _timelineTickLabels;
+        private set => SetProperty(ref _timelineTickLabels, value);
+    }
+
+    public DateTime? TimelineViewStartLocal =>
+        _sharedTimeAxis.MinLimit is double minTicks && minTicks > 0
+            ? new DateTime((long)minTicks, DateTimeKind.Local)
+            : null;
+
+    public DateTime? TimelineViewEndLocal =>
+        _sharedTimeAxis.MaxLimit is double maxTicks && maxTicks > 0
+            ? new DateTime((long)maxTicks, DateTimeKind.Local)
+            : null;
+
+    public IReadOnlyList<ISeries> AirVolumeSeries
+    {
+        get => _airVolumeSeries;
+        private set => SetProperty(ref _airVolumeSeries, value);
+    }
+
+    public IReadOnlyList<ISeries> ModeSeries
+    {
+        get => _modeSeries;
+        private set => SetProperty(ref _modeSeries, value);
+    }
+
+    public IReadOnlyList<ISeries> LevelSeries
+    {
+        get => _levelSeries;
+        private set => SetProperty(ref _levelSeries, value);
+    }
+
+    public IReadOnlyList<ISeries> ActionSeries
+    {
+        get => _actionSeries;
+        private set => SetProperty(ref _actionSeries, value);
+    }
+
+    public IReadOnlyList<Axis> TimeAxes
+    {
+        get => _timeAxes;
+        private set => SetProperty(ref _timeAxes, value);
+    }
+
+    public IReadOnlyList<Axis> AirVolumeYAxes
+    {
+        get => _airVolumeYAxes;
+        private set => SetProperty(ref _airVolumeYAxes, value);
+    }
+
+    public IReadOnlyList<Axis> ModeYAxes
+    {
+        get => _modeYAxes;
+        private set => SetProperty(ref _modeYAxes, value);
+    }
+
+    public IReadOnlyList<Axis> LevelYAxes
+    {
+        get => _levelYAxes;
+        private set => SetProperty(ref _levelYAxes, value);
+    }
+
+    public IReadOnlyList<Axis> ActionYAxes
+    {
+        get => _actionYAxes;
+        private set => SetProperty(ref _actionYAxes, value);
+    }
+
+    public IReadOnlyList<RectangularSection> AirVolumeSections
+    {
+        get => _airVolumeSections;
+        private set => SetProperty(ref _airVolumeSections, value);
+    }
+
+    public IReadOnlyList<RectangularSection> ModeSections
+    {
+        get => _modeSections;
+        private set => SetProperty(ref _modeSections, value);
+    }
+
+    public IReadOnlyList<RectangularSection> LevelSections
+    {
+        get => _levelSections;
+        private set => SetProperty(ref _levelSections, value);
+    }
+
+    public IReadOnlyList<RectangularSection> ActionSections
+    {
+        get => _actionSections;
+        private set => SetProperty(ref _actionSections, value);
     }
 
     public ObservableCollection<SimulationKeyValueRowViewModel> SummaryRows { get; } = [];
-    public ObservableCollection<SimulationTimelineBarViewModel> AirVolumeBars { get; } = [];
-    public ObservableCollection<SimulationTimelineBandViewModel> ModeBands { get; } = [];
-    public ObservableCollection<SimulationTimelineBandViewModel> CycleBands { get; } = [];
-    public ObservableCollection<SimulationTimelineMarkerViewModel> CommandMarkers { get; } = [];
-    public ObservableCollection<SimulationTimelineMarkerViewModel> TickMarkers { get; } = [];
     public ObservableCollection<SimulationEventRowViewModel> EventRows { get; } = [];
 
     public bool IsRunning => _session.Status == EnvironmentSimulationStatus.Running;
@@ -102,16 +311,17 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     public void Reset()
     {
         _carryOverSteps = 0;
-        _session = CreateSession(SimulationInput.ToScenario());
+        _session = CreateSession(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
         RaiseSessionFlags();
-        RebuildProjection();
+        RebuildProjection(resetViewport: true);
     }
 
     public void ApplyInput()
     {
-        var currentTime = _session.TimeSource.CurrentTime;
-        _session.InputSource.Update(SimulationInput.ToScenario());
-        _session.TimeSource.Set(currentTime);
+        _session.InputSource.Update(
+            SimulationInput.ToScenario(),
+            SignalInput.ToSignalProfile(),
+            _session.TimeSource.CurrentTime);
         RebuildProjection();
     }
 
@@ -136,6 +346,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         var simulationSeconds = realElapsed.TotalSeconds * PlaybackSpeed;
         var rawSteps = simulationSeconds / _session.Options.SimulationStep.TotalSeconds;
         _carryOverSteps += rawSteps;
+
         var steps = (int)Math.Floor(_carryOverSteps);
         if (steps <= 0)
         {
@@ -152,12 +363,81 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         RebuildProjection();
     }
 
-    private EnvironmentSimulationSession CreateSession(EnvironmentControlScenario scenario)
+    public void ZoomIn() => TimelineZoom += 1;
+
+    public void ZoomOut() => TimelineZoom -= 1;
+
+    public void CenterOnCurrent()
+    {
+        ApplyViewport(_session.TimeSource.CurrentTime);
+        RefreshViewportMetadata();
+    }
+
+    public void ZoomAt(double anchorRatio, double factor)
+    {
+        var minTicks = (long)(_sharedTimeAxis.MinLimit ?? 0);
+        var maxTicks = (long)(_sharedTimeAxis.MaxLimit ?? 0);
+        if (maxTicks <= minTicks)
+        {
+            ApplyViewport(_session.TimeSource.CurrentTime);
+            RefreshViewportMetadata();
+            return;
+        }
+
+        anchorRatio = Math.Clamp(anchorRatio, 0.0, 1.0);
+        factor = Math.Clamp(factor, 0.2, 5.0);
+
+        var currentRange = maxTicks - minTicks;
+        var minRange = TimeSpan.FromSeconds(20).Ticks;
+        var maxRange = TimeSpan.FromHours(12).Ticks;
+        var targetRange = (long)Math.Clamp(currentRange * factor, minRange, maxRange);
+        var anchorTick = minTicks + (long)(currentRange * anchorRatio);
+        var newMin = anchorTick - (long)(targetRange * anchorRatio);
+        var newMax = newMin + targetRange;
+
+        ClampViewport(ref newMin, ref newMax, targetRange);
+
+        _sharedTimeAxis.MinLimit = newMin;
+        _sharedTimeAxis.MaxLimit = newMax;
+        _lastCenteredTime = new DateTimeOffset(new DateTime((newMin + newMax) / 2, DateTimeKind.Local));
+        _timelineZoom = Math.Clamp(16d / TimeSpan.FromTicks(targetRange).TotalMinutes, 1, 24);
+        OnPropertyChanged(nameof(TimelineZoom));
+        RaiseViewportChanged();
+        RefreshViewportMetadata();
+    }
+
+    public void Pan(double deltaRatio)
+    {
+        var minTicks = (long)(_sharedTimeAxis.MinLimit ?? 0);
+        var maxTicks = (long)(_sharedTimeAxis.MaxLimit ?? 0);
+        if (maxTicks <= minTicks)
+        {
+            return;
+        }
+
+        var range = maxTicks - minTicks;
+        var delta = (long)(range * deltaRatio);
+        var newMin = minTicks + delta;
+        var newMax = maxTicks + delta;
+
+        ClampViewport(ref newMin, ref newMax, range);
+
+        _sharedTimeAxis.MinLimit = newMin;
+        _sharedTimeAxis.MaxLimit = newMax;
+        _lastCenteredTime = new DateTimeOffset(new DateTime((newMin + newMax) / 2, DateTimeKind.Local));
+        RaiseViewportChanged();
+        RefreshViewportMetadata();
+    }
+
+    private EnvironmentSimulationSession CreateSession(
+        EnvironmentControlScenario scenario,
+        EnvironmentSimulationSignalProfile signalProfile)
     {
         var startTime = DateTimeOffset.Now;
         var session = _engine.CreateSession(
             _configuration,
             scenario,
+            signalProfile,
             new EnvironmentSimulationOptions
             {
                 StartTime = startTime,
@@ -169,13 +449,13 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 MaxHistoryEntries = 720
             });
 
+        session.Status = EnvironmentSimulationStatus.Stopped;
         return session;
     }
 
     private void EnsureSessionOptions()
     {
-        var currentScenario = SimulationInput.ToScenario();
-        _session.InputSource.Update(currentScenario);
+        _session.InputSource.Update(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
         _session.Options = new EnvironmentSimulationOptions
         {
             StartTime = _session.Options.StartTime,
@@ -188,55 +468,356 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         };
     }
 
-    private void RebuildProjection()
+    private void RebuildProjection(bool resetViewport = false)
     {
         var history = _session.TickHistory.OrderBy(item => item.Timestamp).ToList();
-        var lastTick = _session.LastTickResult;
+        var tick = _session.LastTickResult;
         var now = _session.TimeSource.CurrentTime;
-        var cycles = lastTick?.PlannedCycles.OrderBy(item => item.StartTime).ToList() ?? [];
-        var start = history.FirstOrDefault()?.Timestamp ?? cycles.FirstOrDefault()?.StartTime ?? now;
-        var end = cycles.LastOrDefault()?.EndTime ?? history.LastOrDefault()?.Timestamp.Add(_session.Options.SimulationStep) ?? now.AddMinutes(2);
+        var cycles = tick is null ? [] : CollectTimelineCycles(history, tick);
+        var commands = cycles.SelectMany(item => item.Commands).OrderBy(item => item.Timestamp).ToList();
 
-        if (end <= start)
+        RebuildLevelCodeMap(history, cycles);
+        TimelineRangeLabel = BuildTimelineRangeLabel(history, cycles, commands, now);
+        UpdateTimelineBounds(history, cycles, commands, now);
+
+        AirVolumeSeries = tick is null ? [] : BuildAirVolumeSeries(history, cycles);
+        ModeSeries = tick is null ? [] : BuildModeSeries(history, cycles);
+        LevelSeries = tick is null ? [] : BuildLevelSeries(history, cycles);
+        ActionSeries = tick is null ? [] : BuildDetailedActionSeries(commands);
+
+        var sections = BuildSections(cycles, now, tick is not null);
+        AirVolumeSections = sections.WithCycles;
+        ModeSections = sections.CurrentOnly;
+        LevelSections = sections.CurrentOnly;
+        ActionSections = sections.CurrentOnly;
+
+        Replace(SummaryRows, BuildSummaryRows(tick, now));
+        Replace(EventRows, BuildEventRows(history));
+
+        SessionSummary = tick is null
+            ? $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，尚未生成规划。点击“单步推进”或“启动”开始。"
+            : $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，步长 {SimulationStepSeconds}s，倍速 {PlaybackSpeed:0.##}x，预规划 {PlanningCycleCount} 个周期，历史 {history.Count} 条。";
+
+        if (resetViewport || _lastCenteredTime is null)
         {
-            end = start.AddMinutes(2);
+            ApplyViewport(now);
         }
 
-        var totalSeconds = Math.Max(30, (end - start).TotalSeconds);
-        const double pixelsPerSecond = 4;
-        TimelineWidth = Math.Max(960, totalSeconds * pixelsPerSecond);
-        CurrentTimeMarkerLeft = Project(start, now, pixelsPerSecond);
+        RefreshViewportMetadata();
+    }
 
-        Replace(
-            SummaryRows,
-            BuildSummaryRows(lastTick, now));
-        Replace(
-            AirVolumeBars,
-            BuildAirVolumeBars(history, start, pixelsPerSecond));
-        Replace(
-            ModeBands,
-            BuildModeBands(history, start, pixelsPerSecond));
-        Replace(
-            CycleBands,
-            BuildCycleBands(cycles, start, pixelsPerSecond));
-        Replace(
-            CommandMarkers,
-            BuildCommandMarkers(cycles.SelectMany(item => item.Commands).ToList(), start, pixelsPerSecond));
-        Replace(
-            TickMarkers,
-            history.Select(item => new SimulationTimelineMarkerViewModel(
-                Project(start, item.Timestamp, pixelsPerSecond),
-                "#34495E",
-                $"{item.Timestamp:HH:mm:ss}",
-                $"Tick {item.Timestamp:HH:mm:ss}")));
-        Replace(
-            EventRows,
-            BuildEventRows(history));
+    private static List<EnvironmentControlCycle> CollectTimelineCycles(
+        IReadOnlyList<EnvironmentControlTickResult> history,
+        EnvironmentControlTickResult? lastTick)
+    {
+        var map = new Dictionary<Guid, EnvironmentControlCycle>();
 
-        SessionSummary =
-            $"状态 {_session.Status}，模拟时间 {_session.TimeSource.CurrentTime:yyyy-MM-dd HH:mm:ss}，步长 {SimulationStepSeconds}s，倍速 {PlaybackSpeed:0.##}x，历史 {_session.TickHistory.Count} 笔。";
+        void AddCycle(EnvironmentControlCycle? cycle)
+        {
+            if (cycle is null)
+            {
+                return;
+            }
+
+            map[cycle.CycleId] = cycle;
+        }
+
+        foreach (var tick in history)
+        {
+            AddCycle(tick.CurrentCycle);
+
+            foreach (var cycle in tick.PlannedCycles)
+            {
+                AddCycle(cycle);
+            }
+        }
+
+        if (lastTick is not null)
+        {
+            AddCycle(lastTick.CurrentCycle);
+
+            foreach (var cycle in lastTick.PlannedCycles)
+            {
+                AddCycle(cycle);
+            }
+        }
+
+        return map.Values
+            .OrderBy(item => item.StartTime)
+            .ThenBy(item => item.CycleSequence)
+            .ToList();
+    }
+
+    private void ApplyViewport(DateTimeOffset centerTime)
+    {
+        _lastCenteredTime = centerTime;
+
+        var visibleMinutes = 16d / TimelineZoom;
+        var halfWindow = TimeSpan.FromMinutes(Math.Max(0.5, visibleMinutes / 2d));
+        _sharedTimeAxis.MinLimit = centerTime.Subtract(halfWindow).Ticks;
+        _sharedTimeAxis.MaxLimit = centerTime.Add(halfWindow).Ticks;
+        _sharedTimeAxis.UnitWidth = TimeSpan.FromSeconds(1).Ticks;
+        RaiseViewportChanged();
+    }
+
+    private void UpdateViewportSummary()
+    {
+        var visibleMinTicks = _sharedTimeAxis.MinLimit ?? 0;
+        var visibleMaxTicks = _sharedTimeAxis.MaxLimit ?? 0;
+
+        if (visibleMinTicks <= 0 || visibleMaxTicks <= visibleMinTicks)
+        {
+            ViewportSummary = "滚轮缩放，按住左键拖动平移，点击“回到当前”可重置视窗。";
+            return;
+        }
+
+        var visibleStart = new DateTime((long)visibleMinTicks);
+        var visibleEnd = new DateTime((long)visibleMaxTicks);
         ViewportSummary =
-            $"视窗 {start:HH:mm:ss} - {end:HH:mm:ss}，覆盖 {(end - start).TotalMinutes:0.##} 分钟，当前指针 {_session.TimeSource.CurrentTime:HH:mm:ss}。";
+            $"视窗 {visibleStart:HH:mm:ss} - {visibleEnd:HH:mm:ss}，跨度 {(visibleEnd - visibleStart).TotalMinutes:0.##} 分钟；滚轮缩放，左键拖动平移。";
+        return;
+
+        var minTicks = _sharedTimeAxis.MinLimit ?? 0;
+        var maxTicks = _sharedTimeAxis.MaxLimit ?? 0;
+
+        if (minTicks <= 0 || maxTicks <= minTicks)
+        {
+            ViewportSummary = "滚轮可缩放，拖动图表可平移，双击“回到当前”可重置视窗。";
+            return;
+        }
+
+        var start = new DateTime((long)minTicks);
+        var end = new DateTime((long)maxTicks);
+        ViewportSummary =
+            $"视窗 {start:HH:mm:ss} - {end:HH:mm:ss}，跨度 {(end - start).TotalMinutes:0.##} 分钟，滚轮缩放，按住拖动平移。";
+    }
+
+    private IReadOnlyList<ISeries> BuildAirVolumeSeries(
+        IReadOnlyList<EnvironmentControlTickResult> history,
+        IReadOnlyList<EnvironmentControlCycle> cycles)
+    {
+        var demandHistory = history
+            .Where(item => item.DemandAirVolume is not null)
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.DemandAirVolume!.Value))
+            .ToArray();
+
+        var plannedHistory = history
+            .Where(item => item.PlannedAirVolume is not null)
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.PlannedAirVolume!.Value))
+            .ToArray();
+
+        var futurePlan = BuildStepPoints(
+            cycles,
+            cycle => cycle.PlannedAirVolume);
+
+        var cycleTargets = cycles
+            .Select(cycle => new DateTimePoint(cycle.StartTime.LocalDateTime, cycle.TargetAirVolume))
+            .ToArray();
+
+        var maxAirVolume = demandHistory.Select(item => item.Value is null ? 0d : (double)item.Value.Value)
+            .Concat(plannedHistory.Select(item => item.Value is null ? 0d : (double)item.Value.Value))
+            .Concat(futurePlan.Select(item => item.Value is null ? 0d : (double)item.Value.Value))
+            .DefaultIfEmpty(1d)
+            .Max();
+
+        _airVolumeAxis.MaxLimit = Math.Max(10, Math.Ceiling(maxAirVolume * 1.15));
+
+        return
+        [
+            new LineSeries<DateTimePoint>
+            {
+                Name = "需求曲线",
+                Values = demandHistory,
+                GeometrySize = 0,
+                GeometryFill = null,
+                Fill = null,
+                Stroke = new SolidColorPaint(new SKColor(0xD9, 0x6C, 0x06), 2.5f),
+                LineSmoothness = 0,
+                XToolTipLabelFormatter = point => FormatTooltipTime(point),
+                YToolTipLabelFormatter = point => $"风量 {point.Coordinate.PrimaryValue:0.##}",
+                AnimationsSpeed = TimeSpan.Zero
+            },
+            new LineSeries<DateTimePoint>
+            {
+                Name = "执行曲线",
+                Values = plannedHistory,
+                GeometrySize = 0,
+                GeometryFill = null,
+                Fill = null,
+                Stroke = new SolidColorPaint(new SKColor(0x11, 0x7A, 0x65), 2.5f),
+                LineSmoothness = 0,
+                XToolTipLabelFormatter = point => FormatTooltipTime(point),
+                YToolTipLabelFormatter = point => $"风量 {point.Coordinate.PrimaryValue:0.##}",
+                AnimationsSpeed = TimeSpan.Zero
+            },
+            new StepLineSeries<DateTimePoint>
+            {
+                Name = "未来规划",
+                Values = futurePlan,
+                GeometrySize = 0,
+                GeometryFill = null,
+                Fill = null,
+                Stroke = new SolidColorPaint(new SKColor(0x34, 0x98, 0xDB), 3f),
+                XToolTipLabelFormatter = point => FormatTooltipTime(point),
+                YToolTipLabelFormatter = point => $"风量 {point.Coordinate.PrimaryValue:0.##}",
+                AnimationsSpeed = TimeSpan.Zero
+            },
+            new ScatterSeries<DateTimePoint>
+            {
+                Name = "周期目标",
+                Values = cycleTargets,
+                GeometrySize = 10,
+                Fill = new SolidColorPaint(new SKColor(0x8E, 0x44, 0xAD)),
+                Stroke = null,
+                XToolTipLabelFormatter = point => FormatTooltipTime(point),
+                YToolTipLabelFormatter = point => $"目标 {point.Coordinate.PrimaryValue:0.##}",
+                AnimationsSpeed = TimeSpan.Zero
+            }
+        ];
+    }
+
+    private IReadOnlyList<ISeries> BuildModeSeries(
+        IReadOnlyList<EnvironmentControlTickResult> history,
+        IReadOnlyList<EnvironmentControlCycle> cycles)
+    {
+        var desiredHistory = history
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, ModeToCode(item.DesiredMode)))
+            .ToArray();
+        var actualHistory = history
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, ModeToCode(item.Mode)))
+            .ToArray();
+        var futurePlan = BuildStepPoints(cycles, cycle => ModeToCode(cycle.Mode));
+
+        return
+        [
+            BuildStepSeries("期望模式", desiredHistory, new SKColor(0xF5, 0xA6, 0x23)),
+            BuildStepSeries("实际模式", actualHistory, new SKColor(0xE6, 0x7E, 0x22)),
+            BuildStepSeries("规划模式", futurePlan, new SKColor(0x34, 0x98, 0xDB))
+        ];
+    }
+
+    private IReadOnlyList<ISeries> BuildLevelSeries(
+        IReadOnlyList<EnvironmentControlTickResult> history,
+        IReadOnlyList<EnvironmentControlCycle> cycles)
+    {
+        var requested = history
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, LevelToCode(item.RequestedLevel)))
+            .ToArray();
+        var executed = history
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, LevelToCode(item.Level)))
+            .ToArray();
+        var future = BuildStepPoints(cycles, cycle => LevelToCode(cycle.Level));
+
+        var maxLevelCode = Math.Max(1, _levelCodeMap.Values.DefaultIfEmpty(1).Max());
+        _levelAxis.MaxLimit = maxLevelCode + 0.5;
+
+        return
+        [
+            BuildStepSeries("请求档位", requested, new SKColor(0x8E, 0x44, 0xAD)),
+            BuildStepSeries("执行档位", executed, new SKColor(0x24, 0x71, 0xA3)),
+            BuildStepSeries("规划档位", future, new SKColor(0x16, 0xA0, 0x85))
+        ];
+    }
+
+    private IReadOnlyList<ISeries> BuildActionSeries(IReadOnlyList<ControlCommand> commands)
+    {
+        var airInlet = commands
+            .Where(item => item.EquipmentType == ControlledEquipmentType.AirInlet)
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, 3))
+            .ToArray();
+        var fixedFan = commands
+            .Where(item => item.EquipmentType == ControlledEquipmentType.FixedFanGroup)
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, 2))
+            .ToArray();
+        var variableFan = commands
+            .Where(item => item.EquipmentType == ControlledEquipmentType.VariableFanGroup)
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, 1))
+            .ToArray();
+
+        return
+        [
+            BuildScatterSeries("风窗动作", airInlet, new SKColor(0x1F, 0x61, 0x8D)),
+            BuildScatterSeries("定速风机动作", fixedFan, new SKColor(0x11, 0x78, 0x64)),
+            BuildScatterSeries("变频风机动作", variableFan, new SKColor(0x7D, 0x3C, 0x98))
+        ];
+    }
+
+    private SimulationSections BuildSections(
+        IReadOnlyList<EnvironmentControlCycle> cycles,
+        DateTimeOffset now,
+        bool hasTick)
+    {
+        if (!hasTick)
+        {
+            return new SimulationSections([], []);
+        }
+
+        var currentLine = new RectangularSection
+        {
+            Xi = now.Ticks,
+            Xj = now.AddSeconds(1).Ticks,
+            Fill = new SolidColorPaint(new SKColor(0xC0, 0x39, 0x2B, 180)),
+            Stroke = null
+        };
+
+        var withCycles = new RectangularSection[] { currentLine };
+        var currentOnly = new RectangularSection[] { currentLine };
+        return new SimulationSections(withCycles, currentOnly);
+    }
+
+    private void RebuildLevelCodeMap(
+        IReadOnlyList<EnvironmentControlTickResult> history,
+        IReadOnlyList<EnvironmentControlCycle> cycles)
+    {
+        var levels = history
+            .SelectMany(item => new[] { item.RequestedLevel, item.Level })
+            .Concat(cycles.Select(item => item.Level))
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(SortLevelToken)
+            .ToList();
+
+        _levelCodeMap.Clear();
+        for (var index = 0; index < levels.Count; index++)
+        {
+            _levelCodeMap[levels[index]!] = index + 1;
+        }
+    }
+
+    private static string BuildTimelineRangeLabel(
+        IReadOnlyList<EnvironmentControlTickResult> history,
+        IReadOnlyList<EnvironmentControlCycle> cycles,
+        IReadOnlyList<ControlCommand> commands,
+        DateTimeOffset now)
+    {
+        var allTimes = history.Select(item => item.Timestamp)
+            .Concat(cycles.Select(item => item.StartTime))
+            .Concat(cycles.Select(item => item.EndTime))
+            .Concat(commands.Select(item => item.Timestamp))
+            .DefaultIfEmpty(now)
+            .OrderBy(item => item)
+            .ToList();
+
+        return $"全时段 {allTimes[0]:HH:mm:ss} - {allTimes[^1]:HH:mm:ss}";
+    }
+
+    private void RefreshViewportMetadata()
+    {
+        var minTicks = _sharedTimeAxis.MinLimit ?? 0;
+        var maxTicks = _sharedTimeAxis.MaxLimit ?? 0;
+
+        if (minTicks <= 0 || maxTicks <= minTicks)
+        {
+            ViewportSummary = "滚轮缩放，按住左键拖动平移，点击“回到当前”可重置视窗。";
+            TimelineTickLabels = ["", "", "", "", "", "", ""];
+            return;
+        }
+
+        var start = new DateTime((long)minTicks);
+        var end = new DateTime((long)maxTicks);
+        ViewportSummary =
+            $"视窗 {start:HH:mm:ss} - {end:HH:mm:ss}，跨度 {(end - start).TotalMinutes:0.##} 分钟；滚轮缩放，左键拖动平移。";
+        TimelineTickLabels = BuildTimelineTickLabels(start, end);
     }
 
     private IReadOnlyList<SimulationKeyValueRowViewModel> BuildSummaryRows(EnvironmentControlTickResult? tick, DateTimeOffset now)
@@ -246,135 +827,48 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             return
             [
                 new SimulationKeyValueRowViewModel("当前时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
-                new SimulationKeyValueRowViewModel("运行状态", _session.Status.ToString()),
-                new SimulationKeyValueRowViewModel("说明", "尚未执行 Tick，可先单步或启动模拟")
+                new SimulationKeyValueRowViewModel("状态", _session.Status.ToString()),
+                new SimulationKeyValueRowViewModel("说明", "尚未生成 Tick，可以先单步推进或启动模拟。"),
+                new SimulationKeyValueRowViewModel("动态漂移", SignalInput.BuildRateSummary())
             ];
         }
 
         var cycle = tick.CurrentCycle;
+        var upcomingCommands = tick.Commands.Count(command => command.Timestamp >= now);
+
         return
         [
             new SimulationKeyValueRowViewModel("当前时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
-            new SimulationKeyValueRowViewModel("运行状态", _session.Status.ToString()),
-            new SimulationKeyValueRowViewModel("模式", tick.Mode.ToString()),
-            new SimulationKeyValueRowViewModel("档位", tick.Level ?? "-"),
-            new SimulationKeyValueRowViewModel("执行阶段", tick.ExecutionPhase.ToString()),
+            new SimulationKeyValueRowViewModel("状态", _session.Status.ToString()),
+            new SimulationKeyValueRowViewModel("目标温度", FormatNumber(tick.Context.TargetTemperature)),
+            new SimulationKeyValueRowViewModel("舒适温度", FormatNumber(tick.Context.ComfortTemperature)),
+            new SimulationKeyValueRowViewModel("纵向启动温度", FormatNumber(tick.Context.StartLongWindTemperature)),
+            new SimulationKeyValueRowViewModel("期望模式", FormatModeName(tick.DesiredMode)),
+            new SimulationKeyValueRowViewModel("实际模式", FormatModeName(tick.Mode)),
+            new SimulationKeyValueRowViewModel("请求档位", tick.RequestedLevel ?? "-"),
+            new SimulationKeyValueRowViewModel("执行档位", tick.Level ?? "-"),
+            new SimulationKeyValueRowViewModel("执行阶段", FormatExecutionPhase(tick.ExecutionPhase)),
             new SimulationKeyValueRowViewModel("需求风量", FormatNumber(tick.DemandAirVolume)),
             new SimulationKeyValueRowViewModel("计划风量", FormatNumber(tick.PlannedAirVolume)),
-            new SimulationKeyValueRowViewModel("当前周期", cycle is null ? "-" : $"{cycle.CycleSequence} ({cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss})"),
-            new SimulationKeyValueRowViewModel("小窗开度", cycle is null ? "-" : $"{cycle.AirInletOpeningPercent:0.##}%"),
-            new SimulationKeyValueRowViewModel("变频频率", cycle is null ? "-" : $"{cycle.VariableFanFrequency}Hz"),
+            new SimulationKeyValueRowViewModel("当前周期", cycle is null ? "-" : $"#{cycle.CycleSequence} {cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}"),
+            new SimulationKeyValueRowViewModel("冻结提前量", $"{tick.StateAfter.FreezeLeadTime.TotalSeconds:0}s"),
+            new SimulationKeyValueRowViewModel("风窗开度", cycle is null ? "-" : $"{cycle.AirInletOpeningPercent:0.##}%"),
+            new SimulationKeyValueRowViewModel("变频频率", cycle is null ? "-" : $"{cycle.VariableFanFrequency} Hz"),
+            new SimulationKeyValueRowViewModel("过渡最小风量", FormatNumber(tick.Context.TransitionalMinAirVolume)),
+            new SimulationKeyValueRowViewModel("过渡最大风量", FormatNumber(tick.Context.TransitionalMaxAirVolume)),
+            new SimulationKeyValueRowViewModel("最小通风基准", FormatNumber(tick.Context.MinimumVentilationBase)),
+            new SimulationKeyValueRowViewModel("延时状态", DescribeTransitionDelay(tick)),
+            new SimulationKeyValueRowViewModel("未来命令数", upcomingCommands.ToString()),
+            new SimulationKeyValueRowViewModel("动态漂移", SignalInput.BuildRateSummary()),
             new SimulationKeyValueRowViewModel("原因", tick.Reason ?? "-")
         ];
     }
-
-    private static IReadOnlyList<SimulationTimelineBarViewModel> BuildAirVolumeBars(
-        IReadOnlyList<EnvironmentControlTickResult> history,
-        DateTimeOffset start,
-        double pixelsPerSecond)
-    {
-        if (history.Count == 0)
-        {
-            return [];
-        }
-
-        var maxVolume = history
-            .SelectMany(item => new[] { item.DemandAirVolume ?? 0, item.PlannedAirVolume ?? 0 })
-            .DefaultIfEmpty(0)
-            .Max();
-        var normalizer = maxVolume <= 0 ? 1 : maxVolume;
-        var result = new List<SimulationTimelineBarViewModel>(history.Count);
-
-        for (var index = 0; index < history.Count; index++)
-        {
-            var tick = history[index];
-            var nextTime = index < history.Count - 1
-                ? history[index + 1].Timestamp
-                : tick.Timestamp.AddSeconds(5);
-            var width = Math.Max(6, (nextTime - tick.Timestamp).TotalSeconds * pixelsPerSecond);
-            var demandHeight = 18 + ((tick.DemandAirVolume ?? 0) / normalizer * 90);
-            var plannedHeight = 12 + ((tick.PlannedAirVolume ?? 0) / normalizer * 90);
-            var left = Project(start, tick.Timestamp, pixelsPerSecond);
-
-            result.Add(new SimulationTimelineBarViewModel(
-                left,
-                width,
-                demandHeight,
-                "#D96C06",
-                $"需求 {FormatNumber(tick.DemandAirVolume)}",
-                $"{tick.Timestamp:HH:mm:ss} 需求风量 {FormatNumber(tick.DemandAirVolume)}"));
-            result.Add(new SimulationTimelineBarViewModel(
-                left,
-                Math.Max(4, width - 2),
-                plannedHeight,
-                "#2E8B57",
-                $"计划 {FormatNumber(tick.PlannedAirVolume)}",
-                $"{tick.Timestamp:HH:mm:ss} 计划风量 {FormatNumber(tick.PlannedAirVolume)}"));
-        }
-
-        return result;
-    }
-
-    private static IReadOnlyList<SimulationTimelineBandViewModel> BuildModeBands(
-        IReadOnlyList<EnvironmentControlTickResult> history,
-        DateTimeOffset start,
-        double pixelsPerSecond)
-    {
-        if (history.Count == 0)
-        {
-            return [];
-        }
-
-        var result = new List<SimulationTimelineBandViewModel>(history.Count);
-        for (var index = 0; index < history.Count; index++)
-        {
-            var tick = history[index];
-            var nextTime = index < history.Count - 1
-                ? history[index + 1].Timestamp
-                : tick.Timestamp.AddSeconds(5);
-            result.Add(
-                new SimulationTimelineBandViewModel(
-                    Project(start, tick.Timestamp, pixelsPerSecond),
-                    Math.Max(10, (nextTime - tick.Timestamp).TotalSeconds * pixelsPerSecond),
-                    ResolveModeColor(tick.Mode),
-                    $"{tick.Mode} / {tick.Level ?? "-"}",
-                    $"{tick.Timestamp:HH:mm:ss} {tick.Mode} / {tick.Level ?? "-"} / {tick.ExecutionPhase}"));
-        }
-
-        return result;
-    }
-
-    private static IReadOnlyList<SimulationTimelineBandViewModel> BuildCycleBands(
-        IReadOnlyList<EnvironmentControlCycle> cycles,
-        DateTimeOffset start,
-        double pixelsPerSecond) =>
-        cycles
-            .Select(cycle => new SimulationTimelineBandViewModel(
-                Project(start, cycle.StartTime, pixelsPerSecond),
-                Math.Max(12, (cycle.EndTime - cycle.StartTime).TotalSeconds * pixelsPerSecond),
-                cycle.IsFrozen ? "#7F8C8D" : "#5DADE2",
-                $"#{cycle.CycleSequence}",
-                $"周期 {cycle.CycleSequence} {cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss} {(cycle.IsFrozen ? "冻结" : "可重规划")}"))
-            .ToList();
-
-    private static IReadOnlyList<SimulationTimelineMarkerViewModel> BuildCommandMarkers(
-        IReadOnlyList<ControlCommand> commands,
-        DateTimeOffset start,
-        double pixelsPerSecond) =>
-        commands
-            .OrderBy(item => item.Timestamp)
-            .Select(command => new SimulationTimelineMarkerViewModel(
-                Project(start, command.Timestamp, pixelsPerSecond),
-                ResolveCommandColor(command.EquipmentType),
-                command.EquipmentId,
-                $"{command.Timestamp:HH:mm:ss} {command.EquipmentId} {command.CommandType} {FormatNumber(command.Value)} {command.Unit}".Trim()))
-            .ToList();
 
     private static IReadOnlyList<SimulationEventRowViewModel> BuildEventRows(IReadOnlyList<EnvironmentControlTickResult> history) =>
         history
             .SelectMany(item => item.Events)
             .OrderByDescending(item => item.Timestamp)
-            .Take(24)
+            .Take(40)
             .Select(item => new SimulationEventRowViewModel(
                 item.Timestamp.ToString("HH:mm:ss"),
                 item.Type.ToString(),
@@ -382,8 +876,193 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 item.Details ?? "-"))
             .ToList();
 
-    private static double Project(DateTimeOffset start, DateTimeOffset value, double pixelsPerSecond) =>
-        Math.Max(0, (value - start).TotalSeconds * pixelsPerSecond);
+    private static StepLineSeries<DateTimePoint> BuildStepSeries(string name, IReadOnlyList<DateTimePoint> values, SKColor color) =>
+        new()
+        {
+            Name = name,
+            Values = values,
+            GeometrySize = 0,
+            Fill = null,
+            Stroke = new SolidColorPaint(color, 3f),
+            XToolTipLabelFormatter = point => FormatTooltipTime(point),
+            YToolTipLabelFormatter = point => $"{name} {point.Coordinate.PrimaryValue:0.##}",
+            AnimationsSpeed = TimeSpan.Zero
+        };
+
+    private static ScatterSeries<DateTimePoint> BuildScatterSeries(string name, IReadOnlyList<DateTimePoint> values, SKColor color) =>
+        new()
+        {
+            Name = name,
+            Values = values,
+            GeometrySize = 12,
+            Fill = new SolidColorPaint(color),
+            Stroke = null,
+            XToolTipLabelFormatter = point => FormatTooltipTime(point),
+            YToolTipLabelFormatter = point => $"{name} {point.Coordinate.PrimaryValue:0.##}",
+            AnimationsSpeed = TimeSpan.Zero
+        };
+
+    private IReadOnlyList<ISeries> BuildDetailedActionSeries(IReadOnlyList<ControlCommand> commands)
+    {
+        _actionAxis.MaxLimit = 5.5;
+
+        var sortedCommands = commands
+            .OrderBy(item => item.Timestamp)
+            .ThenBy(item => item.EquipmentType)
+            .ThenBy(item => item.EquipmentId, StringComparer.Ordinal)
+            .ToList();
+        var openingState = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+
+        var variableFrequency = new List<DateTimePoint>();
+        var fixedFanOn = new List<DateTimePoint>();
+        var fixedFanOff = new List<DateTimePoint>();
+        var airInletOpening = new List<DateTimePoint>();
+        var airInletClosing = new List<DateTimePoint>();
+
+        foreach (var command in sortedCommands)
+        {
+            switch (command.EquipmentType)
+            {
+                case ControlledEquipmentType.VariableFanGroup:
+                    variableFrequency.Add(new DateTimePoint(command.Timestamp.LocalDateTime, 1));
+                    break;
+
+                case ControlledEquipmentType.FixedFanGroup when command.CommandType == ControlCommandType.TurnOn:
+                    fixedFanOn.Add(new DateTimePoint(command.Timestamp.LocalDateTime, 2));
+                    break;
+
+                case ControlledEquipmentType.FixedFanGroup when command.CommandType == ControlCommandType.TurnOff:
+                    fixedFanOff.Add(new DateTimePoint(command.Timestamp.LocalDateTime, 3));
+                    break;
+
+                case ControlledEquipmentType.AirInlet when command.CommandType == ControlCommandType.SetOpening:
+                {
+                    var targetOpening = command.Value ?? 0;
+                    var previousOpening = openingState.TryGetValue(command.EquipmentId, out var knownOpening)
+                        ? knownOpening
+                        : 0;
+
+                    if (targetOpening >= previousOpening)
+                    {
+                        airInletOpening.Add(new DateTimePoint(command.Timestamp.LocalDateTime, 4));
+                    }
+                    else
+                    {
+                        airInletClosing.Add(new DateTimePoint(command.Timestamp.LocalDateTime, 5));
+                    }
+
+                    openingState[command.EquipmentId] = targetOpening;
+                    break;
+                }
+            }
+        }
+
+        return
+        [
+            BuildScatterSeries("变频调频", variableFrequency, new SKColor(0x7D, 0x3C, 0x98)),
+            BuildScatterSeries("定速风机开", fixedFanOn, new SKColor(0x1F, 0x7A, 0x5A)),
+            BuildScatterSeries("定速风机关", fixedFanOff, new SKColor(0xC0, 0x39, 0x2B)),
+            BuildScatterSeries("风窗开大", airInletOpening, new SKColor(0x2E, 0x86, 0xC1)),
+            BuildScatterSeries("风窗关小", airInletClosing, new SKColor(0xD6, 0x89, 0x10))
+        ];
+    }
+
+    private static string FormatActionDisplay(double value) =>
+        value switch
+        {
+            >= 0.5 and < 1.5 => "变频调频",
+            >= 1.5 and < 2.5 => "定速开",
+            >= 2.5 and < 3.5 => "定速关",
+            >= 3.5 and < 4.5 => "风窗开大",
+            >= 4.5 and < 5.5 => "风窗关小",
+            _ => string.Empty
+        };
+
+    private static List<DateTimePoint> BuildStepPoints<T>(
+        IReadOnlyList<T> segments,
+        Func<T, DateTimeOffset> startSelector,
+        Func<T, DateTimeOffset> endSelector,
+        Func<T, double> valueSelector)
+    {
+        var result = new List<DateTimePoint>();
+        foreach (var segment in segments)
+        {
+            var start = startSelector(segment).LocalDateTime;
+            var end = endSelector(segment).LocalDateTime;
+            var value = valueSelector(segment);
+
+            result.Add(new DateTimePoint(start, value));
+            result.Add(new DateTimePoint(end, value));
+        }
+
+        return result;
+    }
+
+    private static List<DateTimePoint> BuildStepPoints(
+        IReadOnlyList<EnvironmentControlCycle> cycles,
+        Func<EnvironmentControlCycle, double> valueSelector) =>
+        BuildStepPoints(cycles, item => item.StartTime, item => item.EndTime, valueSelector);
+
+    private static double ModeToCode(VentilationMode mode) =>
+        mode switch
+        {
+            VentilationMode.MiniVentilation => 1,
+            VentilationMode.TransitionalVentilation => 2,
+            VentilationMode.LongitudinalVentilation => 3,
+            _ => 0
+        };
+
+    private int LevelToCode(string? level)
+    {
+        if (string.IsNullOrWhiteSpace(level))
+        {
+            return 0;
+        }
+
+        return _levelCodeMap.TryGetValue(level, out var code) ? code : 0;
+    }
+
+    private static double SortLevelToken(string? level)
+    {
+        if (string.IsNullOrWhiteSpace(level))
+        {
+            return double.MaxValue;
+        }
+
+        var digits = new string(level.Where(char.IsDigit).ToArray());
+        return double.TryParse(digits, out var number)
+            ? number
+            : double.MaxValue - 1;
+    }
+
+    private static string FormatModeCode(double value) =>
+        value switch
+        {
+            >= 0.5 and < 1.5 => "最小",
+            >= 1.5 and < 2.5 => "过渡",
+            >= 2.5 and < 3.5 => "纵向",
+            _ => string.Empty
+        };
+
+    private string FormatLevelCode(double value)
+    {
+        var rounded = (int)Math.Round(value, MidpointRounding.AwayFromZero);
+        if (rounded <= 0)
+        {
+            return string.Empty;
+        }
+
+        return _levelCodeMap.FirstOrDefault(item => item.Value == rounded).Key ?? string.Empty;
+    }
+
+    private static string FormatActionCode(double value) =>
+        value switch
+        {
+            >= 0.5 and < 1.5 => "变频风机",
+            >= 1.5 and < 2.5 => "定速风机",
+            >= 2.5 and < 3.5 => "风窗",
+            _ => string.Empty
+        };
 
     private void RaiseSessionFlags()
     {
@@ -391,25 +1070,104 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsStopped));
     }
 
-    private static string ResolveModeColor(VentilationMode mode) =>
+    private static string FormatModeName(VentilationMode mode) =>
         mode switch
         {
-            VentilationMode.MiniVentilation => "#7DCEA0",
-            VentilationMode.TransitionalVentilation => "#F5B041",
-            VentilationMode.LongitudinalVentilation => "#EC7063",
-            _ => "#95A5A6"
+            VentilationMode.MiniVentilation => "最小",
+            VentilationMode.TransitionalVentilation => "过渡",
+            VentilationMode.LongitudinalVentilation => "纵向",
+            _ => mode.ToString()
         };
 
-    private static string ResolveCommandColor(ControlledEquipmentType equipmentType) =>
-        equipmentType switch
+    private static string FormatExecutionPhase(VentilationExecutionPhase phase) =>
+        phase switch
         {
-            ControlledEquipmentType.AirInlet => "#1F618D",
-            ControlledEquipmentType.VariableFanGroup => "#884EA0",
-            ControlledEquipmentType.FixedFanGroup => "#117864",
-            _ => "#566573"
+            VentilationExecutionPhase.Holding => "保持",
+            VentilationExecutionPhase.Upgrading => "增风",
+            VentilationExecutionPhase.Downgrading => "减风",
+            VentilationExecutionPhase.Stabilizing => "稳定",
+            _ => phase.ToString()
         };
 
-    private static string FormatNumber(double? value) => value?.ToString("0.##") ?? "-";
+    private static string DescribeTransitionDelay(EnvironmentControlTickResult tick)
+    {
+        if (tick.DesiredMode == tick.Mode && string.Equals(tick.RequestedLevel, tick.Level, StringComparison.Ordinal))
+        {
+            return "无";
+        }
+
+        return tick.DesiredMode != tick.Mode
+            ? $"跨模式延时：{FormatModeName(tick.DesiredMode)} -> {FormatModeName(tick.Mode)}"
+            : $"档位延时：{tick.RequestedLevel ?? "-"} -> {tick.Level ?? "-"}";
+    }
+
+    private static string FormatNumber(double? value) => value?.ToString("0.##", CultureInfo.InvariantCulture) ?? "-";
+
+    private void UpdateTimelineBounds(
+        IReadOnlyList<EnvironmentControlTickResult> history,
+        IReadOnlyList<EnvironmentControlCycle> cycles,
+        IReadOnlyList<ControlCommand> commands,
+        DateTimeOffset now)
+    {
+        var allTicks = history.Select(item => item.Timestamp.Ticks)
+            .Concat(cycles.Select(item => item.StartTime.Ticks))
+            .Concat(cycles.Select(item => item.EndTime.Ticks))
+            .Concat(commands.Select(item => item.Timestamp.Ticks))
+            .DefaultIfEmpty(now.Ticks)
+            .OrderBy(item => item)
+            .ToList();
+
+        _timelineDataMinTicks = allTicks[0];
+        _timelineDataMaxTicks = allTicks[^1];
+    }
+
+    private void ClampViewport(ref long minTicks, ref long maxTicks, long range)
+    {
+        if (_timelineDataMinTicks is null || _timelineDataMaxTicks is null)
+        {
+            return;
+        }
+
+        var padding = TimeSpan.FromMinutes(1).Ticks;
+        var allowedMin = _timelineDataMinTicks.Value - padding;
+        var allowedMax = Math.Max(_timelineDataMaxTicks.Value + padding, allowedMin + range);
+
+        if (minTicks < allowedMin)
+        {
+            minTicks = allowedMin;
+            maxTicks = minTicks + range;
+        }
+
+        if (maxTicks > allowedMax)
+        {
+            maxTicks = allowedMax;
+            minTicks = maxTicks - range;
+        }
+    }
+
+    private static IReadOnlyList<string> BuildTimelineTickLabels(DateTime start, DateTime end)
+    {
+        if (end <= start)
+        {
+            return ["", "", "", "", "", "", ""];
+        }
+
+        var totalTicks = end.Ticks - start.Ticks;
+        return Enumerable.Range(0, 7)
+            .Select(index =>
+            {
+                var ratio = index / 6d;
+                var tick = start.Ticks + (long)(totalTicks * ratio);
+                return new DateTime(tick).ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            })
+            .ToArray();
+    }
+
+    private static string FormatTooltipTime(ChartPoint point)
+    {
+        var ticks = (long)point.Coordinate.SecondaryValue;
+        return new DateTime(ticks).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+    }
 
     private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> values)
     {
@@ -419,30 +1177,75 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             target.Add(value);
         }
     }
+
+    private void RaiseViewportChanged()
+    {
+        OnPropertyChanged(nameof(TimelineViewStartLocal));
+        OnPropertyChanged(nameof(TimelineViewEndLocal));
+    }
+
+    private sealed record SimulationSections(
+        IReadOnlyList<RectangularSection> WithCycles,
+        IReadOnlyList<RectangularSection> CurrentOnly);
+}
+
+public sealed class SimulationSignalInputViewModel : ViewModelBase
+{
+    private double _outdoorTemperatureRatePerMinute;
+    private double _indoorTemperatureRatePerMinute;
+    private double _humidityRatePerMinute;
+    private double _co2RatePerMinute;
+    private double _nh3RatePerMinute;
+    private double _windSpeedRatePerMinute;
+    private double _pressureRatePerMinute;
+
+    public double OutdoorTemperatureRatePerMinute { get => _outdoorTemperatureRatePerMinute; set => SetProperty(ref _outdoorTemperatureRatePerMinute, value); }
+    public double IndoorTemperatureRatePerMinute { get => _indoorTemperatureRatePerMinute; set => SetProperty(ref _indoorTemperatureRatePerMinute, value); }
+    public double HumidityRatePerMinute { get => _humidityRatePerMinute; set => SetProperty(ref _humidityRatePerMinute, value); }
+    public double CO2RatePerMinute { get => _co2RatePerMinute; set => SetProperty(ref _co2RatePerMinute, value); }
+    public double NH3RatePerMinute { get => _nh3RatePerMinute; set => SetProperty(ref _nh3RatePerMinute, value); }
+    public double WindSpeedRatePerMinute { get => _windSpeedRatePerMinute; set => SetProperty(ref _windSpeedRatePerMinute, value); }
+    public double PressureRatePerMinute { get => _pressureRatePerMinute; set => SetProperty(ref _pressureRatePerMinute, value); }
+
+    public EnvironmentSimulationSignalProfile ToSignalProfile() =>
+        new()
+        {
+            OutdoorTemperatureRatePerMinute = OutdoorTemperatureRatePerMinute,
+            IndoorTemperatureRatePerMinute = IndoorTemperatureRatePerMinute,
+            HumidityRatePerMinute = HumidityRatePerMinute,
+            CO2RatePerMinute = CO2RatePerMinute,
+            NH3RatePerMinute = NH3RatePerMinute,
+            WindSpeedRatePerMinute = WindSpeedRatePerMinute,
+            PressureRatePerMinute = PressureRatePerMinute
+        };
+
+    public string BuildRateSummary()
+    {
+        var items = new List<string>();
+
+        Append(items, "室外温度", OutdoorTemperatureRatePerMinute, "°C/min");
+        Append(items, "舍内温度", IndoorTemperatureRatePerMinute, "°C/min");
+        Append(items, "湿度", HumidityRatePerMinute, "%/min");
+        Append(items, "CO2", CO2RatePerMinute, "ppm/min");
+        Append(items, "NH3", NH3RatePerMinute, "ppm/min");
+        Append(items, "风速", WindSpeedRatePerMinute, "m/s/min");
+        Append(items, "静压", PressureRatePerMinute, "Pa/min");
+
+        return items.Count == 0 ? "无动态漂移" : string.Join(" | ", items);
+    }
+
+    private static void Append(ICollection<string> target, string label, double value, string unit)
+    {
+        if (Math.Abs(value) < double.Epsilon)
+        {
+            return;
+        }
+
+        target.Add($"{label} {value:+0.###;-0.###;0} {unit}");
+    }
 }
 
 public sealed record SimulationKeyValueRowViewModel(string Name, string Value);
-
-public sealed record SimulationTimelineBarViewModel(
-    double Left,
-    double Width,
-    double Height,
-    string Fill,
-    string Label,
-    string ToolTip);
-
-public sealed record SimulationTimelineBandViewModel(
-    double Left,
-    double Width,
-    string Fill,
-    string Label,
-    string ToolTip);
-
-public sealed record SimulationTimelineMarkerViewModel(
-    double Left,
-    string Fill,
-    string Label,
-    string ToolTip);
 
 public sealed record SimulationEventRowViewModel(
     string Time,

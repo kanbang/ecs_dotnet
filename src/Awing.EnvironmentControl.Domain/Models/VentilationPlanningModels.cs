@@ -44,6 +44,7 @@ public sealed class EnvironmentControlPlannerOptions
 public sealed class EnvironmentControlSnapshot
 {
     public required DateTimeOffset Timestamp { get; init; }
+    public DateTimeOffset? BatchStartTime { get; init; }
     public int? DayAge { get; init; }
     public int? CurrentQuantity { get; init; }
     public double? IndoorAvgTemp { get; init; }
@@ -65,11 +66,50 @@ public sealed class EnvironmentControlSnapshot
     public bool NH3SensorAvailable { get; init; } = true;
     public bool PressureSensorAvailable { get; init; } = true;
 
-    public int EffectiveDayAge(EnvironmentControlConfiguration configuration) =>
-        DayAge ?? configuration.Breeding.DayAge;
+    public int EffectiveDayAge(EnvironmentControlConfiguration configuration)
+    {
+        if (DayAge is not null)
+        {
+            return DayAge.Value;
+        }
+
+        if (BatchStartTime is not null)
+        {
+            var elapsedDays = (Timestamp.Date - BatchStartTime.Value.Date).TotalDays;
+            return Math.Max(1, (int)Math.Floor(elapsedDays) + 1);
+        }
+
+        return configuration.Breeding.DayAge;
+    }
 
     public int EffectiveCurrentQuantity(EnvironmentControlConfiguration configuration) =>
         CurrentQuantity ?? configuration.Breeding.CurrentQuantity;
+}
+
+public sealed class MiniVentilationTrendState
+{
+    public int Direction { get; init; }
+    public IReadOnlyList<double> Temperatures { get; init; } = Array.Empty<double>();
+}
+
+public sealed class VentilationAdjustmentTrendState
+{
+    public required DateTimeOffset StartTime { get; init; }
+    public int Direction { get; init; }
+    public IReadOnlyList<double> Samples { get; init; } = Array.Empty<double>();
+}
+
+public sealed class CrossModeTransitionState
+{
+    public required DateTimeOffset StartTime { get; init; }
+    public required VentilationMode SourceMode { get; init; }
+    public required VentilationMode TargetMode { get; init; }
+}
+
+public sealed class AirInletTarget
+{
+    public required string EquipmentId { get; init; }
+    public double OpeningPercent { get; init; }
 }
 
 public sealed class EquipmentRunState
@@ -77,11 +117,14 @@ public sealed class EquipmentRunState
     public required string EquipmentId { get; init; }
     public TimeSpan AccumulatedOpenTime { get; init; }
     public TimeSpan AccumulatedCloseTime { get; init; }
+    public DateTimeOffset? LastChangedAt { get; init; }
+    public bool IsRunning { get; init; }
 }
 
 public sealed class VentilationControlState
 {
     public double? PreviousFinalDemandAirVolume { get; init; }
+    public double? PreviousIndoorAverageTemperature { get; init; }
     public VentilationMode? CurrentMode { get; init; }
     public string? CurrentLevel { get; init; }
     public VentilationExecutionPhase CurrentExecutionPhase { get; init; } = VentilationExecutionPhase.Holding;
@@ -89,6 +132,12 @@ public sealed class VentilationControlState
     public double CurrentAirInletOpening { get; init; }
     public int CurrentAlternateSlot { get; init; }
     public int CurrentPlanRevision { get; init; }
+    public DateTimeOffset? LastModeOrLevelChangeTimestamp { get; init; }
+    public DateTimeOffset? LastAirVolumeChangeTimestamp { get; init; }
+    public MiniVentilationTrendState? MiniTrend { get; init; }
+    public VentilationAdjustmentTrendState? TranMiniAdjustmentTrend { get; init; }
+    public VentilationAdjustmentTrendState? LongitudinalAdjustmentTrend { get; init; }
+    public CrossModeTransitionState? CrossModeTransition { get; init; }
     public IReadOnlyList<EquipmentRunState> EquipmentStates { get; init; } = Array.Empty<EquipmentRunState>();
 
     public static VentilationControlState Empty { get; } = new();
@@ -104,18 +153,26 @@ public sealed class ResolvedVentilationContext
     public DayAgeRespiratoryCurveEntry? RespiratoryCurve { get; init; }
     public OutdoorRespiratoryPoint? RespiratoryPoint { get; init; }
     public DayAgeWeightCurveEntry? WeightCurve { get; init; }
+    public double? TargetTemperature { get; init; }
     public double? ComfortTemperature { get; init; }
     public double? StartLongWindTemperature { get; init; }
+    public double? LongitudinalOutdoorTemperatureThreshold { get; init; }
+    public double? LongitudinalExitTemperatureThreshold { get; init; }
     public int? TransitionalMinAirVolume { get; init; }
     public int? TransitionalMaxAirVolume { get; init; }
     public int? MaxAirVolumeLimit { get; init; }
     public int? LongitudinalLevelLimitTemperature { get; init; }
+    public double? HumidityHeatCompensationCoefficient { get; init; }
+    public double? AirCoolingCompensationCoefficient { get; init; }
     public double? MinimumVentilationBaseRaw { get; init; }
+    public double? MinimumVentilationBaseAfterRespiratoryRect { get; init; }
     public double? MinimumVentilationBase { get; init; }
     public int? CO2UpperLimit { get; init; }
     public int? CO2LowerLimit { get; init; }
     public int? NH3UpperLimit { get; init; }
     public double? TargetHumidity { get; init; }
+    public double? TransitionalTargetPressure { get; init; }
+    public double? LongitudinalTargetPressure { get; init; }
 }
 
 public sealed class VentilationExecutionTarget
@@ -129,6 +186,7 @@ public sealed class VentilationExecutionTarget
     public int FanOpenDurationSeconds { get; init; }
     public int AlternateRunCount { get; init; }
     public double AirInletOpeningPercent { get; init; }
+    public IReadOnlyList<AirInletTarget> AirInletTargets { get; init; } = Array.Empty<AirInletTarget>();
     public double PlannedAirVolume { get; init; }
     public TransitionalVentilationLevelConfiguration? TransitionalLevel { get; init; }
     public LongitudinalVentilationLevelConfiguration? LongitudinalLevel { get; init; }
@@ -137,13 +195,19 @@ public sealed class VentilationExecutionTarget
 public sealed class VentilationDecision
 {
     public required VentilationMode Mode { get; init; }
+    public required VentilationMode DesiredMode { get; init; }
     public double? BaseAirVolume { get; init; }
     public double? CorrectedAirVolume { get; init; }
     public double? FinalDemandAirVolume { get; init; }
     public string? TargetLevel { get; init; }
+    public string? RequestedLevel { get; init; }
     public VentilationExecutionPhase ExecutionPhase { get; init; }
     public required string Reason { get; init; }
     public IReadOnlyList<string> TriggeredRules { get; init; } = Array.Empty<string>();
+    public MiniVentilationTrendState? MiniTrend { get; init; }
+    public VentilationAdjustmentTrendState? TranMiniAdjustmentTrend { get; init; }
+    public VentilationAdjustmentTrendState? LongitudinalAdjustmentTrend { get; init; }
+    public CrossModeTransitionState? CrossModeTransition { get; init; }
     public required VentilationExecutionTarget ExecutionTarget { get; init; }
 }
 

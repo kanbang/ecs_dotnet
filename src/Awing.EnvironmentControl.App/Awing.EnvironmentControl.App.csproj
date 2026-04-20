@@ -13,11 +13,15 @@
   <ItemGroup>
     <ProjectReference Include="..\Awing.EnvironmentControl.Domain\Awing.EnvironmentControl.Domain.csproj" />
     <ProjectReference Include="..\Awing.EnvironmentControl.Infrastructure\Awing.EnvironmentControl.Infrastructure.csproj" />
+    <ProjectReference Include="..\Awing.EnvironmentControl.Validation\Awing.EnvironmentControl.Validation.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="11.0.10" />
-    <PackageReference Include="Avalonia.Desktop" Version="11.0.10" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.0.10" />
+    <PackageReference Include="Avalonia" Version="11.3.4" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.4" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.4" />
+    <PackageReference Include="Avalonia.Skia" Version="11.3.4" />
+    <PackageReference Include="LiveChartsCore.SkiaSharpView.Avalonia" Version="2.0.0" />
+    <PackageReference Include="ScottPlot.Avalonia" Version="5.1.58" />
   </ItemGroup>
 </Project>

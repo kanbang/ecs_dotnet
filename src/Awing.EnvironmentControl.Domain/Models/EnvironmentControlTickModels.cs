@@ -16,6 +16,7 @@ public enum EnvironmentControlEventType
 public sealed class EnvironmentControlInputFrame
 {
     public required DateTimeOffset Timestamp { get; init; }
+    public DateTimeOffset? BatchStartTime { get; init; }
     public int? DayAge { get; init; }
     public int? CurrentQuantity { get; init; }
     public double? IndoorAvgTemp { get; init; }
@@ -37,8 +38,21 @@ public sealed class EnvironmentControlInputFrame
     public bool NH3SensorAvailable { get; init; } = true;
     public bool PressureSensorAvailable { get; init; } = true;
 
-    public int EffectiveDayAge(EnvironmentControlConfiguration configuration) =>
-        DayAge ?? configuration.Breeding.DayAge;
+    public int EffectiveDayAge(EnvironmentControlConfiguration configuration)
+    {
+        if (DayAge is not null)
+        {
+            return DayAge.Value;
+        }
+
+        if (BatchStartTime is not null)
+        {
+            var elapsedDays = (Timestamp.Date - BatchStartTime.Value.Date).TotalDays;
+            return Math.Max(1, (int)Math.Floor(elapsedDays) + 1);
+        }
+
+        return configuration.Breeding.DayAge;
+    }
 
     public int EffectiveCurrentQuantity(EnvironmentControlConfiguration configuration) =>
         CurrentQuantity ?? configuration.Breeding.CurrentQuantity;
@@ -47,6 +61,7 @@ public sealed class EnvironmentControlInputFrame
         new()
         {
             Timestamp = Timestamp,
+            BatchStartTime = BatchStartTime,
             DayAge = DayAge,
             CurrentQuantity = CurrentQuantity,
             IndoorAvgTemp = IndoorAvgTemp,
@@ -108,10 +123,17 @@ public sealed class EnvironmentControlState
     public DateTimeOffset? CurrentCycleEndTime { get; init; }
     public TimeSpan FreezeLeadTime { get; init; } = TimeSpan.FromSeconds(15);
     public double? PreviousFinalDemandAirVolume { get; init; }
+    public double? PreviousIndoorAverageTemperature { get; init; }
     public double CurrentAirInletOpeningPercent { get; init; }
     public int CurrentVariableFanFrequency { get; init; }
     public int CurrentAlternateSlot { get; init; }
     public int CurrentPlanRevision { get; init; }
+    public DateTimeOffset? LastModeOrLevelChangeTimestamp { get; init; }
+    public DateTimeOffset? LastAirVolumeChangeTimestamp { get; init; }
+    public MiniVentilationTrendState? MiniTrend { get; init; }
+    public VentilationAdjustmentTrendState? TranMiniAdjustmentTrend { get; init; }
+    public VentilationAdjustmentTrendState? LongitudinalAdjustmentTrend { get; init; }
+    public CrossModeTransitionState? CrossModeTransition { get; init; }
     public IReadOnlyList<EnvironmentControlCycle> PublishedCycles { get; init; } = Array.Empty<EnvironmentControlCycle>();
     public IReadOnlyList<EquipmentRunState> EquipmentStates { get; init; } = Array.Empty<EquipmentRunState>();
 
@@ -125,8 +147,10 @@ public sealed class EnvironmentControlTickResult
     public required EnvironmentControlState StateBefore { get; init; }
     public required EnvironmentControlState StateAfter { get; init; }
     public required ResolvedVentilationContext Context { get; init; }
+    public required VentilationMode DesiredMode { get; init; }
     public required VentilationMode Mode { get; init; }
     public string? Level { get; init; }
+    public string? RequestedLevel { get; init; }
     public required VentilationExecutionPhase ExecutionPhase { get; init; }
     public double? DemandAirVolume { get; init; }
     public double? PlannedAirVolume { get; init; }

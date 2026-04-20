@@ -45,7 +45,7 @@ public sealed class EnvironmentControlPlanningService
         var nextPlanRevision = Math.Max(currentState.CurrentPlanRevision, currentPlan?.PlanRevision ?? 0) + 1;
         var candidatePlan = _cyclePlanner.BuildCandidatePlan(configuration, snapshot, currentState, decision, options, nextPlanRevision);
         var publishedPlan = _planMergeService.Merge(currentPlan, candidatePlan, snapshot.Timestamp, options.FreezeLeadTime);
-        var nextState = BuildNextState(currentState, decision, publishedPlan);
+        var nextState = BuildNextState(currentState, snapshot, decision, publishedPlan);
 
         return new VentilationPlanningResult
         {
@@ -71,6 +71,7 @@ public sealed class EnvironmentControlPlanningService
 
     private static VentilationControlState BuildNextState(
         VentilationControlState currentState,
+        EnvironmentControlSnapshot snapshot,
         VentilationDecision decision,
         VentilationPlan publishedPlan)
     {
@@ -81,14 +82,37 @@ public sealed class EnvironmentControlPlanningService
         return new VentilationControlState
         {
             PreviousFinalDemandAirVolume = decision.FinalDemandAirVolume,
+            PreviousIndoorAverageTemperature = snapshot.IndoorAvgTemp ?? currentState.PreviousIndoorAverageTemperature,
             CurrentMode = decision.Mode,
             CurrentLevel = decision.TargetLevel,
             CurrentExecutionPhase = decision.ExecutionPhase,
             CurrentVariableFanFrequency = firstCycle?.VariableFanFrequency ?? currentState.CurrentVariableFanFrequency,
             CurrentAirInletOpening = firstCycle?.AirInletOpeningPercent ?? currentState.CurrentAirInletOpening,
-            CurrentAlternateSlot = currentState.CurrentAlternateSlot,
+            CurrentAlternateSlot = ResolveNextAlternateSlot(currentState.CurrentAlternateSlot, decision.ExecutionTarget),
             CurrentPlanRevision = publishedPlan.PlanRevision,
+            LastModeOrLevelChangeTimestamp = !string.Equals(currentState.CurrentLevel, decision.TargetLevel, StringComparison.Ordinal)
+                || currentState.CurrentMode != decision.Mode
+                ? firstCycle?.StartTime
+                : currentState.LastModeOrLevelChangeTimestamp,
+            LastAirVolumeChangeTimestamp = currentState.PreviousFinalDemandAirVolume != decision.FinalDemandAirVolume
+                ? firstCycle?.StartTime
+                : currentState.LastAirVolumeChangeTimestamp,
+            MiniTrend = decision.MiniTrend,
+            TranMiniAdjustmentTrend = decision.TranMiniAdjustmentTrend,
+            LongitudinalAdjustmentTrend = decision.LongitudinalAdjustmentTrend,
+            CrossModeTransition = decision.CrossModeTransition,
             EquipmentStates = currentState.EquipmentStates
         };
+    }
+
+    private static int ResolveNextAlternateSlot(int currentAlternateSlot, VentilationExecutionTarget target)
+    {
+        var alternateFanCount = target.TransitionalLevel?.FanUnitList.Count(fan => fan.OperationMode == FanOperationMode.Alternately) ?? 0;
+        if (alternateFanCount == 0 || target.AlternateRunCount <= 0)
+        {
+            return currentAlternateSlot;
+        }
+
+        return (currentAlternateSlot + target.AlternateRunCount) % alternateFanCount;
     }
 }

@@ -35,7 +35,9 @@ public sealed class PlanMergeService
 
         foreach (var cycle in replacementCycles)
         {
-            mergedCycles.Add(CloneCycle(cycle, nextSequence, candidatePlan.PlanRevision, isFrozen: false));
+            var adjustedCycle = RebaseCycle(cycle, mergeStartTime);
+            mergedCycles.Add(CloneCycle(adjustedCycle, nextSequence, candidatePlan.PlanRevision, isFrozen: false));
+            mergeStartTime = adjustedCycle.EndTime;
             nextSequence++;
         }
 
@@ -86,6 +88,45 @@ public sealed class PlanMergeService
             AlternateRunCount = cycle.AlternateRunCount,
             AirInletOpeningPercent = cycle.AirInletOpeningPercent,
             Commands = remappedCommands
+        };
+    }
+
+    private static VentilationCyclePlan RebaseCycle(VentilationCyclePlan cycle, DateTimeOffset newStartTime)
+    {
+        var originalStart = cycle.StartTime;
+        var duration = cycle.EndTime - cycle.StartTime;
+        var rebasedCommands = cycle.Commands
+            .Select(command => new ControlCommand
+            {
+                Timestamp = newStartTime + (command.Timestamp - originalStart),
+                EquipmentType = command.EquipmentType,
+                EquipmentId = command.EquipmentId,
+                CommandType = command.CommandType,
+                Value = command.Value,
+                Unit = command.Unit,
+                Reason = command.Reason,
+                CycleId = cycle.CycleId,
+                CycleSequence = cycle.CycleSequence
+            })
+            .ToList();
+
+        return new VentilationCyclePlan
+        {
+            CycleId = cycle.CycleId,
+            CycleSequence = cycle.CycleSequence,
+            PlanRevision = cycle.PlanRevision,
+            StartTime = newStartTime,
+            EndTime = newStartTime + duration,
+            IsFrozen = cycle.IsFrozen,
+            Mode = cycle.Mode,
+            Level = cycle.Level,
+            TargetAirVolume = cycle.TargetAirVolume,
+            PlannedAirVolume = cycle.PlannedAirVolume,
+            VariableFanFrequency = cycle.VariableFanFrequency,
+            FanOpenDurationSeconds = cycle.FanOpenDurationSeconds,
+            AlternateRunCount = cycle.AlternateRunCount,
+            AirInletOpeningPercent = cycle.AirInletOpeningPercent,
+            Commands = rebasedCommands
         };
     }
 }

@@ -6,24 +6,6 @@ namespace Awing.EnvironmentControl.Domain.Services;
 
 public sealed class EnvironmentControlComputationService
 {
-    private readonly EnvironmentControlPlanningService _planningService = new();
-
-    public VentilationPlanningResult Plan(
-        EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
-        VentilationControlState? currentState = null,
-        VentilationPlan? currentPlan = null,
-        EnvironmentControlPlannerOptions? options = null) =>
-        _planningService.Plan(configuration, snapshot, currentState, currentPlan, options);
-
-    public VentilationPlanningResult Plan(
-        EnvironmentControlConfiguration configuration,
-        EnvironmentControlScenario scenario,
-        VentilationControlState? currentState = null,
-        VentilationPlan? currentPlan = null,
-        EnvironmentControlPlannerOptions? options = null) =>
-        _planningService.Plan(configuration, scenario, currentState, currentPlan, options);
-
     public DayAgeTemperatureCurveEntry? ResolveTemperatureCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
@@ -135,8 +117,8 @@ public sealed class EnvironmentControlComputationService
             ? null
             : currentQuantity * weight.GetValueOrDefault() * (respiratoryTarget.Value + rectification.MiniRespiratoryCapacityRect);
 
-        double? resolvedComfortTemperature = activeTemperature?.ComfortTemperature + rectification.ComfortTemperatureRect;
-        double? resolvedStartLongWindTemperature = activeTemperature?.StartLongWindTemperature + rectification.StartLongWindTempDeviationRect;
+        double? resolvedComfortTemperature = activeTemperature?.ComfortTemperatureDeviation + rectification.ComfortTemperatureRect;
+        double? resolvedStartLongWindTemperature = activeTemperature?.StartLongWindTemperatureDeviation + rectification.StartLongWindTempDeviationRect;
         int? resolvedTranVentMinValue = activeVentilation is null ? null : activeVentilation.TranVentMinValue + rectification.TranVentMinValueRect;
         int? resolvedTranVentMaxValue = activeVentilation is null ? null : activeVentilation.TranVentMaxValue + rectification.TranVentMaxValueRect;
         int? resolvedMaxValueLimit = activeVentilation?.MaxValueLimit;
@@ -693,13 +675,13 @@ public sealed class EnvironmentControlComputationService
         {
             DayAge = InterpolateDayAge(lower.DayAge, upper.DayAge, ratio),
             TargetTemperature = InterpolateDouble(lower.TargetTemperature, upper.TargetTemperature, ratio),
-            ComfortTemperature = InterpolateDouble(lower.ComfortTemperature, upper.ComfortTemperature, ratio),
-            LowAlarmTemperature = InterpolateDouble(lower.LowAlarmTemperature, upper.LowAlarmTemperature, ratio),
-            UpperAlarmTemperature = InterpolateDouble(lower.UpperAlarmTemperature, upper.UpperAlarmTemperature, ratio),
-            LongUpperAlarmTemperature = InterpolateDouble(lower.LongUpperAlarmTemperature, upper.LongUpperAlarmTemperature, ratio),
-            StartHeatingTemperature = InterpolateDouble(lower.StartHeatingTemperature, upper.StartHeatingTemperature, ratio),
-            StartLongWindTemperature = InterpolateDouble(lower.StartLongWindTemperature, upper.StartLongWindTemperature, ratio),
-            StartRefrigerationTemperature = InterpolateDouble(lower.StartRefrigerationTemperature, upper.StartRefrigerationTemperature, ratio)
+            ComfortTemperatureDeviation = InterpolateDouble(lower.ComfortTemperatureDeviation, upper.ComfortTemperatureDeviation, ratio),
+            LowAlarmTemperatureDeviation = InterpolateDouble(lower.LowAlarmTemperatureDeviation, upper.LowAlarmTemperatureDeviation, ratio),
+            UpperAlarmTemperatureDeviation = InterpolateDouble(lower.UpperAlarmTemperatureDeviation, upper.UpperAlarmTemperatureDeviation, ratio),
+            LongUpperAlarmTemperatureDeviation = InterpolateDouble(lower.LongUpperAlarmTemperatureDeviation, upper.LongUpperAlarmTemperatureDeviation, ratio),
+            StartHeatingTemperatureDeviation = InterpolateDouble(lower.StartHeatingTemperatureDeviation, upper.StartHeatingTemperatureDeviation, ratio),
+            StartLongWindTemperatureDeviation = InterpolateDouble(lower.StartLongWindTemperatureDeviation, upper.StartLongWindTemperatureDeviation, ratio),
+            StartRefrigerationTemperatureDeviation = InterpolateDouble(lower.StartRefrigerationTemperatureDeviation, upper.StartRefrigerationTemperatureDeviation, ratio)
         };
 
     private static DayAgeWeatherCurveEntry InterpolateWeatherCurve(

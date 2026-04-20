@@ -226,13 +226,13 @@ internal static class VentilationCurveResolver
         {
             DayAge = InterpolateInt(lower.DayAge, upper.DayAge, ratio),
             TargetTemperature = InterpolateDouble(lower.TargetTemperature, upper.TargetTemperature, ratio),
-            ComfortTemperature = InterpolateDouble(lower.ComfortTemperature, upper.ComfortTemperature, ratio),
-            LowAlarmTemperature = InterpolateDouble(lower.LowAlarmTemperature, upper.LowAlarmTemperature, ratio),
-            UpperAlarmTemperature = InterpolateDouble(lower.UpperAlarmTemperature, upper.UpperAlarmTemperature, ratio),
-            LongUpperAlarmTemperature = InterpolateDouble(lower.LongUpperAlarmTemperature, upper.LongUpperAlarmTemperature, ratio),
-            StartHeatingTemperature = InterpolateDouble(lower.StartHeatingTemperature, upper.StartHeatingTemperature, ratio),
-            StartLongWindTemperature = InterpolateDouble(lower.StartLongWindTemperature, upper.StartLongWindTemperature, ratio),
-            StartRefrigerationTemperature = InterpolateDouble(lower.StartRefrigerationTemperature, upper.StartRefrigerationTemperature, ratio)
+            ComfortTemperatureDeviation = InterpolateDouble(lower.ComfortTemperatureDeviation, upper.ComfortTemperatureDeviation, ratio),
+            LowAlarmTemperatureDeviation = InterpolateDouble(lower.LowAlarmTemperatureDeviation, upper.LowAlarmTemperatureDeviation, ratio),
+            UpperAlarmTemperatureDeviation = InterpolateDouble(lower.UpperAlarmTemperatureDeviation, upper.UpperAlarmTemperatureDeviation, ratio),
+            LongUpperAlarmTemperatureDeviation = InterpolateDouble(lower.LongUpperAlarmTemperatureDeviation, upper.LongUpperAlarmTemperatureDeviation, ratio),
+            StartHeatingTemperatureDeviation = InterpolateDouble(lower.StartHeatingTemperatureDeviation, upper.StartHeatingTemperatureDeviation, ratio),
+            StartLongWindTemperatureDeviation = InterpolateDouble(lower.StartLongWindTemperatureDeviation, upper.StartLongWindTemperatureDeviation, ratio),
+            StartRefrigerationTemperatureDeviation = InterpolateDouble(lower.StartRefrigerationTemperatureDeviation, upper.StartRefrigerationTemperatureDeviation, ratio)
         };
 
     private static DayAgeWeatherCurveEntry InterpolateWeatherCurve(

@@ -9,6 +9,7 @@ public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _simulationTimer;
     private DateTimeOffset _lastSimulationTickUtc;
+    private SimulationTimelineWindow? _timelineWindow;
 
     public MainWindow()
     {
@@ -131,6 +132,48 @@ public partial class MainWindow : Window
         {
             vm.SimulationWorkbench.ApplyInput();
         }
+    }
+
+    private void TimelineZoomIn_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.SimulationWorkbench.ZoomIn();
+        }
+    }
+
+    private void TimelineZoomOut_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.SimulationWorkbench.ZoomOut();
+        }
+    }
+
+    private void TimelineCenterOnCurrent_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.SimulationWorkbench.CenterOnCurrent();
+        }
+    }
+
+    private void OpenTimelineFullscreen_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm)
+        {
+            return;
+        }
+
+        if (_timelineWindow is { IsVisible: true })
+        {
+            _timelineWindow.Activate();
+            return;
+        }
+
+        _timelineWindow = new SimulationTimelineWindow(vm.SimulationWorkbench);
+        _timelineWindow.Closed += (_, _) => _timelineWindow = null;
+        _timelineWindow.Show();
     }
 
     private void SimulationTimer_Tick(object? sender, EventArgs e)
