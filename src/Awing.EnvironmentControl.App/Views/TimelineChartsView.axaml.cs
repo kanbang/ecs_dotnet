@@ -29,6 +29,7 @@ public partial class TimelineChartsView : UserControl
     private readonly PlotCache _actionCache = new();
 
     private SimulationWorkbenchViewModel? _viewModel;
+    private bool _isSubscribed;
     private bool _isPanning;
     private Point _lastPointerPosition;
     private DateTime _lastPanAppliedAtUtc;
@@ -44,27 +45,14 @@ public partial class TimelineChartsView : UserControl
         }
 
         DataContextChanged += OnDataContextChanged;
-        AttachedToVisualTree += (_, _) => RebuildAllPlots();
+        AttachedToVisualTree += (_, _) => AttachToCurrentViewModel();
         SizeChanged += (_, _) => RefreshViewportOnly();
-        DetachedFromVisualTree += (_, _) => Unsubscribe();
+        DetachedFromVisualTree += (_, _) => DetachFromCurrentViewModel();
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
-        Unsubscribe();
-
-        _viewModel = DataContext as SimulationWorkbenchViewModel;
-        if (_viewModel is null)
-        {
-            ResetCaches();
-            RebuildAllPlots();
-            return;
-        }
-
-        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        _viewModel.SummaryRows.CollectionChanged += OnSummaryRowsChanged;
-        ResetCaches();
-        RebuildAllPlots();
+        AttachToCurrentViewModel();
     }
 
     private void OnSummaryRowsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -156,16 +144,42 @@ public partial class TimelineChartsView : UserControl
         RefreshViewportOnly();
     }
 
-    private void Unsubscribe()
+    private void AttachToCurrentViewModel()
     {
-        if (_viewModel is null)
+        var nextViewModel = DataContext as SimulationWorkbenchViewModel;
+
+        if (!ReferenceEquals(_viewModel, nextViewModel))
         {
-            return;
+            Unsubscribe(clearViewModel: true);
+            _viewModel = nextViewModel;
+            ResetCaches();
         }
 
-        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
-        _viewModel.SummaryRows.CollectionChanged -= OnSummaryRowsChanged;
-        _viewModel = null;
+        if (_viewModel is not null && !_isSubscribed)
+        {
+            _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+            _viewModel.SummaryRows.CollectionChanged += OnSummaryRowsChanged;
+            _isSubscribed = true;
+        }
+
+        RebuildAllPlots();
+    }
+
+    private void DetachFromCurrentViewModel() => Unsubscribe(clearViewModel: false);
+
+    private void Unsubscribe(bool clearViewModel)
+    {
+        if (_viewModel is not null && _isSubscribed)
+        {
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _viewModel.SummaryRows.CollectionChanged -= OnSummaryRowsChanged;
+            _isSubscribed = false;
+        }
+
+        if (clearViewModel)
+        {
+            _viewModel = null;
+        }
     }
 
     private void ResetCaches()

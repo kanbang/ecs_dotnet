@@ -33,6 +33,8 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private string _sessionSummary = string.Empty;
     private string _viewportSummary = string.Empty;
     private string _timelineRangeLabel = string.Empty;
+    private string _environmentSnapshotSummary = string.Empty;
+    private string _driftStatusSummary = string.Empty;
     private DateTimeOffset? _lastCenteredTime;
     private long? _timelineDataMinTicks;
     private long? _timelineDataMaxTicks;
@@ -66,10 +68,11 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         _configuration = configuration;
         _engine = new EnvironmentSimulationEngine();
         SimulationInput = ScenarioInputViewModel.FromScenario(EnvironmentControlScenarioFactory.CreateDefault(configuration));
+        ApplyDefaultTestOverrides();
         SignalInput = new SimulationSignalInputViewModel();
         _playbackSpeed = 20;
         _simulationStepSeconds = 5;
-        _planningCycleCount = 6;
+        _planningCycleCount = 3;
         _timelineZoom = 4;
         _autoScrollEnabled = true;
 
@@ -286,6 +289,18 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         private set => SetProperty(ref _timelineRangeLabel, value);
     }
 
+    public string EnvironmentSnapshotSummary
+    {
+        get => _environmentSnapshotSummary;
+        private set => SetProperty(ref _environmentSnapshotSummary, value);
+    }
+
+    public string DriftStatusSummary
+    {
+        get => _driftStatusSummary;
+        private set => SetProperty(ref _driftStatusSummary, value);
+    }
+
     public IReadOnlyList<string> TimelineTickLabels
     {
         get => _timelineTickLabels;
@@ -433,9 +448,15 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     public void Reset()
     {
         _carryOverSteps = 0;
+        ApplyDefaultTestOverrides();
         _session = CreateSession(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
         RaiseSessionFlags();
         RebuildProjection(resetViewport: true);
+    }
+
+    public void ApplyDefaultTestOverrides()
+    {
+        SimulationInput.CurrentQuantity = 40000;
     }
 
     public void ApplyQuickScenario(string key)
@@ -661,6 +682,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
         Replace(SummaryRows, BuildSummaryRows(tick, now));
         Replace(EventRows, BuildEventRows(history));
+        UpdateEnvironmentStatus(tick, now);
 
         SessionSummary = tick is null
             ? $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，尚未生成规划。可先应用快捷场景，再单步推进或启动模拟。"
@@ -1479,6 +1501,67 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     {
         var ticks = (long)point.Coordinate.SecondaryValue;
         return new DateTime(ticks).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+    }
+
+    private void UpdateEnvironmentStatus(EnvironmentControlTickResult? tick, DateTimeOffset now)
+    {
+        var input = tick?.InputFrame ?? _session.InputSource.CreateInputFrame(now);
+        EnvironmentSnapshotSummary =
+            $"当前环境：舍内 {FormatNumber(input.IndoorAvgTemp)} °C | 室外 {FormatNumber(input.OutdoorTemp)} °C | 湿度 {FormatNumber(input.Humidity)} % | 负压 {FormatNumber(input.Pressure)} Pa";
+
+        var elapsedMinutes = Math.Max(0, (now - _session.InputSource.AnchorTime).TotalMinutes);
+        var driftItems = BuildDriftEffectItems(input);
+        DriftStatusSummary = driftItems.Count == 0
+            ? $"动态漂移未生效：当前按基线输入运行，锚点时间 {_session.InputSource.AnchorTime:HH:mm:ss}。"
+            : $"动态漂移已生效：距锚点 {elapsedMinutes:0.#} 分钟，{string.Join(" | ", driftItems)}";
+    }
+
+    private IReadOnlyList<string> BuildDriftEffectItems(EnvironmentControlInputFrame input)
+    {
+        var scenario = _session.InputSource.Scenario;
+        var items = new List<string>();
+
+        AppendDrift(items, "舍内", scenario.IndoorAverageTemperature, input.IndoorAvgTemp);
+        AppendDrift(items, "室外", scenario.OutdoorTemperature, input.OutdoorTemp);
+        AppendDrift(items, "湿度", scenario.IndoorHumidity, input.Humidity);
+        AppendDrift(items, "CO2", scenario.CO2, input.CO2);
+        AppendDrift(items, "NH3", scenario.NH3, input.NH3);
+        AppendDrift(items, "风速", scenario.WindSpeed, input.WindSpeed);
+        AppendDrift(items, "负压", scenario.Pressure, input.Pressure);
+
+        return items;
+    }
+
+    private static void AppendDrift(ICollection<string> target, string label, double? baseline, double? current)
+    {
+        if (baseline is null || current is null)
+        {
+            return;
+        }
+
+        var delta = current.Value - baseline.Value;
+        if (Math.Abs(delta) < 0.01)
+        {
+            return;
+        }
+
+        target.Add($"{label} {delta:+0.##;-0.##;0}");
+    }
+
+    private static void AppendDrift(ICollection<string> target, string label, int? baseline, int? current)
+    {
+        if (baseline is null || current is null)
+        {
+            return;
+        }
+
+        var delta = current.Value - baseline.Value;
+        if (delta == 0)
+        {
+            return;
+        }
+
+        target.Add($"{label} {delta:+#;-#;0}");
     }
 
     private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> values)

@@ -45,12 +45,18 @@
   </Window.Styles>
 
   <Grid RowDefinitions="Auto,*">
-    <Border Margin="12,12,12,0" Padding="14" BorderBrush="#CFC6B5" BorderThickness="1" CornerRadius="10" Background="#E8E1D2">
-      <StackPanel Spacing="4">
-        <TextBlock FontSize="26" FontWeight="Bold" Text="{Binding Title}" />
-        <TextBlock Text="{Binding Summary}" />
-        <TextBlock FontSize="12" Text="{Binding Status}" />
-      </StackPanel>
+    <Border Margin="12,12,12,0" Padding="12,10" BorderBrush="#CFC6B5" BorderThickness="1" CornerRadius="10" Background="#E8E1D2">
+      <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="2" ColumnSpacing="16">
+        <TextBlock FontSize="24" FontWeight="Bold" Text="{Binding Title}" />
+        <TextBlock Grid.Row="1"
+                   Text="{Binding Summary}"
+                   TextWrapping="Wrap" />
+        <TextBlock Grid.Row="1"
+                   Grid.Column="1"
+                   VerticalAlignment="Center"
+                   FontSize="12"
+                   Text="{Binding Status}" />
+      </Grid>
     </Border>
 
     <TabControl Grid.Row="1" Margin="12">
@@ -260,38 +266,10 @@
           </Border>
 
           <Border Grid.Row="0" Grid.Column="1" Classes="section-card" Margin="12,0,12,12" Background="#FFFDF8">
-            <Grid DataContext="{Binding SimulationWorkbench}"
-                  x:DataType="vm:SimulationWorkbenchViewModel"
-                  RowDefinitions="Auto,Auto,Auto,*">
-              <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
-                <TextBlock Classes="section-title" Text="时序图表" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                  <CheckBox VerticalAlignment="Center"
-                            Foreground="#2F3E4E"
-                            Content="自动滚动"
-                            IsChecked="{Binding AutoScrollEnabled}" />
-                  <Button Background="#6A7D8F" Foreground="White" Content="缩小" Click="TimelineZoomOut_Click" />
-                  <Button Background="#2B6CA3" Foreground="White" Content="放大" Click="TimelineZoomIn_Click" />
-                  <Button Background="#1F7A5A" Foreground="White" Content="回到当前" Click="TimelineCenterOnCurrent_Click" />
-                  <Button Background="#34495E" Foreground="White" Content="全屏" Click="OpenTimelineFullscreen_Click" />
-                </StackPanel>
-                <TextBlock Grid.Row="1"
-                           Margin="0,10,0,0"
-                           Foreground="#5C6773"
-                           Text="{Binding ViewportSummary}"
-                           TextWrapping="Wrap" />
-                <TextBlock Grid.Row="1"
-                           Grid.Column="1"
-                           Margin="16,10,0,0"
-                           HorizontalAlignment="Right"
-                           Foreground="#5C6773"
-                           Text="{Binding TimelineRangeLabel}" />
-              </Grid>
-
-              <views:TimelineChartsView Grid.Row="2"
-                                        Grid.RowSpan="2"
-                                        DataContext="{Binding}" />
-            </Grid>
+            <views:SimulationTimelinePanel DataContext="{Binding SimulationWorkbench}"
+                                           x:DataType="vm:SimulationWorkbenchViewModel"
+                                           ShowFullscreenButton="True"
+                                           FullscreenRequested="OpenTimelineFullscreen_Click" />
           </Border>
 
           <Border Grid.Row="0" Grid.Column="2" Classes="section-card" Background="#F8F5EE">

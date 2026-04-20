@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Reflection;
 using Awing.EnvironmentControl.App.Services;
 using Awing.EnvironmentControl.Domain.Models;
@@ -39,6 +40,9 @@ public sealed class MainWindowViewModel : ViewModelBase
         FeedbackStatus = $"反馈文件: {feedbackFilePath}";
         EnvironmentInput = ScenarioInputViewModel.FromScenario(EnvironmentControlScenarioFactory.CreateDefault(configuration));
         SimulationWorkbench = new SimulationWorkbenchViewModel(configuration);
+        ApplyDefaultTestOverrides(EnvironmentInput);
+        SimulationWorkbench.ApplyDefaultTestOverrides();
+        SimulationWorkbench.SimulationInput.PropertyChanged += OnSimulationInputPropertyChanged;
 
         Replace(ParameterGroups, BuildParameterGroups(configuration));
         Replace(GasRuleRows, BuildGasRuleRows(configuration));
@@ -131,6 +135,7 @@ public sealed class MainWindowViewModel : ViewModelBase
     public void ResetScenario()
     {
         EnvironmentInput.Load(EnvironmentControlScenarioFactory.CreateDefault(_configuration));
+        ApplyDefaultTestOverrides(EnvironmentInput);
         RefreshComputation();
     }
 
@@ -143,7 +148,32 @@ public sealed class MainWindowViewModel : ViewModelBase
             $"数据库日龄 {_configuration.Breeding.DayAge}，测试日龄 {scenario.EffectiveDayAge(_configuration)}，" +
             $"数据库存栏 {_configuration.Breeding.CurrentQuantity}，测试存栏 {scenario.EffectiveCurrentQuantity(_configuration)}";
 
+        UpdateHeaderSummary();
         Replace(ResolvedGroups, BuildResolvedGroups(result));
+    }
+
+    private void OnSimulationInputPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ScenarioInputViewModel.DayAge)
+            or nameof(ScenarioInputViewModel.CurrentQuantity)
+            or nameof(ScenarioInputViewModel.DayAgeValue)
+            or nameof(ScenarioInputViewModel.CurrentQuantityValue))
+        {
+            UpdateHeaderSummary();
+        }
+    }
+
+    private void UpdateHeaderSummary()
+    {
+        var scenario = SimulationWorkbench.SimulationInput.ToScenario();
+        Summary =
+            $"数据库日龄 {_configuration.Breeding.DayAge}，测试日龄 {scenario.EffectiveDayAge(_configuration)}，" +
+            $"数据库存栏 {_configuration.Breeding.CurrentQuantity}，测试存栏 {scenario.EffectiveCurrentQuantity(_configuration)}";
+    }
+
+    private static void ApplyDefaultTestOverrides(ScenarioInputViewModel input)
+    {
+        input.CurrentQuantity = 40000;
     }
 
     public void SaveFeedback()

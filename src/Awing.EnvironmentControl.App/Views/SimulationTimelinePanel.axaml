@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Awing.EnvironmentControl.App.ViewModels"
+             xmlns:views="using:Awing.EnvironmentControl.App.Views"
+             x:Class="Awing.EnvironmentControl.App.Views.SimulationTimelinePanel"
+             x:DataType="vm:SimulationWorkbenchViewModel">
+  <Grid RowDefinitions="Auto,Auto,Auto,*">
+    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+      <TextBlock FontSize="18"
+                 FontWeight="Bold"
+                 Foreground="#2F3E4E"
+                 Text="{Binding PanelTitle, RelativeSource={RelativeSource AncestorType=views:SimulationTimelinePanel}}" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <CheckBox VerticalAlignment="Center"
+                  Foreground="#2F3E4E"
+                  Content="自动滚动"
+                  IsChecked="{Binding AutoScrollEnabled}" />
+        <Button Background="#6A7D8F" Foreground="White" Content="缩小" Click="TimelineZoomOut_Click" />
+        <Button Background="#2B6CA3" Foreground="White" Content="放大" Click="TimelineZoomIn_Click" />
+        <Button Background="#1F7A5A" Foreground="White" Content="回到当前" Click="TimelineCenterOnCurrent_Click" />
+        <Button Background="#34495E"
+                Foreground="White"
+                Content="全屏"
+                Click="OpenFullscreen_Click"
+                IsVisible="{Binding ShowFullscreenButton, RelativeSource={RelativeSource AncestorType=views:SimulationTimelinePanel}}" />
+        <Button Background="#8A2B3B"
+                Foreground="White"
+                Content="关闭"
+                Click="CloseHostWindow_Click"
+                IsVisible="{Binding ShowCloseButton, RelativeSource={RelativeSource AncestorType=views:SimulationTimelinePanel}}" />
+      </StackPanel>
+      <TextBlock Grid.Row="1"
+                 Margin="0,10,0,0"
+                 Foreground="#5C6773"
+                 Text="{Binding ViewportSummary}"
+                 TextWrapping="Wrap" />
+      <TextBlock Grid.Row="1"
+                 Grid.Column="1"
+                 Margin="16,10,0,0"
+                 HorizontalAlignment="Right"
+                 Foreground="#5C6773"
+                 Text="{Binding TimelineRangeLabel}" />
+    </Grid>
+
+    <Border Grid.Row="1"
+            Margin="0,10,0,0"
+            Padding="10,8"
+            Background="#F6FBF7"
+            BorderBrush="#C7D9CC"
+            BorderThickness="1"
+            CornerRadius="6">
+      <StackPanel Spacing="4">
+        <TextBlock Foreground="#244A37"
+                   FontWeight="SemiBold"
+                   Text="{Binding EnvironmentSnapshotSummary}" />
+        <TextBlock Foreground="#4E6A58"
+                   Text="{Binding DriftStatusSummary}"
+                   TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+
+    <views:TimelineChartsView Grid.Row="2"
+                              Grid.RowSpan="2"
+                              Margin="0,10,0,0"
+                              DataContext="{Binding}" />
+  </Grid>
+</UserControl>

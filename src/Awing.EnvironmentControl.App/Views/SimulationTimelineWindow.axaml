@@ -10,38 +10,13 @@
         MinHeight="720"
         Background="#F5F1E8"
         Title="时序图表全屏">
-  <Grid RowDefinitions="Auto,*">
-    <Border Margin="12,12,12,0"
-            Padding="14"
-            BorderBrush="#CFC6B5"
-            BorderThickness="1"
-            CornerRadius="10"
-            Background="#E8E1D2">
-      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
-        <TextBlock FontSize="24" FontWeight="Bold" Text="时序图表" />
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-          <CheckBox VerticalAlignment="Center"
-                    Foreground="#2F3E4E"
-                    Content="自动滚动"
-                    IsChecked="{Binding AutoScrollEnabled}" />
-          <Button Background="#6A7D8F" Foreground="White" Content="缩小" Click="TimelineZoomOut_Click" />
-          <Button Background="#2B6CA3" Foreground="White" Content="放大" Click="TimelineZoomIn_Click" />
-          <Button Background="#1F7A5A" Foreground="White" Content="回到当前" Click="TimelineCenterOnCurrent_Click" />
-          <Button Background="#8A2B3B" Foreground="White" Content="关闭" Click="CloseWindow_Click" />
-        </StackPanel>
-        <TextBlock Grid.Row="1" Margin="0,8,0,0" Text="{Binding ViewportSummary}" />
-        <TextBlock Grid.Row="1" Grid.Column="1" Margin="16,8,0,0" HorizontalAlignment="Right" Text="{Binding TimelineRangeLabel}" />
-      </Grid>
-    </Border>
-
-    <Border Grid.Row="1"
-            Margin="12"
-            Padding="12"
-            BorderBrush="#CFC6B5"
-            BorderThickness="1"
-            CornerRadius="10"
-            Background="#FFFDF8">
-      <views:TimelineChartsView DataContext="{Binding}" />
-    </Border>
-  </Grid>
+  <Border Margin="12"
+          Padding="12"
+          BorderBrush="#CFC6B5"
+          BorderThickness="1"
+          CornerRadius="10"
+          Background="#FFFDF8">
+    <views:SimulationTimelinePanel DataContext="{Binding}"
+                                   ShowCloseButton="True" />
+  </Border>
 </Window>
