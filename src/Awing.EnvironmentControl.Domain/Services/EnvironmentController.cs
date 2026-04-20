@@ -70,7 +70,15 @@ public sealed class EnvironmentController : IEnvironmentController
         var publishedCycles = publishedPlan.Cycles.Select(ToRuntimeCycle).ToList();
         var currentCycle = ResolveCurrentCycle(publishedCycles, input.Timestamp);
         var nextState = BuildNextState(state, input, decision, publishedPlan, publishedCycles, currentCycle);
-        var events = BuildEvents(state, nextState, publishedCycles, currentCycle, candidatePlan, publishedPlan, input.Timestamp);
+        var events = EnvironmentControlEventBuilder.BuildEvents(
+            state,
+            nextState,
+            publishedCycles,
+            currentCycle,
+            candidatePlan,
+            publishedPlan,
+            input.Timestamp,
+            decision.TriggeredRules);
 
         return new EnvironmentControlTickResult
         {
@@ -252,83 +260,4 @@ public sealed class EnvironmentController : IEnvironmentController
 
         return Math.Abs(previousState.PreviousFinalDemandAirVolume.Value - nextDemand.Value) > 1;
     }
-
-    /// <summary>
-    /// 事件流主要面向审阅与可视化，不参与控制闭环。
-    /// 这里会同时记录模式/档位变化、冻结周期、重规划保留，以及当前周期内已排程命令。
-    /// </summary>
-    private static IReadOnlyList<EnvironmentControlEvent> BuildEvents(
-        EnvironmentControlState previousState,
-        EnvironmentControlState nextState,
-        IReadOnlyList<EnvironmentControlCycle> publishedCycles,
-        EnvironmentControlCycle? currentCycle,
-        VentilationPlan candidatePlan,
-        VentilationPlan publishedPlan,
-        DateTimeOffset timestamp)
-    {
-        var events = new List<EnvironmentControlEvent>();
-
-        if (previousState.CurrentMode != nextState.CurrentMode && nextState.CurrentMode is not null)
-        {
-            events.Add(CreateEvent(timestamp, EnvironmentControlEventType.ModeChanged, $"模式切换为 {nextState.CurrentMode}"));
-        }
-
-        if (!string.Equals(previousState.CurrentLevel, nextState.CurrentLevel, StringComparison.Ordinal) && nextState.CurrentLevel is not null)
-        {
-            events.Add(CreateEvent(timestamp, EnvironmentControlEventType.LevelChanged, $"档位切换为 {nextState.CurrentLevel}"));
-        }
-
-        if (previousState.CurrentExecutionPhase != nextState.CurrentExecutionPhase)
-        {
-            events.Add(CreateEvent(timestamp, EnvironmentControlEventType.ExecutionPhaseChanged, $"执行阶段 {nextState.CurrentExecutionPhase}"));
-        }
-
-        foreach (var cycle in publishedCycles.Where(cycle => cycle.IsFrozen))
-        {
-            events.Add(CreateEvent(timestamp, EnvironmentControlEventType.CycleFrozen, $"周期 {cycle.CycleSequence} 已冻结", cycle));
-        }
-
-        foreach (var cycle in publishedPlan.Cycles.Where(published => candidatePlan.Cycles.All(candidate => candidate.CycleId != published.CycleId)))
-        {
-            events.Add(CreateEvent(timestamp, EnvironmentControlEventType.CycleReplanned, $"周期 {cycle.CycleSequence} 来自冻结保留", ToRuntimeCycle(cycle)));
-        }
-
-        if (currentCycle is not null)
-        {
-            events.AddRange(
-                publishedPlan.Cycles
-                    .Where(cycle => cycle.CycleId == currentCycle.CycleId)
-                    .SelectMany(cycle => cycle.Commands)
-                    .Select(command => new EnvironmentControlEvent
-                    {
-                        Timestamp = command.Timestamp,
-                        Type = command.EquipmentType == ControlledEquipmentType.AirInlet
-                            ? EnvironmentControlEventType.AirInletActionScheduled
-                            : EnvironmentControlEventType.FanActionScheduled,
-                        Label = $"{command.EquipmentId} {command.CommandType}",
-                        Details = command.Reason,
-                        CycleId = command.CycleId,
-                        CycleSequence = command.CycleSequence
-                    }));
-        }
-
-        return events
-            .OrderBy(item => item.Timestamp)
-            .ThenBy(item => item.Type)
-            .ToList();
-    }
-
-    private static EnvironmentControlEvent CreateEvent(
-        DateTimeOffset timestamp,
-        EnvironmentControlEventType type,
-        string label,
-        EnvironmentControlCycle? cycle = null) =>
-        new()
-        {
-            Timestamp = timestamp,
-            Type = type,
-            Label = label,
-            CycleId = cycle?.CycleId,
-            CycleSequence = cycle?.CycleSequence
-        };
 }

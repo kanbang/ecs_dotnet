@@ -16,6 +16,9 @@ public partial class TimelineChartsView : UserControl
     private static readonly TimeSpan PanThrottle = TimeSpan.FromMilliseconds(40);
     private const string ChineseFontName = "Microsoft YaHei UI";
     private static readonly Color AxisTextColor = Color.FromHex("#5F5142");
+    private static readonly Color CurrentTimeLineColor = Color.FromHex("#B42318");
+    private static readonly Color FrozenCycleBoundaryColor = Color.FromHex("#9B59B6");
+    private static readonly Color PlannedCycleBoundaryColor = Color.FromHex("#C7B9A5");
 
     private readonly AvaPlot[] _plots;
     private readonly PlotCache _airVolumeCache = new();
@@ -285,7 +288,6 @@ public partial class TimelineChartsView : UserControl
         cache.Plot = plot;
         plot.Clear();
         plot.Axes.DateTimeTicksBottom();
-        plot.XLabel("时间");
         plot.HideGrid();
         plot.ShowLegend(Alignment.UpperRight);
         ApplyPlotStyle(plot);
@@ -311,12 +313,17 @@ public partial class TimelineChartsView : UserControl
 
         if (cache.CurrentTimeCursor is not null)
         {
-            ApplyLineLabelStyle(cache.CurrentTimeCursor, Colors.White, Colors.DarkRed, 12f);
+            ApplyLineLabelStyle(cache.CurrentTimeCursor, Colors.White, CurrentTimeLineColor, 12f);
+        }
+
+        if (cache.CurrentTimeStroke is not null)
+        {
+            ApplyStrokeStyle(cache.CurrentTimeStroke.Scatter, CurrentTimeLineColor, 3.2f, LinePattern.Solid);
         }
 
         foreach (var line in cache.CycleBoundaryLines)
         {
-            var color = TryGetColor(line, "Color") ?? Color.FromHex("#C7B9A5");
+            var color = TryGetColor(line, "Color") ?? PlannedCycleBoundaryColor;
             ApplyLineLabelStyle(line, Colors.White, color, 11f);
         }
     }
@@ -359,13 +366,19 @@ public partial class TimelineChartsView : UserControl
         if (cache.CurrentTimeCursor is null)
         {
             cache.CurrentTimeCursor = cache.Plot.Add.VerticalLine(position);
-            cache.CurrentTimeCursor.Color = Colors.DarkRed;
-            cache.CurrentTimeCursor.LineWidth = 2;
         }
 
         TrySetProperty(cache.CurrentTimeCursor, "X", position);
         TrySetProperty(cache.CurrentTimeCursor, "Position", position);
-        ApplyLineLabelStyle(cache.CurrentTimeCursor, Colors.White, Colors.DarkRed, 12f);
+        ApplyVerticalLineStyle(cache.CurrentTimeCursor, CurrentTimeLineColor, 3.2f, LinePattern.Solid);
+        cache.CurrentTimeStroke = UpsertVerticalStroke(
+            cache.Plot,
+            cache.CurrentTimeStroke,
+            position,
+            CurrentTimeLineColor,
+            3.2f,
+            LinePattern.Solid);
+        ApplyLineLabelStyle(cache.CurrentTimeCursor, Colors.White, CurrentTimeLineColor, 12f);
         cache.CurrentTimeCursor.Text = $"当前 {currentTime:HH:mm:ss}";
     }
 
@@ -519,7 +532,7 @@ public partial class TimelineChartsView : UserControl
         {
             var snapshot = incoming[i];
             var line = cache.Plot.Add.VerticalLine(snapshot.Position);
-            line.Color = snapshot.IsFrozen ? Color.FromHex("#9B59B6") : Color.FromHex("#C7B9A5");
+            line.Color = snapshot.IsFrozen ? FrozenCycleBoundaryColor : PlannedCycleBoundaryColor;
             line.LinePattern = LinePattern.Dashed;
             line.LineWidth = snapshot.IsFrozen ? 1.8f : 1.2f;
             line.Text = $"#{snapshot.Sequence}";
@@ -538,7 +551,7 @@ public partial class TimelineChartsView : UserControl
         foreach (var cycle in cycles)
         {
             var line = cache.Plot.Add.VerticalLine(cycle.Position);
-            line.Color = cycle.IsFrozen ? Color.FromHex("#9B59B6") : Color.FromHex("#C7B9A5");
+            line.Color = cycle.IsFrozen ? FrozenCycleBoundaryColor : PlannedCycleBoundaryColor;
             line.LinePattern = LinePattern.Dashed;
             line.LineWidth = cycle.IsFrozen ? 1.8f : 1.2f;
             line.Text = $"#{cycle.Sequence}";
@@ -558,6 +571,25 @@ public partial class TimelineChartsView : UserControl
         }
 
         plot.Axes.SetLimitsX(start.ToOADate(), end.ToOADate());
+    }
+
+    private static void SyncOverlayStrokes(PlotCache cache)
+    {
+        if (!cache.IsInitialized)
+        {
+            return;
+        }
+
+        if (cache.CurrentTimeStroke is not null)
+        {
+            var position = TryGetDouble(cache.CurrentTimeCursor, "Position")
+                ?? TryGetDouble(cache.CurrentTimeCursor, "X");
+            if (position is double currentX)
+            {
+                UpdateVerticalStrokeCoordinates(cache.Plot, cache.CurrentTimeStroke, currentX);
+            }
+        }
+
     }
 
     private static void ApplyPlotStyle(Plot plot)
@@ -770,6 +802,117 @@ public partial class TimelineChartsView : UserControl
         TrySetProperty(line, "FontColor", fontColor);
     }
 
+    private static VerticalStrokeState UpsertVerticalStroke(
+        Plot plot,
+        VerticalStrokeState? existing,
+        double x,
+        Color color,
+        float width,
+        LinePattern pattern)
+    {
+        if (existing is null)
+        {
+            var points = CreateVerticalStrokeCoordinates(plot, x);
+            var scatter = plot.Add.Scatter(points);
+            ApplyStrokeStyle(scatter, color, width, pattern);
+            return new VerticalStrokeState(points, scatter);
+        }
+
+        UpdateVerticalStrokeCoordinates(plot, existing, x);
+        ApplyStrokeStyle(existing.Scatter, color, width, pattern);
+        return existing;
+    }
+
+    private static void UpdateVerticalStrokeCoordinates(Plot plot, VerticalStrokeState stroke, double x)
+    {
+        var points = CreateVerticalStrokeCoordinates(plot, x);
+        stroke.Points[0] = points[0];
+        stroke.Points[1] = points[1];
+    }
+
+    private static List<Coordinates> CreateVerticalStrokeCoordinates(Plot plot, double x)
+    {
+        var yMin = plot.Axes.Left.Min;
+        var yMax = plot.Axes.Left.Max;
+
+        if (!double.IsFinite(yMin) || !double.IsFinite(yMax) || yMax <= yMin)
+        {
+            yMin = 0;
+            yMax = 1;
+        }
+
+        return
+        [
+            new Coordinates(x, yMin),
+            new Coordinates(x, yMax)
+        ];
+    }
+
+    private static void ApplyStrokeStyle(dynamic scatter, Color color, float width, LinePattern pattern)
+    {
+        scatter.LegendText = string.Empty;
+        scatter.Color = color;
+        scatter.LineWidth = width;
+        scatter.MarkerSize = 0;
+        TrySetProperty(scatter, "LineColor", color);
+        TrySetProperty(scatter, "LinePattern", pattern);
+        var lineStyle = scatter.GetType().GetProperty("LineStyle")?.GetValue(scatter);
+        TrySetProperty(lineStyle, "Color", color);
+        TrySetProperty(lineStyle, "Width", width);
+        TrySetProperty(lineStyle, "Pattern", pattern);
+        TrySetProperty(lineStyle, "Hairline", false);
+    }
+
+    private static void ApplyVerticalLineStyle(object? line, Color color, float width, LinePattern pattern)
+    {
+        if (line is null)
+        {
+            return;
+        }
+
+        TrySetProperty(line, "Color", color);
+        TrySetProperty(line, "LineColor", color);
+        TrySetProperty(line, "LineWidth", width);
+        TrySetProperty(line, "LinePattern", pattern);
+
+        var lineStyle = line.GetType().GetProperty("LineStyle")?.GetValue(line);
+        TrySetProperty(lineStyle, "Color", color);
+        TrySetProperty(lineStyle, "Width", width);
+        TrySetProperty(lineStyle, "Pattern", pattern);
+        TrySetProperty(lineStyle, "Hairline", false);
+    }
+
+    private static Color? GetLineColor(object? line)
+    {
+        return TryGetColor(line, "LineColor")
+            ?? TryGetColor(line, "Color")
+            ?? TryGetColor(line?.GetType().GetProperty("LineStyle")?.GetValue(line), "Color");
+    }
+
+    private static double? TryGetDouble(object? target, string propertyName)
+    {
+        if (target is null)
+        {
+            return null;
+        }
+
+        var property = target.GetType().GetProperty(propertyName);
+        if (property?.CanRead != true)
+        {
+            return null;
+        }
+
+        try
+        {
+            var value = property.GetValue(target);
+            return value is null ? null : Convert.ToDouble(value);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static void TrySetProperty(object? target, string propertyName, object value)
     {
         if (target is null)
@@ -905,6 +1048,8 @@ public partial class TimelineChartsView : UserControl
 
     private sealed record SeriesState(string Name, List<Coordinates> Points, dynamic Scatter);
 
+    private sealed record VerticalStrokeState(List<Coordinates> Points, dynamic Scatter);
+
     private sealed class PlotCache
     {
         public bool IsInitialized { get; set; }
@@ -913,6 +1058,7 @@ public partial class TimelineChartsView : UserControl
         public List<CycleBoundarySnapshot> CycleBoundaries { get; } = [];
         public List<dynamic> CycleBoundaryLines { get; } = [];
         public dynamic? CurrentTimeCursor { get; set; }
+        public VerticalStrokeState? CurrentTimeStroke { get; set; }
 
         public void Reset()
         {
@@ -927,6 +1073,7 @@ public partial class TimelineChartsView : UserControl
             CycleBoundaries.Clear();
             CycleBoundaryLines.Clear();
             CurrentTimeCursor = null;
+            CurrentTimeStroke = null;
         }
     }
 }
