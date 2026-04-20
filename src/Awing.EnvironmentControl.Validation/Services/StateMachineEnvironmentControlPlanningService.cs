@@ -1,6 +1,8 @@
 using Awing.EnvironmentControl.Domain.Models;
+using Awing.EnvironmentControl.Domain.Services;
+using Awing.EnvironmentControl.Domain.Services.StateMachine;
 
-namespace Awing.EnvironmentControl.Domain.Services.StateMachine;
+namespace Awing.EnvironmentControl.Validation.Services;
 
 /// <summary>
 /// 状态机版规划服务。

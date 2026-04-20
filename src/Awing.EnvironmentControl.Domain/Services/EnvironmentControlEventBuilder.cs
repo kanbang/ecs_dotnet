@@ -2,7 +2,7 @@ using Awing.EnvironmentControl.Domain.Models;
 
 namespace Awing.EnvironmentControl.Domain.Services;
 
-internal static class EnvironmentControlEventBuilder
+public static class EnvironmentControlEventBuilder
 {
     public static IReadOnlyList<EnvironmentControlEvent> BuildEvents(
         EnvironmentControlState previousState,
