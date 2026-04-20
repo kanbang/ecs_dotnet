@@ -171,31 +171,31 @@ internal sealed class IncrementalModeTransitionRule
     {
         if (currentMode == VentilationMode.MiniVentilation && desiredMode == VentilationMode.TransitionalVentilation)
         {
-            return (VentilationMode.TransitionalVentilation, GetFirstTransitionalLevel(configuration));
+            return (VentilationMode.TransitionalVentilation, VentilationLevelResolver.GetFirstTransitionalLevel(configuration));
         }
 
         if (currentMode == VentilationMode.TransitionalVentilation && desiredMode == VentilationMode.LongitudinalVentilation)
         {
-            var lastTransitionalLevel = GetLastTransitionalLevel(configuration);
-            var nextLevel = ResolveAdjacentTransitionalLevel(configuration, currentLevel, lastTransitionalLevel);
+            var lastTransitionalLevel = VentilationLevelResolver.GetLastTransitionalLevel(configuration);
+            var nextLevel = VentilationLevelResolver.ResolveAdjacentTransitionalLevel(configuration, currentLevel, lastTransitionalLevel);
             return string.Equals(nextLevel, currentLevel, StringComparison.Ordinal)
-                ? (VentilationMode.LongitudinalVentilation, GetFirstLongitudinalLevel(configuration))
+                ? (VentilationMode.LongitudinalVentilation, VentilationLevelResolver.GetFirstLongitudinalLevel(configuration))
                 : (VentilationMode.TransitionalVentilation, nextLevel);
         }
 
         if (currentMode == VentilationMode.LongitudinalVentilation && desiredMode == VentilationMode.TransitionalVentilation)
         {
-            var firstLongitudinalLevel = GetFirstLongitudinalLevel(configuration);
-            var nextLevel = ResolveAdjacentLongitudinalLevel(configuration, currentLevel, firstLongitudinalLevel);
+            var firstLongitudinalLevel = VentilationLevelResolver.GetFirstLongitudinalLevel(configuration);
+            var nextLevel = VentilationLevelResolver.ResolveAdjacentLongitudinalLevel(configuration, currentLevel, firstLongitudinalLevel);
             return string.Equals(nextLevel, currentLevel, StringComparison.Ordinal)
-                ? (VentilationMode.TransitionalVentilation, GetLastTransitionalLevel(configuration))
+                ? (VentilationMode.TransitionalVentilation, VentilationLevelResolver.GetLastTransitionalLevel(configuration))
                 : (VentilationMode.LongitudinalVentilation, nextLevel);
         }
 
         if (currentMode == VentilationMode.TransitionalVentilation && desiredMode == VentilationMode.MiniVentilation)
         {
-            var firstTransitionalLevel = GetFirstTransitionalLevel(configuration);
-            var nextLevel = ResolveAdjacentTransitionalLevel(configuration, currentLevel, firstTransitionalLevel);
+            var firstTransitionalLevel = VentilationLevelResolver.GetFirstTransitionalLevel(configuration);
+            var nextLevel = VentilationLevelResolver.ResolveAdjacentTransitionalLevel(configuration, currentLevel, firstTransitionalLevel);
             return string.Equals(nextLevel, currentLevel, StringComparison.Ordinal)
                 ? (VentilationMode.MiniVentilation, null)
                 : (VentilationMode.TransitionalVentilation, nextLevel);
@@ -203,111 +203,16 @@ internal sealed class IncrementalModeTransitionRule
 
         if (currentMode == VentilationMode.MiniVentilation && desiredMode == VentilationMode.LongitudinalVentilation)
         {
-            return (VentilationMode.TransitionalVentilation, GetFirstTransitionalLevel(configuration));
+            return (VentilationMode.TransitionalVentilation, VentilationLevelResolver.GetFirstTransitionalLevel(configuration));
         }
 
         if (currentMode == VentilationMode.LongitudinalVentilation && desiredMode == VentilationMode.MiniVentilation)
         {
-            return (VentilationMode.LongitudinalVentilation, ResolveAdjacentLongitudinalLevel(configuration, currentLevel, GetFirstLongitudinalLevel(configuration)));
+            return (VentilationMode.LongitudinalVentilation, VentilationLevelResolver.ResolveAdjacentLongitudinalLevel(configuration, currentLevel, VentilationLevelResolver.GetFirstLongitudinalLevel(configuration)));
         }
 
         return (desiredMode, null);
     }
-
-    private static string? ResolveAdjacentTransitionalLevel(
-        EnvironmentControlConfiguration configuration,
-        string? currentLevel,
-        string? desiredLevel)
-    {
-        var ordered = configuration.Ventilation.TransitionalLevels
-            .OrderBy(item => item.Sort)
-            .Select(item => item.LevelName)
-            .Where(item => !string.IsNullOrWhiteSpace(item))
-            .Cast<string>()
-            .ToList();
-        return ResolveAdjacentLevel(ordered, currentLevel, desiredLevel);
-    }
-
-    private static string? ResolveAdjacentLongitudinalLevel(
-        EnvironmentControlConfiguration configuration,
-        string? currentLevel,
-        string? desiredLevel)
-    {
-        var ordered = configuration.Ventilation.LongitudinalLevels
-            .OrderBy(item => ExtractLevelIndex(item.LevelName))
-            .Select(item => item.LevelName)
-            .Where(item => !string.IsNullOrWhiteSpace(item))
-            .Cast<string>()
-            .ToList();
-        return ResolveAdjacentLevel(ordered, currentLevel, desiredLevel);
-    }
-
-    private static string? ResolveAdjacentLevel(IReadOnlyList<string> orderedLevels, string? currentLevel, string? desiredLevel)
-    {
-        if (orderedLevels.Count == 0 || string.IsNullOrWhiteSpace(desiredLevel))
-        {
-            return desiredLevel;
-        }
-
-        var desiredIndex = FindLevelIndex(orderedLevels, desiredLevel);
-        if (desiredIndex < 0)
-        {
-            return desiredLevel;
-        }
-
-        if (string.IsNullOrWhiteSpace(currentLevel))
-        {
-            return orderedLevels[Math.Min(desiredIndex, orderedLevels.Count - 1)];
-        }
-
-        var currentIndex = FindLevelIndex(orderedLevels, currentLevel);
-        if (currentIndex < 0)
-        {
-            return orderedLevels[Math.Min(desiredIndex, orderedLevels.Count - 1)];
-        }
-
-        if (currentIndex == desiredIndex)
-        {
-            return orderedLevels[currentIndex];
-        }
-
-        return desiredIndex > currentIndex
-            ? orderedLevels[Math.Min(currentIndex + 1, orderedLevels.Count - 1)]
-            : orderedLevels[Math.Max(currentIndex - 1, 0)];
-    }
-
-    private static int FindLevelIndex(IReadOnlyList<string> orderedLevels, string? levelName)
-    {
-        for (var index = 0; index < orderedLevels.Count; index++)
-        {
-            if (string.Equals(orderedLevels[index], levelName, StringComparison.Ordinal))
-            {
-                return index;
-            }
-        }
-
-        return -1;
-    }
-
-    private static int ExtractLevelIndex(string? levelName)
-    {
-        if (string.IsNullOrWhiteSpace(levelName))
-        {
-            return 0;
-        }
-
-        var digits = new string(levelName.Where(char.IsDigit).ToArray());
-        return int.TryParse(digits, out var value) ? value : 0;
-    }
-
-    private static string? GetFirstTransitionalLevel(EnvironmentControlConfiguration configuration) =>
-        configuration.Ventilation.TransitionalLevels.OrderBy(item => item.Sort).FirstOrDefault()?.LevelName;
-
-    private static string? GetLastTransitionalLevel(EnvironmentControlConfiguration configuration) =>
-        configuration.Ventilation.TransitionalLevels.OrderBy(item => item.Sort).LastOrDefault()?.LevelName;
-
-    private static string? GetFirstLongitudinalLevel(EnvironmentControlConfiguration configuration) =>
-        configuration.Ventilation.LongitudinalLevels.OrderBy(item => ExtractLevelIndex(item.LevelName)).FirstOrDefault()?.LevelName;
 }
 
 internal sealed record IncrementalTransitionResult(

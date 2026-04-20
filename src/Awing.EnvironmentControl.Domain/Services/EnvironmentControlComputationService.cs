@@ -230,7 +230,9 @@ public sealed class EnvironmentControlComputationService
                 : Math.Max(minVentBaseAfterQuantityRect.Value, minVentBaseAfterRespiratoryRect.Value)
         };
 
-        var selectedTransitionalLevel = ResolveTransitionalLevel(ventilation.TransitionalLevels, baseAirVolumeFinal);
+        var selectedTransitionalLevel = baseAirVolumeFinal is null
+            ? null
+            : VentilationLevelResolver.ResolveTransitionalLevel(ventilation.TransitionalLevels, baseAirVolumeFinal.Value);
         int? selectedTransitionalLevelMinAirVolume = selectedTransitionalLevel is null ? null : selectedTransitionalLevel.AirVolume.DefaultIfEmpty().Min();
         int? selectedTransitionalLevelMaxAirVolume = selectedTransitionalLevel is null ? null : selectedTransitionalLevel.AirVolume.DefaultIfEmpty().Max();
         double? selectedTransitionalLevelMidAirVolume = selectedTransitionalLevel is null
@@ -461,10 +463,10 @@ public sealed class EnvironmentControlComputationService
                 CreateDescriptor("base.current.raw", "基础风量", "当前模式基础风量", baseAirVolumeRaw, "m3/h", "switch(mode) => mini/transitional/longitudinal", "mode selection + resolved curves + levels", nameof(Compute)),
                 CreateDescriptor("base.current.final", "基础风量", "当前模式最终基础风量", baseAirVolumeFinal, "m3/h", "mode-specific capped/floor result", "mode selection + resolved curves + levels", nameof(Compute)),
 
-                CreateDescriptor("level.transitional.selectedName", "档位选择", "过渡档位名称", selectedTransitionalLevel?.LevelName, null, "select first matching air-volume range, fallback nearest midpoint", "TransitionalVentilationLevelConfig", nameof(ResolveTransitionalLevel)),
-                CreateDescriptor("level.transitional.selectedSort", "档位选择", "过渡档位序号", selectedTransitionalLevel?.Sort, null, "SelectedTransitionalLevel.Sort", "TransitionalVentilationLevelConfig", nameof(ResolveTransitionalLevel)),
-                CreateDescriptor("level.transitional.selectedMinAirVolume", "档位选择", "过渡档位最小风量", selectedTransitionalLevelMinAirVolume, "m3/h", "Min(SelectedTransitionalLevel.AirVolume)", "TransitionalVentilationLevelConfig", nameof(ResolveTransitionalLevel)),
-                CreateDescriptor("level.transitional.selectedMaxAirVolume", "档位选择", "过渡档位最大风量", selectedTransitionalLevelMaxAirVolume, "m3/h", "Max(SelectedTransitionalLevel.AirVolume)", "TransitionalVentilationLevelConfig", nameof(ResolveTransitionalLevel)),
+                CreateDescriptor("level.transitional.selectedName", "档位选择", "过渡档位名称", selectedTransitionalLevel?.LevelName, null, "select first matching air-volume range, fallback nearest midpoint", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
+                CreateDescriptor("level.transitional.selectedSort", "档位选择", "过渡档位序号", selectedTransitionalLevel?.Sort, null, "SelectedTransitionalLevel.Sort", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
+                CreateDescriptor("level.transitional.selectedMinAirVolume", "档位选择", "过渡档位最小风量", selectedTransitionalLevelMinAirVolume, "m3/h", "Min(SelectedTransitionalLevel.AirVolume)", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
+                CreateDescriptor("level.transitional.selectedMaxAirVolume", "档位选择", "过渡档位最大风量", selectedTransitionalLevelMaxAirVolume, "m3/h", "Max(SelectedTransitionalLevel.AirVolume)", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
                 CreateDescriptor("level.transitional.selectedMidAirVolume", "档位选择", "过渡档位中值风量", selectedTransitionalLevelMidAirVolume, "m3/h", "(MinAirVolume + MaxAirVolume) / 2", "TransitionalVentilationLevelConfig", nameof(CalculateTransitionalLevelMidpoint)),
                 CreateDescriptor("level.transitional.controlPriority", "档位选择", "同档位调风优先级", airVolumeControlPriority, null, "VariableFan -> OpenDuration -> AlternateRunNum", "process document 1.3.5.4", nameof(Compute)),
                 CreateDescriptor("level.transitional.upgradeDelaySeconds", "档位选择", "升档延时", upgradeDelaySeconds, "s", "AirVolumeChangeLimit.UpgradeDelayTime", "VentilationStrategyConfig", nameof(Compute)),
@@ -997,39 +999,6 @@ public sealed class EnvironmentControlComputationService
         return targetAirVolume >= previousFinalDemand
             ? previousFinalDemand.Value * (1 + clampedVariationRatio)
             : previousFinalDemand.Value * (1 - clampedVariationRatio);
-    }
-
-    private static TransitionalVentilationLevelConfiguration? ResolveTransitionalLevel(
-        IReadOnlyList<TransitionalVentilationLevelConfiguration> levels,
-        double? targetAirVolume)
-    {
-        if (levels.Count == 0 || targetAirVolume is null)
-        {
-            return null;
-        }
-
-        var ordered = levels.OrderBy(item => item.Sort).ToList();
-        var matching = ordered.FirstOrDefault(level =>
-        {
-            if (level.AirVolume.Count == 0)
-            {
-                return false;
-            }
-
-            var min = level.AirVolume.Min();
-            var max = level.AirVolume.Max();
-            return targetAirVolume >= min && targetAirVolume <= max;
-        });
-
-        if (matching is not null)
-        {
-            return matching;
-        }
-
-        return ordered
-            .OrderBy(level => Math.Abs(CalculateTransitionalLevelMidpoint(level) - targetAirVolume.Value))
-            .ThenBy(level => level.Sort)
-            .First();
     }
 
     private static double CalculateTransitionalLevelMidpoint(TransitionalVentilationLevelConfiguration level)

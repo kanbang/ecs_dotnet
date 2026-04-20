@@ -85,7 +85,7 @@ public sealed class DecisionEngine
     {
         var strategy = configuration.Ventilation.Strategy.LongitudinalVentilation;
         var firstLongitudinalLevel = configuration.Ventilation.LongitudinalLevels
-            .OrderBy(item => ExtractLevelIndex(item.LevelName))
+            .OrderBy(item => VentilationLevelResolver.ExtractLevelIndex(item.LevelName))
             .FirstOrDefault();
 
         var windSpeedSatisfied = snapshot.WindSpeed is not null && snapshot.WindSpeed > strategy.MinWindSpeedLimit;
@@ -501,7 +501,7 @@ public sealed class DecisionEngine
             return desiredMode == VentilationMode.LongitudinalVentilation
                 ? CreateSelection(
                     VentilationMode.TransitionalVentilation,
-                    GetFirstTransitionalLevel(configuration),
+                    VentilationLevelResolver.GetFirstTransitionalLevel(configuration),
                     actualDemandAirVolume,
                     currentState.MiniTrend,
                     null,
@@ -552,7 +552,7 @@ public sealed class DecisionEngine
                 null);
         }
 
-        var direction = CompareLevel(requestedLevel, currentState.CurrentLevel);
+        var direction = VentilationLevelResolver.CompareLevel(requestedLevel, currentState.CurrentLevel);
         var trend = UpdateAdjustmentTrend(currentState.TranMiniAdjustmentTrend, direction, snapshot.Timestamp, requestedAirVolume);
         var delayTime = direction > 0
             ? configuration.Ventilation.Strategy.AirVolumeChangeLimit.UpgradeDelayTime
@@ -573,7 +573,7 @@ public sealed class DecisionEngine
         var averagedDemand = trend is null || trend.Samples.Count == 0
             ? requestedAirVolume
             : AverageWithoutExtremes(trend.Samples);
-        var nextLevel = ResolveAdjacentTransitionalLevel(
+        var nextLevel = VentilationLevelResolver.ResolveAdjacentTransitionalLevel(
             configuration,
             currentState.CurrentLevel,
             requestedLevel);
@@ -615,7 +615,7 @@ public sealed class DecisionEngine
                 null);
         }
 
-        var direction = CompareLevel(requestedLevel, currentState.CurrentLevel);
+        var direction = VentilationLevelResolver.CompareLevel(requestedLevel, currentState.CurrentLevel);
         var trend = UpdateAdjustmentTrend(currentState.LongitudinalAdjustmentTrend, direction, snapshot.Timestamp, snapshot.IndoorAvgTemp.Value);
         var delayTime = direction > 0
             ? configuration.Ventilation.Strategy.AirVolumeChangeLimit.UpgradeDelayTime
@@ -636,8 +636,8 @@ public sealed class DecisionEngine
         var averagedIndoorTemp = trend is null || trend.Samples.Count == 0
             ? snapshot.IndoorAvgTemp.Value
             : AverageWithoutExtremes(trend.Samples);
-        var resolvedRequestedLevel = ResolveLongitudinalLevel(configuration, context, averagedIndoorTemp)?.LevelName ?? requestedLevel;
-        var nextLevel = ResolveAdjacentLongitudinalLevel(
+        var resolvedRequestedLevel = VentilationLevelResolver.ResolveLongitudinalLevelByTemperature(configuration, context, averagedIndoorTemp)?.LevelName ?? requestedLevel;
+        var nextLevel = VentilationLevelResolver.ResolveAdjacentLongitudinalLevel(
             configuration,
             currentState.CurrentLevel,
             resolvedRequestedLevel);
@@ -721,9 +721,9 @@ public sealed class DecisionEngine
 
         var transitionalLevel = mode == VentilationMode.LongitudinalVentilation
             ? null
-            : ResolveTransitionalLevel(ventilation.TransitionalLevels, finalDemandAirVolume, forcedLevelName);
+            : VentilationLevelResolver.ResolveTransitionalLevel(ventilation.TransitionalLevels, finalDemandAirVolume, forcedLevelName);
         var longitudinalLevel = mode == VentilationMode.LongitudinalVentilation
-            ? ResolveLongitudinalLevelByDemand(configuration, context, finalDemandAirVolume, forcedLevelName)
+            ? VentilationLevelResolver.ResolveLongitudinalLevelByDemand(configuration, context, finalDemandAirVolume, forcedLevelName)
             : null;
 
         if (mode == VentilationMode.LongitudinalVentilation && longitudinalLevel is not null)
@@ -859,48 +859,6 @@ public sealed class DecisionEngine
     }
 
     /// <summary>
-    /// 过渡档位选择。
-    /// forcedLevelName 用于“执行层已经决定当前必须落在某档”的场景，否则按目标风量寻找最接近档位。
-    /// </summary>
-    private static TransitionalVentilationLevelConfiguration? ResolveTransitionalLevel(
-        IReadOnlyList<TransitionalVentilationLevelConfiguration> levels,
-        double targetAirVolume,
-        string? forcedLevelName = null)
-    {
-        if (!string.IsNullOrWhiteSpace(forcedLevelName))
-        {
-            var forced = levels.FirstOrDefault(level => string.Equals(level.LevelName, forcedLevelName, StringComparison.Ordinal));
-            if (forced is not null)
-            {
-                return forced;
-            }
-        }
-
-        var ordered = levels.OrderBy(level => level.Sort).ToList();
-        var matching = ordered.FirstOrDefault(level =>
-        {
-            if (level.AirVolume.Count == 0)
-            {
-                return false;
-            }
-
-            var min = level.AirVolume.Min();
-            var max = level.AirVolume.Max();
-            return targetAirVolume >= min && targetAirVolume <= max;
-        });
-
-        if (matching is not null)
-        {
-            return matching;
-        }
-
-        return ordered
-            .OrderBy(level => Math.Abs(CalculateTransitionalMidpoint(level) - targetAirVolume))
-            .ThenBy(level => level.Sort)
-            .FirstOrDefault();
-    }
-
-    /// <summary>
     /// 按当前温度选择纵向档位。
     /// 这是理论层的档位求解，主要用于判断纵向基础风量。
     /// </summary>
@@ -914,56 +872,7 @@ public sealed class DecisionEngine
             return null;
         }
 
-        return ResolveLongitudinalLevel(configuration, context, snapshot.IndoorAvgTemp.Value);
-    }
-
-    private static LongitudinalVentilationLevelConfiguration? ResolveLongitudinalLevel(
-        EnvironmentControlConfiguration configuration,
-        ResolvedVentilationContext context,
-        double indoorAverageTemperature)
-    {
-        if (context.StartLongWindTemperature is null)
-        {
-            return null;
-        }
-
-        var maxAllowedLevelIndex = context.LongitudinalLevelLimitTemperature;
-        var eligible = configuration.Ventilation.LongitudinalLevels
-            .Where(level => maxAllowedLevelIndex is null || ExtractLevelIndex(level.LevelName) <= maxAllowedLevelIndex)
-            .Where(level => indoorAverageTemperature >= context.StartLongWindTemperature.Value + level.StartTempDeviation)
-            .OrderBy(level => ExtractLevelIndex(level.LevelName))
-            .ToList();
-
-        return eligible.LastOrDefault()
-            ?? configuration.Ventilation.LongitudinalLevels
-                .Where(level => maxAllowedLevelIndex is null || ExtractLevelIndex(level.LevelName) <= maxAllowedLevelIndex)
-                .OrderBy(level => Math.Abs((context.StartLongWindTemperature.Value + level.StartTempDeviation) - indoorAverageTemperature))
-                .ThenBy(level => ExtractLevelIndex(level.LevelName))
-                .FirstOrDefault();
-    }
-
-    /// <summary>
-    /// 按需求风量反查纵向档位。
-    /// 这是执行层的档位求解，主要用于把已收敛的风量落到具体纵向档位。
-    /// </summary>
-    private static LongitudinalVentilationLevelConfiguration? ResolveLongitudinalLevelByDemand(
-        EnvironmentControlConfiguration configuration,
-        ResolvedVentilationContext context,
-        double demandAirVolume,
-        string? forcedLevelName)
-    {
-        if (!string.IsNullOrWhiteSpace(forcedLevelName))
-        {
-            return configuration.Ventilation.LongitudinalLevels
-                .FirstOrDefault(level => string.Equals(level.LevelName, forcedLevelName, StringComparison.Ordinal));
-        }
-
-        var maxAllowedLevelIndex = context.LongitudinalLevelLimitTemperature;
-        return configuration.Ventilation.LongitudinalLevels
-            .Where(level => maxAllowedLevelIndex is null || ExtractLevelIndex(level.LevelName) <= maxAllowedLevelIndex)
-            .OrderBy(level => Math.Abs(level.LevelAirVolume - demandAirVolume))
-            .ThenBy(level => ExtractLevelIndex(level.LevelName))
-            .FirstOrDefault();
+        return VentilationLevelResolver.ResolveLongitudinalLevelByTemperature(configuration, context, snapshot.IndoorAvgTemp.Value);
     }
 
     /// <summary>
@@ -1293,31 +1202,31 @@ public sealed class DecisionEngine
     {
         if (currentMode == VentilationMode.MiniVentilation && desiredMode == VentilationMode.TransitionalVentilation)
         {
-            return (VentilationMode.TransitionalVentilation, GetFirstTransitionalLevel(configuration));
+            return (VentilationMode.TransitionalVentilation, VentilationLevelResolver.GetFirstTransitionalLevel(configuration));
         }
 
         if (currentMode == VentilationMode.TransitionalVentilation && desiredMode == VentilationMode.LongitudinalVentilation)
         {
-            var lastTransitionalLevel = GetLastTransitionalLevel(configuration);
-            var nextLevel = ResolveAdjacentTransitionalLevel(configuration, currentLevel, lastTransitionalLevel);
+            var lastTransitionalLevel = VentilationLevelResolver.GetLastTransitionalLevel(configuration);
+            var nextLevel = VentilationLevelResolver.ResolveAdjacentTransitionalLevel(configuration, currentLevel, lastTransitionalLevel);
             return string.Equals(nextLevel, currentLevel, StringComparison.Ordinal)
-                ? (VentilationMode.LongitudinalVentilation, GetFirstLongitudinalLevel(configuration))
+                ? (VentilationMode.LongitudinalVentilation, VentilationLevelResolver.GetFirstLongitudinalLevel(configuration))
                 : (VentilationMode.TransitionalVentilation, nextLevel);
         }
 
         if (currentMode == VentilationMode.LongitudinalVentilation && desiredMode == VentilationMode.TransitionalVentilation)
         {
-            var firstLongitudinalLevel = GetFirstLongitudinalLevel(configuration);
-            var nextLevel = ResolveAdjacentLongitudinalLevel(configuration, currentLevel, firstLongitudinalLevel);
+            var firstLongitudinalLevel = VentilationLevelResolver.GetFirstLongitudinalLevel(configuration);
+            var nextLevel = VentilationLevelResolver.ResolveAdjacentLongitudinalLevel(configuration, currentLevel, firstLongitudinalLevel);
             return string.Equals(nextLevel, currentLevel, StringComparison.Ordinal)
-                ? (VentilationMode.TransitionalVentilation, GetLastTransitionalLevel(configuration))
+                ? (VentilationMode.TransitionalVentilation, VentilationLevelResolver.GetLastTransitionalLevel(configuration))
                 : (VentilationMode.LongitudinalVentilation, nextLevel);
         }
 
         if (currentMode == VentilationMode.TransitionalVentilation && desiredMode == VentilationMode.MiniVentilation)
         {
-            var firstTransitionalLevel = GetFirstTransitionalLevel(configuration);
-            var nextLevel = ResolveAdjacentTransitionalLevel(configuration, currentLevel, firstTransitionalLevel);
+            var firstTransitionalLevel = VentilationLevelResolver.GetFirstTransitionalLevel(configuration);
+            var nextLevel = VentilationLevelResolver.ResolveAdjacentTransitionalLevel(configuration, currentLevel, firstTransitionalLevel);
             return string.Equals(nextLevel, currentLevel, StringComparison.Ordinal)
                 ? (VentilationMode.MiniVentilation, null)
                 : (VentilationMode.TransitionalVentilation, nextLevel);
@@ -1325,104 +1234,15 @@ public sealed class DecisionEngine
 
         if (currentMode == VentilationMode.MiniVentilation && desiredMode == VentilationMode.LongitudinalVentilation)
         {
-            return (VentilationMode.TransitionalVentilation, GetFirstTransitionalLevel(configuration));
+            return (VentilationMode.TransitionalVentilation, VentilationLevelResolver.GetFirstTransitionalLevel(configuration));
         }
 
         if (currentMode == VentilationMode.LongitudinalVentilation && desiredMode == VentilationMode.MiniVentilation)
         {
-            return (VentilationMode.LongitudinalVentilation, ResolveAdjacentLongitudinalLevel(configuration, currentLevel, GetFirstLongitudinalLevel(configuration)));
+            return (VentilationMode.LongitudinalVentilation, VentilationLevelResolver.ResolveAdjacentLongitudinalLevel(configuration, currentLevel, VentilationLevelResolver.GetFirstLongitudinalLevel(configuration)));
         }
 
         return (desiredMode, null);
-    }
-
-    private static string? ResolveAdjacentTransitionalLevel(
-        EnvironmentControlConfiguration configuration,
-        string? currentLevel,
-        string? desiredLevel)
-    {
-        var ordered = configuration.Ventilation.TransitionalLevels
-            .OrderBy(item => item.Sort)
-            .Select(item => item.LevelName)
-            .Where(item => !string.IsNullOrWhiteSpace(item))
-            .Cast<string>()
-            .ToList();
-        return ResolveAdjacentLevel(ordered, currentLevel, desiredLevel);
-    }
-
-    private static string? ResolveAdjacentLongitudinalLevel(
-        EnvironmentControlConfiguration configuration,
-        string? currentLevel,
-        string? desiredLevel)
-    {
-        var ordered = configuration.Ventilation.LongitudinalLevels
-            .OrderBy(item => ExtractLevelIndex(item.LevelName))
-            .Select(item => item.LevelName)
-            .Where(item => !string.IsNullOrWhiteSpace(item))
-            .Cast<string>()
-            .ToList();
-        return ResolveAdjacentLevel(ordered, currentLevel, desiredLevel);
-    }
-
-    private static string? ResolveAdjacentLevel(IReadOnlyList<string> orderedLevels, string? currentLevel, string? desiredLevel)
-    {
-        if (orderedLevels.Count == 0 || string.IsNullOrWhiteSpace(desiredLevel))
-        {
-            return desiredLevel;
-        }
-
-        var desiredIndex = FindLevelIndex(orderedLevels, desiredLevel);
-        if (desiredIndex < 0)
-        {
-            return desiredLevel;
-        }
-
-        if (string.IsNullOrWhiteSpace(currentLevel))
-        {
-            return orderedLevels[Math.Min(desiredIndex, orderedLevels.Count - 1)];
-        }
-
-        var currentIndex = FindLevelIndex(orderedLevels, currentLevel);
-        if (currentIndex < 0)
-        {
-            return orderedLevels[Math.Min(desiredIndex, orderedLevels.Count - 1)];
-        }
-
-        if (currentIndex == desiredIndex)
-        {
-            return orderedLevels[currentIndex];
-        }
-
-        return desiredIndex > currentIndex
-            ? orderedLevels[Math.Min(currentIndex + 1, orderedLevels.Count - 1)]
-            : orderedLevels[Math.Max(currentIndex - 1, 0)];
-    }
-
-    private static int FindLevelIndex(IReadOnlyList<string> orderedLevels, string? levelName)
-    {
-        for (var index = 0; index < orderedLevels.Count; index++)
-        {
-            if (string.Equals(orderedLevels[index], levelName, StringComparison.Ordinal))
-            {
-                return index;
-            }
-        }
-
-        return -1;
-    }
-
-    private static int CompareLevel(string? targetLevel, string? currentLevel) =>
-        Math.Sign(ExtractLevelIndex(targetLevel) - ExtractLevelIndex(currentLevel));
-
-    private static int ExtractLevelIndex(string? levelName)
-    {
-        if (string.IsNullOrWhiteSpace(levelName))
-        {
-            return 0;
-        }
-
-        var digits = new string(levelName.Where(char.IsDigit).ToArray());
-        return int.TryParse(digits, out var value) ? value : 0;
     }
 
     private static int GetModeRank(VentilationMode mode) =>
@@ -1433,15 +1253,6 @@ public sealed class DecisionEngine
             VentilationMode.LongitudinalVentilation => 2,
             _ => 0
         };
-
-    private static string? GetFirstTransitionalLevel(EnvironmentControlConfiguration configuration) =>
-        configuration.Ventilation.TransitionalLevels.OrderBy(item => item.Sort).FirstOrDefault()?.LevelName;
-
-    private static string? GetLastTransitionalLevel(EnvironmentControlConfiguration configuration) =>
-        configuration.Ventilation.TransitionalLevels.OrderBy(item => item.Sort).LastOrDefault()?.LevelName;
-
-    private static string? GetFirstLongitudinalLevel(EnvironmentControlConfiguration configuration) =>
-        configuration.Ventilation.LongitudinalLevels.OrderBy(item => ExtractLevelIndex(item.LevelName)).FirstOrDefault()?.LevelName;
 
     private static double CalculateTransitionalMidpoint(TransitionalVentilationLevelConfiguration level) =>
         level.AirVolume.Count == 0 ? 0 : (level.AirVolume.Min() + level.AirVolume.Max()) / 2.0;
