@@ -4,8 +4,15 @@ using Awing.EnvironmentControl.Domain.Decisions.Shared;
 
 namespace Awing.EnvironmentControl.Domain.Runtime.Context;
 
+/// <summary>
+/// 负责把配置曲线、日龄、存栏和当前环境快照解析成一份本拍可复用的 Context。
+/// 决策层应尽量消费 ResolvedVentilationContext，而不是重复回查原始配置。
+/// </summary>
 public sealed class ContextResolver
 {
+    /// <summary>
+    /// 解析当前拍的业务上下文、阈值和曲线命中结果。
+    /// </summary>
     public ResolvedVentilationContext Resolve(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,

@@ -6,6 +6,11 @@ using Awing.EnvironmentControl.Domain.Runtime.Planning;
 
 namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
 
+/// <summary>
+/// 规划态服务。
+/// 它不维护运行时发布状态机，只负责把当前快照解析成：
+/// Context -> Decision -> CandidatePlan -> PublishedPlan 这一整套规划结果。
+/// </summary>
 public sealed class EnvironmentControlPlanningService
 {
     private readonly ContextResolver _contextResolver;
@@ -34,6 +39,10 @@ public sealed class EnvironmentControlPlanningService
         _planMergeService = planMergeService;
     }
 
+    /// <summary>
+    /// 基于当前快照执行一次完整规划。
+    /// 适合离线分析、对照验证和直接审阅规划覆盖结果。
+    /// </summary>
     public VentilationPlanningResult Plan(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,

@@ -6,6 +6,10 @@ using Awing.EnvironmentControl.Domain.Runtime.Models;
 
 namespace Awing.EnvironmentControl.Domain.Analysis;
 
+/// <summary>
+/// 面向审阅与分析的计算服务。
+/// 它复用 Domain 中的曲线解析器和档位解析器，把控制规则拆成更便于人工核对的离散结果。
+/// </summary>
 public sealed class EnvironmentControlComputationService
 {
     public DayAgeTemperatureCurveEntry? ResolveTemperatureCurve(
