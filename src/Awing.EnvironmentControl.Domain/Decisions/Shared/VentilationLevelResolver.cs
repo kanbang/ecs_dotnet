@@ -2,9 +2,16 @@
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 
 namespace Awing.EnvironmentControl.Domain.Decisions.Shared;
-
+/// <summary>
+/// 通风档位解析器。
+/// 负责在过渡/纵向档位集合中，根据需求风量、温度或强制档位名选出最合适的执行档位。
+/// </summary>
 internal static class VentilationLevelResolver
 {
+    /// <summary>
+    /// 依据目标风量解析过渡通风档位。
+    /// 优先命中显式区间，其次在相邻区间缝隙中按距离选最近档位。
+    /// </summary>
     public static TransitionalVentilationLevelConfiguration? ResolveTransitionalLevel(
         IReadOnlyList<TransitionalVentilationLevelConfiguration> levels,
         double targetAirVolume,
@@ -67,6 +74,10 @@ internal static class VentilationLevelResolver
             .FirstOrDefault();
     }
 
+    /// <summary>
+    /// 依据舍内温度解析纵向档位。
+    /// 先按温差门槛筛选，再在允许范围内选择最高可达档位。
+    /// </summary>
     public static LongitudinalVentilationLevelConfiguration? ResolveLongitudinalLevelByTemperature(
         EnvironmentControlConfiguration configuration,
         ResolvedVentilationContext context,
@@ -149,6 +160,10 @@ internal static class VentilationLevelResolver
     public static string? GetFirstLongitudinalLevel(EnvironmentControlConfiguration configuration) =>
         configuration.Ventilation.LongitudinalLevels.OrderBy(item => ExtractLevelIndex(item.LevelName)).FirstOrDefault()?.LevelName;
 
+    /// <summary>
+    /// 比较两个档位名称的高低关系。
+    /// 结果为 -1/0/1，可直接用于判断升档、降档或保持。
+    /// </summary>
     public static int CompareLevel(string? targetLevel, string? currentLevel) =>
         Math.Sign(ExtractLevelIndex(targetLevel) - ExtractLevelIndex(currentLevel));
 

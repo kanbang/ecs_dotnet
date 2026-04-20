@@ -2,6 +2,10 @@
 
 namespace Awing.EnvironmentControl.Domain.Runtime.Models;
 
+/// <summary>
+/// 面向测试、工作台和离线分析的高层场景输入。
+/// 它比运行态输入更接近“用户设定场景”，可在转成 Snapshot 前补齐默认日龄和存栏。
+/// </summary>
 public sealed class EnvironmentControlScenario
 {
     public DateTimeOffset? BatchStartTime { get; init; }
@@ -20,6 +24,10 @@ public sealed class EnvironmentControlScenario
     public bool AllowLongitudinalVentilation { get; init; }
     public bool WetCurtainActive { get; init; }
 
+    /// <summary>
+    /// 解析当前场景实际使用的日龄。
+    /// 优先级为：显式覆盖值 -> 批次起始时间推导 -> 配置默认值。
+    /// </summary>
     public int EffectiveDayAge(EnvironmentControlConfiguration configuration, DateTimeOffset? atTime = null)
     {
         if (OverrideDayAge is not null)
@@ -37,9 +45,16 @@ public sealed class EnvironmentControlScenario
         return configuration.Breeding.DayAge;
     }
 
+    /// <summary>
+    /// 解析当前场景实际使用的存栏。
+    /// </summary>
     public int EffectiveCurrentQuantity(EnvironmentControlConfiguration configuration) =>
         OverrideCurrentQuantity ?? configuration.Breeding.CurrentQuantity;
 
+    /// <summary>
+    /// 把高层场景对象压平为决策层使用的 Snapshot。
+    /// 这一步会把日龄和存栏解析成最终值。
+    /// </summary>
     public EnvironmentControlSnapshot ToSnapshot(
         EnvironmentControlConfiguration configuration,
         DateTimeOffset? timestamp = null) =>
@@ -64,6 +79,10 @@ public sealed class EnvironmentControlScenario
         };
 }
 
+/// <summary>
+/// 默认场景工厂。
+/// 主要供工作台、对照器和分析服务快速创建一份“可运行”的初始输入。
+/// </summary>
 public static class EnvironmentControlScenarioFactory
 {
     public static EnvironmentControlScenario CreateDefault(EnvironmentControlConfiguration configuration) =>

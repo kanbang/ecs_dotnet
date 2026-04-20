@@ -4,7 +4,10 @@ using Awing.EnvironmentControl.Domain.Runtime.Models;
 using Awing.EnvironmentControl.Domain.Decisions.Shared;
 
 namespace Awing.EnvironmentControl.Domain.Decisions.StateMachine;
-
+/// <summary>
+/// 状态机版“期望模式”解析器。
+/// 它只回答业务上此刻应该趋向哪个模式，不负责处理渐进切换与执行层约束。
+/// </summary>
 internal sealed class StateMachineDesiredModeResolver
 {
     public VentilationMode Resolve(
@@ -79,7 +82,10 @@ internal sealed class StateMachineDesiredModeResolver
         return VentilationMode.TransitionalVentilation;
     }
 }
-
+/// <summary>
+/// 状态机版风量链路。
+/// 串起基础风量、气体/除湿修正和变化率约束，输出真正参与闭环的需求风量。
+/// </summary>
 internal sealed class StateMachineAirVolumePipeline
 {
     public StateMachineAirVolumeResult Calculate(
@@ -435,7 +441,10 @@ internal sealed record StateMachineAirVolumeResult(
     double CorrectedAirVolume,
     double EffectiveDemandAirVolume,
     MiniVentilationTrendState? MiniTrend);
-
+/// <summary>
+/// 状态机版模式/档位收敛器。
+/// 用来解决“期望去哪里”和“这一拍允许实际落在哪里”之间的差异。
+/// </summary>
 internal sealed class StateMachineSelectionResolver
 {
     private readonly IncrementalModeTransitionRule _stepRule;
@@ -749,7 +758,10 @@ internal sealed record StateMachineSelectionResult(
     VentilationAdjustmentTrendState? TranMiniAdjustmentTrend,
     VentilationAdjustmentTrendState? LongitudinalAdjustmentTrend,
     CrossModeTransitionState? CrossModeTransition);
-
+/// <summary>
+/// 状态机版执行目标映射器。
+/// 把最终模式/档位与需求风量落成频率、风窗开度、交替数量等设备侧参数。
+/// </summary>
 internal sealed class StateMachineExecutionTargetResolver
 {
     public VentilationExecutionTarget Resolve(
@@ -1030,7 +1042,10 @@ internal sealed class StateMachineExecutionTargetResolver
 
     private static bool IsAlternateFan(FanUnitConfiguration fan) => fan.OperationMode == FanOperationMode.Alternately;
 }
-
+/// <summary>
+/// 状态机版原因文本构建器。
+/// 统一组织对外展示的 reason 文本，避免决策链路各处手工拼接描述。
+/// </summary>
 internal static class StateMachineReasonBuilder
 {
     public static string Build(StateMachineDecisionContext context, StateMachineEvaluation evaluation)

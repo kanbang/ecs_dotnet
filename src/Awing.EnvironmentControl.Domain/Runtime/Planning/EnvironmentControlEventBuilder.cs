@@ -1,9 +1,15 @@
 ﻿using Awing.EnvironmentControl.Domain.Runtime.Models;
 
 namespace Awing.EnvironmentControl.Domain.Runtime.Planning;
-
+/// <summary>
+/// 把本拍控制结果翻译成“可审阅事件流”。
+/// 这些事件不参与控制闭环，只服务于日志、可视化和新旧引擎对照解释。
+/// </summary>
 public static class EnvironmentControlEventBuilder
 {
+    /// <summary>
+    /// 根据前后状态差异、已发布周期和本拍命令生成事件列表。
+    /// </summary>
     public static IReadOnlyList<EnvironmentControlEvent> BuildEvents(
         EnvironmentControlState previousState,
         EnvironmentControlState nextState,
@@ -71,6 +77,9 @@ public static class EnvironmentControlEventBuilder
             .ToList();
     }
 
+    /// <summary>
+    /// 把触发规则映射成更粗粒度、可展示的业务事件。
+    /// </summary>
     private static void AppendRuleEvents(
         ICollection<EnvironmentControlEvent> events,
         IReadOnlyList<string> triggeredRules,

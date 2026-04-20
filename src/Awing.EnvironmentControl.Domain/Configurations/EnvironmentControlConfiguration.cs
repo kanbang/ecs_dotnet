@@ -2,7 +2,10 @@
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 
 namespace Awing.EnvironmentControl.Domain.Configurations;
-
+/// <summary>
+/// Domain 使用的完整业务配置聚合根。
+/// 它把养殖基础信息、通风规则、风机映射、曲线表和搅拌风机配置统一收口为一个只读对象图。
+/// </summary>
 public sealed class EnvironmentControlConfiguration
 {
     public required BreedingInformationConfiguration Breeding { get; init; }
@@ -10,7 +13,10 @@ public sealed class EnvironmentControlConfiguration
     public required IReadOnlyList<FanUnitSettingsGroupConfiguration> FanUnitSettings { get; init; }
     public required StirringFanBusinessConfiguration StirringFan { get; init; }
 }
-
+/// <summary>
+/// 养殖批次与基础场景信息。
+/// 这里的日龄、存栏等会作为缺省值，被运行时输入覆盖。
+/// </summary>
 public sealed class BreedingInformationConfiguration
 {
     public string? BreedingMode { get; init; }
@@ -20,7 +26,10 @@ public sealed class BreedingInformationConfiguration
     public int CurrentQuantity { get; init; }
     public string? AnimalType { get; init; }
 }
-
+/// <summary>
+/// 通风业务配置主对象。
+/// 决策层绝大多数规则都会从这里继续深入到策略、修正、曲线和档位配置。
+/// </summary>
 public sealed class VentilationBusinessConfiguration
 {
     public required VentilationStrategyConfiguration Strategy { get; init; }
@@ -61,7 +70,10 @@ public sealed class FanUnitInfoConfiguration
     public string? Name { get; init; }
     public int AirVolume { get; init; }
 }
-
+/// <summary>
+/// 通风策略总览。
+/// 包含最小/过渡/纵向三类模式的核心控制参数，以及风量变化约束。
+/// </summary>
 public sealed class VentilationStrategyConfiguration
 {
     [BsonField("VentilationOperatingModeCycle")]
@@ -78,7 +90,10 @@ public sealed class VentilationStrategyConfiguration
 
     public required AirVolumeChangeLimitConfiguration AirVolumeChangeLimit { get; init; }
 }
-
+/// <summary>
+/// 通风模式的运行周期设置。
+/// 控制各模式每个周期的时长，以及是否保持小窗开启等规划行为。
+/// </summary>
 public sealed class VentilationOperatingModeCycle
 {
     public string? VentOperatingMode { get; init; }
@@ -159,7 +174,10 @@ public sealed class LongitudinalNegativePressureConfiguration
     public int DelayTime { get; init; }
     public double TargetPressure { get; init; }
 }
-
+/// <summary>
+/// 各类风量修正量。
+/// 它们不是原始曲线，而是叠加在曲线命中值上的业务校正。
+/// </summary>
 public sealed class VentilationRectificationConfiguration
 {
     public double MiniRespiratoryCapacityRect { get; init; }
@@ -299,7 +317,10 @@ public sealed class AirInletOpeningItemConfiguration
     public string? AirInletMode { get; init; }
     public string? AirInletType { get; init; }
 }
-
+/// <summary>
+/// 过渡通风档位定义。
+/// 一个档位可以覆盖一个风量区间，并携带固定风机、变频风机和最小开机时长等执行信息。
+/// </summary>
 public sealed class TransitionalVentilationLevelConfiguration
 {
     public int Sort { get; init; }
@@ -320,7 +341,10 @@ public sealed class TransitionalVentilationLevelConfiguration
             Maximum = AirVolume.Count > 0 ? AirVolume.Max() : 0
         };
 }
-
+/// <summary>
+/// 纵向通风档位定义。
+/// 与过渡档位不同，它主要由温度偏差触发，并绑定纵向风机组合与目标风量。
+/// </summary>
 public sealed class LongitudinalVentilationLevelConfiguration
 {
     public string? LevelName { get; init; }
@@ -378,7 +402,10 @@ public sealed class AirVolumeRangeConfiguration
     public int Minimum { get; init; }
     public int Maximum { get; init; }
 }
-
+/// <summary>
+/// 按日龄定义的通风量曲线点。
+/// 控制过渡模式的最小/最大风量以及纵向档位上限。
+/// </summary>
 public sealed class DayAgeVentilationCurveEntry
 {
     public int DayAge { get; init; }
@@ -401,7 +428,10 @@ public sealed class OutdoorRespiratoryPoint
     public int OutdoorTemp { get; init; }
     public double TargetValue { get; init; }
 }
-
+/// <summary>
+/// 按日龄定义的目标温度与温差偏差曲线。
+/// 审阅时要注意这里存的是“偏差”，不是已经解析好的绝对温度阈值。
+/// </summary>
 public sealed class DayAgeTemperatureCurveEntry
 {
     private double _comfortTemperatureDeviation;

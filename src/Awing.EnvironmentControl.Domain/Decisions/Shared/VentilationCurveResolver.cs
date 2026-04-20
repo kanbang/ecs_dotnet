@@ -2,9 +2,16 @@
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 
 namespace Awing.EnvironmentControl.Domain.Decisions.Shared;
-
+/// <summary>
+/// 通用曲线解析器。
+/// 负责把“按日龄/按数值”配置表解析成当前拍需要的命中点，供 Legacy、StateMachine、Analysis、Context 共用。
+/// </summary>
 internal static class VentilationCurveResolver
 {
+    /// <summary>
+    /// 解析温度曲线。
+    /// 返回的仍是原始曲线点或插值点，后续绝对温度阈值由 ContextResolver 叠加修正量后再生成。
+    /// </summary>
     public static DayAgeTemperatureCurveEntry? ResolveTemperatureCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
@@ -60,6 +67,9 @@ internal static class VentilationCurveResolver
             mode,
             InterpolateRespiratoryCurve);
 
+    /// <summary>
+    /// 从已命中的呼吸量曲线中，再按室外温度选取具体点。
+    /// </summary>
     public static OutdoorRespiratoryPoint? ResolveRespiratoryPoint(
         DayAgeRespiratoryCurveEntry? curve,
         double? outdoorTemperature,
@@ -87,6 +97,9 @@ internal static class VentilationCurveResolver
             });
     }
 
+    /// <summary>
+    /// 按日龄解析对象列表的统一入口。
+    /// </summary>
     public static T? SelectByDayAge<T>(
         IReadOnlyList<T> items,
         int dayAge,
@@ -96,6 +109,10 @@ internal static class VentilationCurveResolver
         where T : class =>
         SelectByNumeric(items, dayAge, item => (double)dayAgeSelector(item), mode, interpolator);
 
+    /// <summary>
+    /// 按数值解析对象列表的统一入口。
+    /// 这是所有“最近值/上下界/线性插值”策略的真正实现核心。
+    /// </summary>
     public static T? SelectByNumeric<T>(
         IReadOnlyList<T> items,
         double targetValue,

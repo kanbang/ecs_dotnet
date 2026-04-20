@@ -9,6 +9,10 @@ namespace Awing.EnvironmentControl.Domain.Runtime.Planning;
 /// </summary>
 public sealed class CyclePlanner
 {
+    /// <summary>
+    /// 把本拍决策展开成候选周期计划。
+    /// 当前实现采用“固定执行目标向后平铺 N 个周期”的方式，后续是否真正发布由 Merge 决定。
+    /// </summary>
     public VentilationPlan BuildCandidatePlan(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -157,6 +161,10 @@ public sealed class CyclePlanner
         }
     }
 
+    /// <summary>
+    /// 仅在变频目标频率变化时生成命令。
+    /// 若频率不变，则认为当前周期无需额外调频动作。
+    /// </summary>
     private static void AppendVariableFanCommands(
         ICollection<ControlCommand> commands,
         VentilationExecutionTarget target,
@@ -258,6 +266,10 @@ public sealed class CyclePlanner
         }
     }
 
+    /// <summary>
+    /// 从交替风机集合中选出本周期应运行的子集。
+    /// 选择依据是当前交替槽位与期望运行台数。
+    /// </summary>
     private static HashSet<FanUnitConfiguration> SelectAlternateFans(
         IReadOnlyList<FanUnitConfiguration> alternateFans,
         int requestedCount,
@@ -328,6 +340,10 @@ public sealed class CyclePlanner
         });
     }
 
+    /// <summary>
+    /// 周期结束后推进交替槽位。
+    /// 用于让下一周期轮到另一批交替风机运行。
+    /// </summary>
     private static int UpdateAlternateSlot(int currentAlternateSlot, VentilationExecutionTarget target)
     {
         var alternateFanCount = target.TransitionalLevel?.FanUnitList.Count(fan => fan.OperationMode == FanOperationMode.Alternately) ?? 0;
@@ -339,6 +355,9 @@ public sealed class CyclePlanner
         return (currentAlternateSlot + target.AlternateRunCount) % alternateFanCount;
     }
 
+    /// <summary>
+    /// 从执行目标里取出当前模式下应被视为“变频风机组”的设备集合。
+    /// </summary>
     private static IReadOnlyList<VariableFanUnitConfiguration> ResolveVariableFans(VentilationExecutionTarget target) =>
         target.TransitionalLevel?.VariableFanUnitList
         ?? target.LongitudinalLevel?.VariableFanUnitList

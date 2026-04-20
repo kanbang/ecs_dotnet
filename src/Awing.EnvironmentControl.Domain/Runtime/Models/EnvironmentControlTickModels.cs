@@ -47,6 +47,10 @@ public sealed class EnvironmentControlInputFrame
     public bool NH3SensorAvailable { get; init; } = true;
     public bool PressureSensorAvailable { get; init; } = true;
 
+    /// <summary>
+    /// 解析本帧控制输入实际使用的日龄。
+    /// 优先级与 Scenario 保持一致，但基准时间固定取当前帧 Timestamp。
+    /// </summary>
     public int EffectiveDayAge(EnvironmentControlConfiguration configuration)
     {
         if (DayAge is not null)
@@ -63,9 +67,16 @@ public sealed class EnvironmentControlInputFrame
         return configuration.Breeding.DayAge;
     }
 
+    /// <summary>
+    /// 解析本帧控制输入实际使用的存栏。
+    /// </summary>
     public int EffectiveCurrentQuantity(EnvironmentControlConfiguration configuration) =>
         CurrentQuantity ?? configuration.Breeding.CurrentQuantity;
 
+    /// <summary>
+    /// 把 Tick 边界输入转换成决策层使用的 Snapshot。
+    /// 这里不会补全日龄与存栏，而是保留原始输入，让后续解析器自行处理。
+    /// </summary>
     public EnvironmentControlSnapshot ToSnapshot() =>
         new()
         {
@@ -101,6 +112,9 @@ public sealed class EnvironmentControlInputFrame
 public sealed class EnvironmentControlCycle
 {
     public required Guid CycleId { get; init; }
+    /// <summary>
+    /// 周期在当前已发布时间线上的顺序号，而不是全局唯一历史编号。
+    /// </summary>
     public int CycleSequence { get; init; }
     public DateTimeOffset StartTime { get; init; }
     public DateTimeOffset EndTime { get; init; }
@@ -158,6 +172,10 @@ public sealed class EnvironmentControlState
     public IReadOnlyList<EnvironmentControlCycle> PublishedCycles { get; init; } = Array.Empty<EnvironmentControlCycle>();
     public IReadOnlyList<EquipmentRunState> EquipmentStates { get; init; } = Array.Empty<EquipmentRunState>();
 
+    /// <summary>
+    /// 空运行态。
+    /// 表示控制器尚未积累任何历史记忆，可作为第一拍输入。
+    /// </summary>
     public static EnvironmentControlState Empty { get; } = new();
 }
 

@@ -11,6 +11,10 @@ namespace Awing.EnvironmentControl.Domain.Runtime.Planning;
 /// </summary>
 public sealed class PlanMergeService
 {
+    /// <summary>
+    /// 把上一轮已发布计划与本轮候选计划合并成新的发布计划。
+    /// 合并结果仍然保证时间线上连续、无重叠，并且冻结窗口内的周期不会被覆盖。
+    /// </summary>
     public VentilationPlan Merge(
         VentilationPlan? currentPlan,
         VentilationPlan candidatePlan,

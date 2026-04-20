@@ -6,6 +6,11 @@ using Awing.EnvironmentControl.Domain.Runtime.Planning;
 
 namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
 
+/// <summary>
+/// 运行态控制主入口。
+/// 每次 Tick 都会把“当前输入 + 上一拍状态”串成一次完整闭环：
+/// 输入快照 -> 上下文解析 -> 决策 -> 候选计划 -> 发布计划 -> 运行态回写 -> 事件流。
+/// </summary>
 public sealed class EnvironmentController : IEnvironmentController
 {
     private readonly ContextResolver _contextResolver;
@@ -34,6 +39,10 @@ public sealed class EnvironmentController : IEnvironmentController
         _planMergeService = planMergeService;
     }
 
+    /// <summary>
+    /// 执行一次完整的运行控制 Tick。
+    /// 它既输出本拍对外可见的结果，也负责生成下一拍继续使用的 StateAfter。
+    /// </summary>
     public EnvironmentControlTickResult Tick(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlInputFrame input,
@@ -136,6 +145,10 @@ public sealed class EnvironmentController : IEnvironmentController
         };
     }
 
+    /// <summary>
+    /// 把运行态周期重新投影回规划态周期。
+    /// 这样 Merge 阶段可以继续在统一的规划模型上工作。
+    /// </summary>
     private static VentilationCyclePlan ToPlanningCycle(EnvironmentControlCycle cycle) =>
         new()
         {
@@ -156,6 +169,10 @@ public sealed class EnvironmentController : IEnvironmentController
             Commands = cycle.Commands
         };
 
+    /// <summary>
+    /// 把规划态周期投影成运行态周期。
+    /// 发布完成后，对外暴露和状态持久化都统一使用运行态表达。
+    /// </summary>
     private static EnvironmentControlCycle ToRuntimeCycle(VentilationCyclePlan cycle) =>
         new()
         {
@@ -175,6 +192,10 @@ public sealed class EnvironmentController : IEnvironmentController
             Commands = cycle.Commands
         };
 
+    /// <summary>
+    /// 在已发布时间线上找到“当前所在周期”。
+    /// 若当前时间尚未进入任何周期，则返回最先即将生效的那个周期。
+    /// </summary>
     private static EnvironmentControlCycle? ResolveCurrentCycle(
         IReadOnlyList<EnvironmentControlCycle> cycles,
         DateTimeOffset timestamp) =>
@@ -223,6 +244,10 @@ public sealed class EnvironmentController : IEnvironmentController
         };
     }
 
+    /// <summary>
+    /// 计算下一拍交替风机槽位。
+    /// 只有过渡档位且存在交替运行风机时，槽位才会向前推进。
+    /// </summary>
     private static int ResolveNextAlternateSlot(int currentAlternateSlot, VentilationExecutionTarget target)
     {
         var alternateFanCount = target.TransitionalLevel?.FanUnitList.Count(fan => fan.OperationMode == FanOperationMode.Alternately) ?? 0;
@@ -234,10 +259,17 @@ public sealed class EnvironmentController : IEnvironmentController
         return (currentAlternateSlot + target.AlternateRunCount) % alternateFanCount;
     }
 
+    /// <summary>
+    /// 判断本拍是否发生模式或档位切换。
+    /// </summary>
     private static bool HasModeOrLevelChanged(EnvironmentControlState previousState, VentilationDecision decision) =>
         previousState.CurrentMode != decision.Mode
         || !string.Equals(previousState.CurrentLevel, decision.TargetLevel, StringComparison.Ordinal);
 
+    /// <summary>
+    /// 判断本拍闭环需求风量是否发生变化。
+    /// 使用一个较小阈值，避免浮点误差造成伪变化。
+    /// </summary>
     private static bool HasDemandChanged(EnvironmentControlState previousState, double? nextDemand)
     {
         if (previousState.PreviousFinalDemandAirVolume is null || nextDemand is null)

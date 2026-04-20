@@ -301,6 +301,10 @@ public sealed class DecisionEngine
     /// 业务修正链入口。
     /// 当前策略是“先检查气体修正，再检查除湿修正，否则回退基础风量”，不是把多种修正简单叠加。
     /// </summary>
+    /// <summary>
+    /// 在基础风量上叠加气体、除湿等修正。
+    /// 这一层仍属于“理论需求风量”，尚未应用变化率和平滑约束。
+    /// </summary>
     private static double ResolveCorrectedAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -328,6 +332,10 @@ public sealed class DecisionEngine
     /// 气体修正。
     /// 返回 null 表示本轮未命中任何气体规则，调用方应继续后续修正链；
     /// 返回数值则表示气体规则已经决定了本轮修正后的目标风量。
+    /// </summary>
+    /// <summary>
+    /// 处理 CO2/NH3 规则带来的增风或减风修正。
+    /// 返回 null 表示本轮没有可生效的气体修正。
     /// </summary>
     private static double? ResolveGasAdjustedAirVolume(
         EnvironmentControlConfiguration configuration,
@@ -391,6 +399,9 @@ public sealed class DecisionEngine
     /// 除湿修正。
     /// 需要同时满足：业务开关开启、日龄与时间窗命中、湿帘/加热互斥条件未触发、湿度超阈。
     /// </summary>
+    /// <summary>
+    /// 处理除湿规则带来的附加风量修正。
+    /// </summary>
     private static double? ResolveDehumidifiedAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -436,6 +447,10 @@ public sealed class DecisionEngine
     /// <summary>
     /// 风量变化约束。
     /// 用来把“理论上想要的风量”收敛成“当前这一拍允许变化到的风量”，避免跳变。
+    /// </summary>
+    /// <summary>
+    /// 应用风量变化率约束。
+    /// 目的是避免需求风量在相邻拍之间变化过快，导致执行层抖动。
     /// </summary>
     private static double ApplyAirVolumeChangeConstraint(
         EnvironmentControlConfiguration configuration,
@@ -489,6 +504,10 @@ public sealed class DecisionEngine
     /// 执行收敛层。
     /// 这里解决的是“当前这一拍实际允许落在哪个模式/档位”，
     /// 因此它可能与 desiredMode/requestedTarget 不一致。
+    /// </summary>
+    /// <summary>
+    /// 选择本拍最终实际执行的模式、档位和有效需求风量。
+    /// 这是 legacy 决策链里最关键的“执行收敛”阶段。
     /// </summary>
     private static SelectionResult ResolveSelection(
         EnvironmentControlConfiguration configuration,
@@ -709,6 +728,10 @@ public sealed class DecisionEngine
     /// <summary>
     /// 设备层执行目标求解。
     /// 输入是已经收敛后的模式/档位/需求风量，输出是周期时长、风窗开度、变频频率、交替数量等可直接规划的参数。
+    /// </summary>
+    /// <summary>
+    /// 把最终模式/档位与需求风量映射成设备侧可执行目标。
+    /// 包括变频频率、风窗开度、固定风机开机时长与交替数量等。
     /// </summary>
     private static VentilationExecutionTarget ResolveExecutionTarget(
         EnvironmentControlConfiguration configuration,
@@ -1021,6 +1044,9 @@ public sealed class DecisionEngine
     /// 执行阶段判定。
     /// 这里只表达当前相对上一拍是在升风、降风、持平还是刚切换稳定，不参与控制闭环。
     /// </summary>
+    /// <summary>
+    /// 根据前后模式/档位/需求风量判断本拍处于增风、减风还是保持阶段。
+    /// </summary>
     private static VentilationExecutionPhase ResolveExecutionPhase(
         VentilationControlState currentState,
         VentilationMode mode,
@@ -1060,6 +1086,10 @@ public sealed class DecisionEngine
     /// <summary>
     /// 生成人类可读的决策说明。
     /// 会把理论目标与最终执行结果之间的差异也写出来，方便审阅“为什么没有一步到位”。
+    /// </summary>
+    /// <summary>
+    /// 组织对外展示的原因文本。
+    /// 把期望模式、最终模式和触发规则压缩成一段适合日志/界面展示的摘要。
     /// </summary>
     private static string BuildReason(
         VentilationMode mode,
