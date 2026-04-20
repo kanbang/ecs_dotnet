@@ -17,8 +17,8 @@ public partial class TimelineChartsView : UserControl
     private const string ChineseFontName = "Microsoft YaHei UI";
     private static readonly Color AxisTextColor = Color.FromHex("#5F5142");
     private static readonly Color CurrentTimeLineColor = Color.FromHex("#B42318");
-    private static readonly Color FrozenCycleBoundaryColor = Color.FromHex("#9B59B6");
-    private static readonly Color PlannedCycleBoundaryColor = Color.FromHex("#C7B9A5");
+    private static readonly Color FrozenCycleBoundaryColor = Color.FromHex("#7A3E9D");
+    private static readonly Color PlannedCycleBoundaryColor = Color.FromHex("#6B5B4D");
 
     private readonly AvaPlot[] _plots;
     private readonly PlotCache _airVolumeCache = new();
@@ -321,10 +321,20 @@ public partial class TimelineChartsView : UserControl
             ApplyStrokeStyle(cache.CurrentTimeStroke.Scatter, CurrentTimeLineColor, 3.2f, LinePattern.Solid);
         }
 
-        foreach (var line in cache.CycleBoundaryLines)
+        for (var i = 0; i < cache.CycleBoundaryLines.Count; i++)
         {
+            var line = cache.CycleBoundaryLines[i];
             var color = TryGetColor(line, "Color") ?? PlannedCycleBoundaryColor;
             ApplyLineLabelStyle(line, Colors.White, color, 11f);
+
+            if (i < cache.CycleBoundaryStrokes.Count)
+            {
+                ApplyStrokeStyle(
+                    cache.CycleBoundaryStrokes[i].Scatter,
+                    color,
+                    cache.CycleBoundaries[i].IsFrozen ? 2.8f : 2.4f,
+                    LinePattern.Solid);
+            }
         }
     }
 
@@ -538,6 +548,13 @@ public partial class TimelineChartsView : UserControl
             line.Text = $"#{snapshot.Sequence}";
             ApplyLineLabelStyle(line, Colors.White, line.Color, 11f);
             cache.CycleBoundaryLines.Add(line);
+            cache.CycleBoundaryStrokes.Add(UpsertVerticalStroke(
+                cache.Plot,
+                null,
+                snapshot.Position,
+                snapshot.IsFrozen ? FrozenCycleBoundaryColor : PlannedCycleBoundaryColor,
+                snapshot.IsFrozen ? 2.8f : 2.4f,
+                LinePattern.Solid));
             cache.CycleBoundaries.Add(snapshot);
         }
 
@@ -548,6 +565,7 @@ public partial class TimelineChartsView : UserControl
     {
         cache.CycleBoundaries.Clear();
         cache.CycleBoundaryLines.Clear();
+        cache.CycleBoundaryStrokes.Clear();
         foreach (var cycle in cycles)
         {
             var line = cache.Plot.Add.VerticalLine(cycle.Position);
@@ -558,6 +576,13 @@ public partial class TimelineChartsView : UserControl
             ApplyLineLabelStyle(line, Colors.White, line.Color, 11f);
             cache.CycleBoundaries.Add(cycle);
             cache.CycleBoundaryLines.Add(line);
+            cache.CycleBoundaryStrokes.Add(UpsertVerticalStroke(
+                cache.Plot,
+                null,
+                cycle.Position,
+                cycle.IsFrozen ? FrozenCycleBoundaryColor : PlannedCycleBoundaryColor,
+                cycle.IsFrozen ? 2.8f : 2.4f,
+                LinePattern.Solid));
         }
     }
 
@@ -588,6 +613,11 @@ public partial class TimelineChartsView : UserControl
             {
                 UpdateVerticalStrokeCoordinates(cache.Plot, cache.CurrentTimeStroke, currentX);
             }
+        }
+
+        for (var i = 0; i < cache.CycleBoundaryStrokes.Count && i < cache.CycleBoundaries.Count; i++)
+        {
+            UpdateVerticalStrokeCoordinates(cache.Plot, cache.CycleBoundaryStrokes[i], cache.CycleBoundaries[i].Position);
         }
 
     }
@@ -1057,6 +1087,7 @@ public partial class TimelineChartsView : UserControl
         public Dictionary<string, SeriesState> Series { get; } = new(StringComparer.Ordinal);
         public List<CycleBoundarySnapshot> CycleBoundaries { get; } = [];
         public List<dynamic> CycleBoundaryLines { get; } = [];
+        public List<VerticalStrokeState> CycleBoundaryStrokes { get; } = [];
         public dynamic? CurrentTimeCursor { get; set; }
         public VerticalStrokeState? CurrentTimeStroke { get; set; }
 
@@ -1072,6 +1103,7 @@ public partial class TimelineChartsView : UserControl
             Series.Clear();
             CycleBoundaries.Clear();
             CycleBoundaryLines.Clear();
+            CycleBoundaryStrokes.Clear();
             CurrentTimeCursor = null;
             CurrentTimeStroke = null;
         }
