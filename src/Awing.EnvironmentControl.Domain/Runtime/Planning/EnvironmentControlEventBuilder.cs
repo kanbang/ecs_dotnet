@@ -1,6 +1,6 @@
-using Awing.EnvironmentControl.Domain.Models;
+﻿using Awing.EnvironmentControl.Domain.Runtime.Models;
 
-namespace Awing.EnvironmentControl.Domain.Services;
+namespace Awing.EnvironmentControl.Domain.Runtime.Planning;
 
 public static class EnvironmentControlEventBuilder
 {

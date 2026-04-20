@@ -1,6 +1,9 @@
-using Awing.EnvironmentControl.Domain.Models;
+﻿using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Runtime.Models;
 
-namespace Awing.EnvironmentControl.Domain.Services.StateMachine;
+using Awing.EnvironmentControl.Domain.Decisions.Shared;
+
+namespace Awing.EnvironmentControl.Domain.Decisions.StateMachine;
 
 /// <summary>
 /// 新的面向对象状态机版决策入口。

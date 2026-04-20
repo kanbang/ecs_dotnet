@@ -1,6 +1,6 @@
-using Awing.EnvironmentControl.Domain.Models;
+﻿using Awing.EnvironmentControl.Domain.Runtime.Models;
 
-namespace Awing.EnvironmentControl.Domain.Services;
+namespace Awing.EnvironmentControl.Domain.Runtime.Planning;
 
 /// <summary>
 /// 把“上一轮已发布计划”和“本轮候选计划”合并成新的发布计划。

@@ -1,23 +1,10 @@
-using Awing.EnvironmentControl.Domain.Models;
+﻿using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Runtime.Models;
+using Awing.EnvironmentControl.Domain.Decisions.Legacy;
+using Awing.EnvironmentControl.Domain.Runtime.Context;
+using Awing.EnvironmentControl.Domain.Runtime.Planning;
 
-namespace Awing.EnvironmentControl.Domain.Services;
-
-/// <summary>
-/// Domain 主入口。
-/// 职责是把一次 Tick 串成完整流水线：
-/// 1. 把输入帧转换成快照；
-/// 2. 结合上一 Tick 状态做上下文解析与决策；
-/// 3. 生成候选规划，并与当前已发布规划做冻结/替换合并；
-/// 4. 产出新的运行态、当前周期、事件与命令集合。
-/// </summary>
-public interface IEnvironmentController
-{
-    EnvironmentControlTickResult Tick(
-        EnvironmentControlConfiguration configuration,
-        EnvironmentControlInputFrame input,
-        EnvironmentControlState state,
-        EnvironmentControlPlannerOptions? options = null);
-}
+namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
 
 public sealed class EnvironmentController : IEnvironmentController
 {

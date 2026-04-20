@@ -1,6 +1,7 @@
-using Awing.EnvironmentControl.Domain.Models;
+﻿using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Runtime.Models;
 
-namespace Awing.EnvironmentControl.Domain.Services;
+namespace Awing.EnvironmentControl.Domain.Runtime.Planning;
 
 /// <summary>
 /// 根据本轮决策生成“候选计划”。

@@ -1,10 +1,85 @@
-using Awing.EnvironmentControl.Domain.Models;
+﻿using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Runtime.Models;
 
-namespace Awing.EnvironmentControl.Domain.Services.StateMachine;
+using Awing.EnvironmentControl.Domain.Decisions.Shared;
 
-internal sealed class StateMachineDesiredModeResolver
+namespace Awing.EnvironmentControl.Domain.Decisions.Legacy;
+
+/// <summary>
+/// 负责把“当前环境上下文 + 历史控制记忆”翻译成一次可执行的通风决策。
+/// 审阅时可以把 Decide() 看成 5 个阶段：
+/// 模式选择 -> 基础风量 -> 修正风量 -> 变化约束 -> 档位/执行目标收敛。
+/// </summary>
+public sealed class DecisionEngine
 {
-    public VentilationMode Resolve(
+    /// <summary>
+    /// 决策主流程。
+    /// 建议把它看成“理论目标生成”与“执行收敛”两段：
+    /// 前半段负责算出理论模式/风量，后半段负责把理论目标收敛成当前这一拍真正可执行的模式、档位与设备参数。
+    /// </summary>
+    public VentilationDecision Decide(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlSnapshot snapshot,
+        VentilationControlState currentState,
+        ResolvedVentilationContext context)
+    {
+        var triggeredRules = new List<string>();
+
+        // desiredMode 是“理想模式”，还没考虑跨模式切换、档位冻结等执行层约束。
+        var desiredMode = ResolveDesiredMode(configuration, snapshot, currentState, context, triggeredRules);
+        // requestedBaseAirVolume 是模式内按业务曲线算出来的基础目标风量。
+        var requestedBaseAirVolume = ResolveRequestedBaseAirVolume(configuration, snapshot, currentState, context, desiredMode, out var miniTrend);
+        // correctedAirVolume 叠加气体/除湿等修正，但仍未应用变化率约束。
+        var correctedAirVolume = ResolveCorrectedAirVolume(configuration, snapshot, context, desiredMode, requestedBaseAirVolume, triggeredRules);
+        // actualDemandAirVolume 才是本轮真正参与控制闭环的需求风量。
+        var actualDemandAirVolume = ApplyAirVolumeChangeConstraint(configuration, snapshot, currentState, correctedAirVolume, desiredMode);
+        var requestedTarget = ResolveExecutionTarget(configuration, desiredMode, actualDemandAirVolume, context);
+
+        // selection 负责处理中间最容易混淆的一层：
+        // “想去哪个模式/档位”和“当前这一拍允许实际落在哪个模式/档位”不一定相同。
+        var selection = ResolveSelection(
+            configuration,
+            snapshot,
+            currentState,
+            context,
+            desiredMode,
+            actualDemandAirVolume,
+            requestedTarget);
+
+        var executionTarget = ResolveExecutionTarget(
+            configuration,
+            selection.Mode,
+            selection.EffectiveDemandAirVolume,
+            context,
+            selection.LevelName);
+
+        var executionPhase = ResolveExecutionPhase(currentState, executionTarget.Mode, executionTarget.LevelName, selection.EffectiveDemandAirVolume);
+
+        return new VentilationDecision
+        {
+            Mode = executionTarget.Mode,
+            DesiredMode = desiredMode,
+            BaseAirVolume = requestedBaseAirVolume,
+            CorrectedAirVolume = correctedAirVolume,
+            FinalDemandAirVolume = selection.EffectiveDemandAirVolume,
+            TargetLevel = executionTarget.LevelName,
+            RequestedLevel = requestedTarget.LevelName,
+            ExecutionPhase = executionPhase,
+            Reason = BuildReason(executionTarget.Mode, desiredMode, triggeredRules, snapshot, context, selection),
+            TriggeredRules = triggeredRules,
+            MiniTrend = selection.MiniTrend ?? miniTrend,
+            TranMiniAdjustmentTrend = selection.TranMiniAdjustmentTrend,
+            LongitudinalAdjustmentTrend = selection.LongitudinalAdjustmentTrend,
+            CrossModeTransition = selection.CrossModeTransition,
+            ExecutionTarget = executionTarget
+        };
+    }
+
+    /// <summary>
+    /// 这里只判断“按环境条件本轮应该处于哪种通风模式”。
+    /// 真正是否立即切到该模式，要在 ResolveSelection 阶段再结合历史状态判断。
+    /// </summary>
+    private static VentilationMode ResolveDesiredMode(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
         VentilationControlState currentState,
@@ -75,29 +150,11 @@ internal sealed class StateMachineDesiredModeResolver
 
         return VentilationMode.TransitionalVentilation;
     }
-}
 
-internal sealed class StateMachineAirVolumePipeline
-{
-    public StateMachineAirVolumeResult Calculate(
-        EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
-        VentilationControlState currentState,
-        ResolvedVentilationContext context,
-        VentilationMode desiredMode,
-        ICollection<string> triggeredRules)
-    {
-        var requestedBaseAirVolume = ResolveRequestedBaseAirVolume(configuration, snapshot, currentState, context, desiredMode, out var miniTrend);
-        var correctedAirVolume = ResolveCorrectedAirVolume(configuration, snapshot, context, desiredMode, requestedBaseAirVolume, triggeredRules);
-        var actualDemandAirVolume = ApplyAirVolumeChangeConstraint(configuration, snapshot, currentState, correctedAirVolume, desiredMode);
-
-        return new StateMachineAirVolumeResult(
-            requestedBaseAirVolume,
-            correctedAirVolume,
-            actualDemandAirVolume,
-            miniTrend);
-    }
-
+    /// <summary>
+    /// 模式内基础风量入口。
+    /// 这里只根据当前 desiredMode 选择对应的模式公式，不处理气体、除湿、延时或逐档约束。
+    /// </summary>
     private static double ResolveRequestedBaseAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -117,6 +174,10 @@ internal sealed class StateMachineAirVolumePipeline
         };
     }
 
+    /// <summary>
+    /// 最小通风风量不是每次都直接回到基础值：
+    /// 若存在上一轮需求风量与温度样本，会按变化趋势和变化比例渐进调整。
+    /// </summary>
     private static double ResolveMiniVentilationAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -185,6 +246,10 @@ internal sealed class StateMachineAirVolumePipeline
         return currentState.PreviousFinalDemandAirVolume.Value;
     }
 
+    /// <summary>
+    /// 过渡通风基础风量。
+    /// 室温处于舒适温度与纵向启动温度之间时，按线性插值在过渡最小/最大风量之间取值。
+    /// </summary>
     private static double ResolveTransitionalAirVolume(
         ResolvedVentilationContext context,
         EnvironmentControlSnapshot snapshot)
@@ -212,12 +277,16 @@ internal sealed class StateMachineAirVolumePipeline
         return context.MaxAirVolumeLimit is null ? value : Math.Min(value, context.MaxAirVolumeLimit.Value);
     }
 
+    /// <summary>
+    /// 纵向通风基础风量。
+    /// 本质上是“先按温度选纵向档位，再取该档位风量”。
+    /// </summary>
     private static double ResolveLongitudinalAirVolume(
         EnvironmentControlConfiguration configuration,
         ResolvedVentilationContext context,
         EnvironmentControlSnapshot snapshot)
     {
-        var selectedLevel = VentilationLevelResolver.ResolveLongitudinalLevelByTemperature(configuration, context, snapshot.IndoorAvgTemp);
+        var selectedLevel = ResolveLongitudinalLevel(configuration, context, snapshot);
         if (selectedLevel is null)
         {
             return 0;
@@ -228,6 +297,10 @@ internal sealed class StateMachineAirVolumePipeline
             : Math.Min(selectedLevel.LevelAirVolume, context.MaxAirVolumeLimit.Value);
     }
 
+    /// <summary>
+    /// 业务修正链入口。
+    /// 当前策略是“先检查气体修正，再检查除湿修正，否则回退基础风量”，不是把多种修正简单叠加。
+    /// </summary>
     private static double ResolveCorrectedAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -251,6 +324,11 @@ internal sealed class StateMachineAirVolumePipeline
         return requestedBaseAirVolume;
     }
 
+    /// <summary>
+    /// 气体修正。
+    /// 返回 null 表示本轮未命中任何气体规则，调用方应继续后续修正链；
+    /// 返回数值则表示气体规则已经决定了本轮修正后的目标风量。
+    /// </summary>
     private static double? ResolveGasAdjustedAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -309,6 +387,10 @@ internal sealed class StateMachineAirVolumePipeline
         return null;
     }
 
+    /// <summary>
+    /// 除湿修正。
+    /// 需要同时满足：业务开关开启、日龄与时间窗命中、湿帘/加热互斥条件未触发、湿度超阈。
+    /// </summary>
     private static double? ResolveDehumidifiedAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -351,6 +433,10 @@ internal sealed class StateMachineAirVolumePipeline
         return baseAirVolume * (1 + (dehumidification.DisposeHumidityAirVolumeAdd / 100.0));
     }
 
+    /// <summary>
+    /// 风量变化约束。
+    /// 用来把“理论上想要的风量”收敛成“当前这一拍允许变化到的风量”，避免跳变。
+    /// </summary>
     private static double ApplyAirVolumeChangeConstraint(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -399,58 +485,19 @@ internal sealed class StateMachineAirVolumePipeline
             : previous * (1 - effectiveRatio);
     }
 
-    internal static MiniVentilationTrendState? UpdateMiniTrend(
-        MiniVentilationTrendState? existing,
-        int direction,
-        double temperature)
-    {
-        if (direction == 0)
-        {
-            return null;
-        }
-
-        var temperatures = existing is not null && existing.Direction == direction
-            ? existing.Temperatures.ToList()
-            : new List<double>();
-
-        temperatures.Add(temperature);
-        while (temperatures.Count > 3)
-        {
-            temperatures.RemoveAt(0);
-        }
-
-        return new MiniVentilationTrendState
-        {
-            Direction = direction,
-            Temperatures = temperatures
-        };
-    }
-}
-
-internal sealed record StateMachineAirVolumeResult(
-    double BaseAirVolume,
-    double CorrectedAirVolume,
-    double EffectiveDemandAirVolume,
-    MiniVentilationTrendState? MiniTrend);
-
-internal sealed class StateMachineSelectionResolver
-{
-    private readonly IncrementalModeTransitionRule _stepRule;
-
-    public StateMachineSelectionResolver(IncrementalModeTransitionRule stepRule)
-    {
-        _stepRule = stepRule;
-    }
-
-    public StateMachineSelectionResult Resolve(
+    /// <summary>
+    /// 执行收敛层。
+    /// 这里解决的是“当前这一拍实际允许落在哪个模式/档位”，
+    /// 因此它可能与 desiredMode/requestedTarget 不一致。
+    /// </summary>
+    private static SelectionResult ResolveSelection(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
         VentilationControlState currentState,
         ResolvedVentilationContext context,
         VentilationMode desiredMode,
         double actualDemandAirVolume,
-        VentilationExecutionTarget requestedTarget,
-        MiniVentilationTrendState? miniTrend)
+        VentilationExecutionTarget requestedTarget)
     {
         if (currentState.CurrentMode is null)
         {
@@ -458,18 +505,16 @@ internal sealed class StateMachineSelectionResolver
                 ? CreateSelection(
                     VentilationMode.TransitionalVentilation,
                     VentilationLevelResolver.GetFirstTransitionalLevel(configuration),
-                    VentilationLevelResolver.GetFirstTransitionalLevel(configuration),
                     actualDemandAirVolume,
-                    miniTrend ?? currentState.MiniTrend,
+                    currentState.MiniTrend,
                     null,
                     null,
                     null)
                 : CreateSelection(
                     desiredMode,
                     requestedTarget.LevelName,
-                    requestedTarget.LevelName,
                     actualDemandAirVolume,
-                    miniTrend ?? currentState.MiniTrend,
+                    currentState.MiniTrend,
                     null,
                     null,
                     null);
@@ -478,20 +523,23 @@ internal sealed class StateMachineSelectionResolver
         if (currentState.CurrentMode == desiredMode)
         {
             return desiredMode == VentilationMode.LongitudinalVentilation
-                ? ResolveSameModeLongitudinalSelection(configuration, snapshot, currentState, context, actualDemandAirVolume, requestedTarget.LevelName, miniTrend)
-                : ResolveSameModeTranMiniSelection(configuration, snapshot, currentState, actualDemandAirVolume, requestedTarget.LevelName, miniTrend);
+                ? ResolveSameModeLongitudinalSelection(configuration, snapshot, currentState, context, actualDemandAirVolume, requestedTarget.LevelName)
+                : ResolveSameModeTranMiniSelection(configuration, snapshot, currentState, actualDemandAirVolume, requestedTarget.LevelName);
         }
 
-        return ResolveCrossModeSelection(configuration, snapshot, currentState, desiredMode, actualDemandAirVolume, miniTrend);
+        return ResolveCrossModeSelection(configuration, snapshot, currentState, desiredMode, actualDemandAirVolume);
     }
 
-    private static StateMachineSelectionResult ResolveSameModeTranMiniSelection(
+    /// <summary>
+    /// 同模式下的最小/过渡收敛。
+    /// 重点处理同模式内延时、趋势样本和逐档逼近，而不是直接一步跳到请求档位。
+    /// </summary>
+    private static SelectionResult ResolveSameModeTranMiniSelection(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
         VentilationControlState currentState,
         double requestedAirVolume,
-        string? requestedLevel,
-        MiniVentilationTrendState? miniTrend)
+        string? requestedLevel)
     {
         if (string.IsNullOrWhiteSpace(requestedLevel)
             || string.IsNullOrWhiteSpace(currentState.CurrentLevel)
@@ -500,9 +548,8 @@ internal sealed class StateMachineSelectionResolver
             return CreateSelection(
                 currentState.CurrentMode ?? VentilationMode.TransitionalVentilation,
                 requestedLevel ?? currentState.CurrentLevel,
-                requestedLevel ?? currentState.CurrentLevel,
                 requestedAirVolume,
-                miniTrend ?? currentState.MiniTrend,
+                currentState.MiniTrend,
                 null,
                 null,
                 null);
@@ -519,9 +566,8 @@ internal sealed class StateMachineSelectionResolver
             return CreateSelection(
                 currentState.CurrentMode ?? VentilationMode.TransitionalVentilation,
                 currentState.CurrentLevel,
-                requestedLevel,
                 currentState.PreviousFinalDemandAirVolume ?? requestedAirVolume,
-                miniTrend ?? currentState.MiniTrend,
+                currentState.MiniTrend,
                 trend,
                 null,
                 null);
@@ -530,27 +576,32 @@ internal sealed class StateMachineSelectionResolver
         var averagedDemand = trend is null || trend.Samples.Count == 0
             ? requestedAirVolume
             : AverageWithoutExtremes(trend.Samples);
-        var nextLevel = VentilationLevelResolver.ResolveAdjacentTransitionalLevel(configuration, currentState.CurrentLevel, requestedLevel);
+        var nextLevel = VentilationLevelResolver.ResolveAdjacentTransitionalLevel(
+            configuration,
+            currentState.CurrentLevel,
+            requestedLevel);
 
         return CreateSelection(
             currentState.CurrentMode ?? VentilationMode.TransitionalVentilation,
             nextLevel,
-            requestedLevel,
             averagedDemand,
-            miniTrend ?? currentState.MiniTrend,
+            currentState.MiniTrend,
             null,
             null,
             null);
     }
 
-    private static StateMachineSelectionResult ResolveSameModeLongitudinalSelection(
+    /// <summary>
+    /// 同模式下的纵向收敛。
+    /// 与最小/过渡类似，但纵向更偏向温差驱动的逐档调节。
+    /// </summary>
+    private static SelectionResult ResolveSameModeLongitudinalSelection(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
         VentilationControlState currentState,
         ResolvedVentilationContext context,
         double requestedAirVolume,
-        string? requestedLevel,
-        MiniVentilationTrendState? miniTrend)
+        string? requestedLevel)
     {
         if (string.IsNullOrWhiteSpace(requestedLevel)
             || string.IsNullOrWhiteSpace(currentState.CurrentLevel)
@@ -560,9 +611,8 @@ internal sealed class StateMachineSelectionResolver
             return CreateSelection(
                 VentilationMode.LongitudinalVentilation,
                 requestedLevel ?? currentState.CurrentLevel,
-                requestedLevel ?? currentState.CurrentLevel,
                 requestedAirVolume,
-                miniTrend ?? currentState.MiniTrend,
+                currentState.MiniTrend,
                 null,
                 null,
                 null);
@@ -579,9 +629,8 @@ internal sealed class StateMachineSelectionResolver
             return CreateSelection(
                 VentilationMode.LongitudinalVentilation,
                 currentState.CurrentLevel,
-                requestedLevel,
                 currentState.PreviousFinalDemandAirVolume ?? requestedAirVolume,
-                miniTrend ?? currentState.MiniTrend,
+                currentState.MiniTrend,
                 null,
                 trend,
                 null);
@@ -590,32 +639,36 @@ internal sealed class StateMachineSelectionResolver
         var averagedIndoorTemp = trend is null || trend.Samples.Count == 0
             ? snapshot.IndoorAvgTemp.Value
             : AverageWithoutExtremes(trend.Samples);
-        var resolvedRequestedLevel = VentilationLevelResolver.ResolveLongitudinalLevelByTemperature(configuration, context, averagedIndoorTemp)?.LevelName
-            ?? requestedLevel;
-        var nextLevel = VentilationLevelResolver.ResolveAdjacentLongitudinalLevel(configuration, currentState.CurrentLevel, resolvedRequestedLevel);
+        var resolvedRequestedLevel = VentilationLevelResolver.ResolveLongitudinalLevelByTemperature(configuration, context, averagedIndoorTemp)?.LevelName ?? requestedLevel;
+        var nextLevel = VentilationLevelResolver.ResolveAdjacentLongitudinalLevel(
+            configuration,
+            currentState.CurrentLevel,
+            resolvedRequestedLevel);
 
         return CreateSelection(
             VentilationMode.LongitudinalVentilation,
             nextLevel,
-            requestedLevel,
             requestedAirVolume,
-            miniTrend ?? currentState.MiniTrend,
+            currentState.MiniTrend,
             null,
             null,
             null);
     }
 
-    private StateMachineSelectionResult ResolveCrossModeSelection(
+    /// <summary>
+    /// 跨模式收敛。
+    /// 模式切换不允许直接跳到最终目标，而是通过 StepTowardDesiredMode 逐步推进。
+    /// </summary>
+    private static SelectionResult ResolveCrossModeSelection(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
         VentilationControlState currentState,
         VentilationMode desiredMode,
-        double requestedAirVolume,
-        MiniVentilationTrendState? miniTrend)
+        double requestedAirVolume)
     {
         if (currentState.CurrentMode is null)
         {
-            return CreateSelection(desiredMode, null, null, requestedAirVolume, miniTrend ?? currentState.MiniTrend, null, null, null);
+            return CreateSelection(desiredMode, null, requestedAirVolume, currentState.MiniTrend, null, null, null);
         }
 
         var currentMode = currentState.CurrentMode.Value;
@@ -642,114 +695,22 @@ internal sealed class StateMachineSelectionResolver
             return CreateSelection(
                 currentMode,
                 currentState.CurrentLevel,
-                currentState.CurrentLevel,
                 currentState.PreviousFinalDemandAirVolume ?? requestedAirVolume,
-                miniTrend ?? currentState.MiniTrend,
+                currentState.MiniTrend,
                 null,
                 null,
                 tracker);
         }
 
-        var transition = _stepRule.Evaluate(
-            configuration,
-            currentMode,
-            currentState.CurrentLevel,
-            desiredMode);
-
-        return CreateSelection(
-            transition.NextMode,
-            transition.NextLevel,
-            transition.NextLevel,
-            requestedAirVolume,
-            miniTrend ?? currentState.MiniTrend,
-            null,
-            null,
-            null);
+        var (mode, level) = StepTowardDesiredMode(configuration, currentMode, currentState.CurrentLevel, desiredMode);
+        return CreateSelection(mode, level, requestedAirVolume, currentState.MiniTrend, null, null, null);
     }
 
-    internal static StateMachineSelectionResult CreateSelection(
-        VentilationMode mode,
-        string? levelName,
-        string? requestedLevelName,
-        double effectiveDemandAirVolume,
-        MiniVentilationTrendState? miniTrend,
-        VentilationAdjustmentTrendState? tranMiniAdjustmentTrend,
-        VentilationAdjustmentTrendState? longitudinalAdjustmentTrend,
-        CrossModeTransitionState? crossModeTransition) =>
-        new(
-            mode,
-            levelName,
-            requestedLevelName,
-            effectiveDemandAirVolume,
-            miniTrend,
-            tranMiniAdjustmentTrend,
-            longitudinalAdjustmentTrend,
-            crossModeTransition);
-
-    internal static VentilationAdjustmentTrendState? UpdateAdjustmentTrend(
-        VentilationAdjustmentTrendState? existing,
-        int direction,
-        DateTimeOffset timestamp,
-        double sample)
-    {
-        if (direction == 0)
-        {
-            return null;
-        }
-
-        var samples = existing is not null && existing.Direction == direction
-            ? existing.Samples.ToList()
-            : new List<double>();
-
-        samples.Add(sample);
-        return new VentilationAdjustmentTrendState
-        {
-            StartTime = existing is not null && existing.Direction == direction ? existing.StartTime : timestamp,
-            Direction = direction,
-            Samples = samples
-        };
-    }
-
-    private static double AverageWithoutExtremes(IReadOnlyList<double> values)
-    {
-        if (values.Count == 0)
-        {
-            return 0;
-        }
-
-        var ordered = values.OrderBy(value => value).ToList();
-        if (ordered.Count >= 3)
-        {
-            ordered.RemoveAt(0);
-            ordered.RemoveAt(ordered.Count - 1);
-        }
-
-        return ordered.Average();
-    }
-
-    private static int GetModeRank(VentilationMode mode) =>
-        mode switch
-        {
-            VentilationMode.MiniVentilation => 0,
-            VentilationMode.TransitionalVentilation => 1,
-            VentilationMode.LongitudinalVentilation => 2,
-            _ => 0
-        };
-}
-
-internal sealed record StateMachineSelectionResult(
-    VentilationMode Mode,
-    string? LevelName,
-    string? RequestedLevelName,
-    double EffectiveDemandAirVolume,
-    MiniVentilationTrendState? MiniTrend,
-    VentilationAdjustmentTrendState? TranMiniAdjustmentTrend,
-    VentilationAdjustmentTrendState? LongitudinalAdjustmentTrend,
-    CrossModeTransitionState? CrossModeTransition);
-
-internal sealed class StateMachineExecutionTargetResolver
-{
-    public VentilationExecutionTarget Resolve(
+    /// <summary>
+    /// 设备层执行目标求解。
+    /// 输入是已经收敛后的模式/档位/需求风量，输出是周期时长、风窗开度、变频频率、交替数量等可直接规划的参数。
+    /// </summary>
+    private static VentilationExecutionTarget ResolveExecutionTarget(
         EnvironmentControlConfiguration configuration,
         VentilationMode mode,
         double finalDemandAirVolume,
@@ -851,6 +812,10 @@ internal sealed class StateMachineExecutionTargetResolver
         };
     }
 
+    /// <summary>
+    /// 风窗目标拆分。
+    /// 若档位映射里定义了具体风窗清单，则按清单展开；否则调用方使用聚合开度兜底。
+    /// </summary>
     private static IReadOnlyList<AirInletTarget> ResolveAirInletTargets(
         EnvironmentControlConfiguration configuration,
         VentilationMode mode,
@@ -888,9 +853,35 @@ internal sealed class StateMachineExecutionTargetResolver
         double fallbackOpeningPercent)
     {
         var targets = ResolveAirInletTargets(configuration, mode, levelName, fallbackOpeningPercent);
-        return targets.Count == 0 ? fallbackOpeningPercent : targets.Average(target => target.OpeningPercent);
+        if (targets.Count == 0)
+        {
+            return fallbackOpeningPercent;
+        }
+
+        return targets.Average(item => item.OpeningPercent);
     }
 
+    /// <summary>
+    /// 按当前温度选择纵向档位。
+    /// 这是理论层的档位求解，主要用于判断纵向基础风量。
+    /// </summary>
+    private static LongitudinalVentilationLevelConfiguration? ResolveLongitudinalLevel(
+        EnvironmentControlConfiguration configuration,
+        ResolvedVentilationContext context,
+        EnvironmentControlSnapshot snapshot)
+    {
+        if (snapshot.IndoorAvgTemp is null || context.StartLongWindTemperature is null)
+        {
+            return null;
+        }
+
+        return VentilationLevelResolver.ResolveLongitudinalLevelByTemperature(configuration, context, snapshot.IndoorAvgTemp.Value);
+    }
+
+    /// <summary>
+    /// 变频频率估算。
+    /// 当前实现按目标风量 / 可用风量做比例映射，再夹在配置允许频率区间内。
+    /// </summary>
     private static int ResolveVariableFanFrequency(
         IReadOnlyList<VariableFanUnitConfiguration>? variableFans,
         double demandedAirVolume,
@@ -932,6 +923,10 @@ internal sealed class StateMachineExecutionTargetResolver
         return Math.Max(maxLevelCapacity - fixedCapacity, 0);
     }
 
+    /// <summary>
+    /// 固定风机在一个周期内的开启时长。
+    /// 会同时受最小开启时长与最小关闭时长折算出的最大开启时长限制。
+    /// </summary>
     private static int ResolveFanOpenDuration(
         int cycleTimeSeconds,
         int minimumOpenDurationSeconds,
@@ -949,6 +944,10 @@ internal sealed class StateMachineExecutionTargetResolver
         return Math.Min(maximumOpenDurationSeconds, Math.Max(lowerBound, targetDuration));
     }
 
+    /// <summary>
+    /// 交替风机运行台数求解。
+    /// 基于单台在本周期内的等效贡献风量，反推还需要多少台交替风机。
+    /// </summary>
     private static int ResolveAlternateRunCount(
         int minimumRunCount,
         int maximumRunCount,
@@ -1018,44 +1017,270 @@ internal sealed class StateMachineExecutionTargetResolver
         return Math.Round(ratio * 100, 2);
     }
 
+    /// <summary>
+    /// 执行阶段判定。
+    /// 这里只表达当前相对上一拍是在升风、降风、持平还是刚切换稳定，不参与控制闭环。
+    /// </summary>
+    private static VentilationExecutionPhase ResolveExecutionPhase(
+        VentilationControlState currentState,
+        VentilationMode mode,
+        string? targetLevel,
+        double finalDemandAirVolume)
+    {
+        if (currentState.CurrentMode is null || currentState.CurrentLevel is null)
+        {
+            return VentilationExecutionPhase.Stabilizing;
+        }
+
+        if (currentState.CurrentMode != mode || !string.Equals(currentState.CurrentLevel, targetLevel, StringComparison.Ordinal))
+        {
+            return VentilationExecutionPhase.Stabilizing;
+        }
+
+        if (currentState.PreviousFinalDemandAirVolume is null)
+        {
+            return VentilationExecutionPhase.Holding;
+        }
+
+        var delta = finalDemandAirVolume - currentState.PreviousFinalDemandAirVolume.Value;
+        var tolerance = Math.Max(currentState.PreviousFinalDemandAirVolume.Value * 0.01, 1);
+        if (delta > tolerance)
+        {
+            return VentilationExecutionPhase.Upgrading;
+        }
+
+        if (delta < -tolerance)
+        {
+            return VentilationExecutionPhase.Downgrading;
+        }
+
+        return VentilationExecutionPhase.Holding;
+    }
+
+    /// <summary>
+    /// 生成人类可读的决策说明。
+    /// 会把理论目标与最终执行结果之间的差异也写出来，方便审阅“为什么没有一步到位”。
+    /// </summary>
+    private static string BuildReason(
+        VentilationMode mode,
+        VentilationMode desiredMode,
+        IReadOnlyCollection<string> triggeredRules,
+        EnvironmentControlSnapshot snapshot,
+        ResolvedVentilationContext context,
+        SelectionResult selection)
+    {
+        var baseReason = desiredMode switch
+        {
+            VentilationMode.LongitudinalVentilation => $"满足纵向进入条件，室内温度 {Format(snapshot.IndoorAvgTemp)}，纵向启动温度 {Format(context.StartLongWindTemperature)}",
+            VentilationMode.MiniVentilation => $"室内温度 {Format(snapshot.IndoorAvgTemp)} 落在目标/舒适区间内",
+            _ => $"室内温度 {Format(snapshot.IndoorAvgTemp)} 高于舒适温度 {Format(context.ComfortTemperature)}，进入过渡通风"
+        };
+
+        if (mode != desiredMode || !string.Equals(selection.LevelName, selection.RequestedLevelName, StringComparison.Ordinal))
+        {
+            baseReason += $"；当前按延时/逐档规则执行 {mode} {selection.LevelName ?? "-"}";
+        }
+
+        if (triggeredRules.Count > 0)
+        {
+            baseReason += $"；规则 {string.Join(", ", triggeredRules.Distinct())}";
+        }
+
+        return baseReason;
+    }
+
+    /// <summary>
+    /// 构造收敛结果的便捷方法。
+    /// RequestedLevelName 默认先与最终 LevelName 相同，后续若存在“请求档位 != 实际档位”会再覆盖。
+    /// </summary>
+    private static SelectionResult CreateSelection(
+        VentilationMode mode,
+        string? levelName,
+        double effectiveDemandAirVolume,
+        MiniVentilationTrendState? miniTrend,
+        VentilationAdjustmentTrendState? tranMiniAdjustmentTrend,
+        VentilationAdjustmentTrendState? longitudinalAdjustmentTrend,
+        CrossModeTransitionState? crossModeTransition) =>
+        new()
+        {
+            Mode = mode,
+            LevelName = levelName,
+            RequestedLevelName = levelName,
+            EffectiveDemandAirVolume = effectiveDemandAirVolume,
+            MiniTrend = miniTrend,
+            TranMiniAdjustmentTrend = tranMiniAdjustmentTrend,
+            LongitudinalAdjustmentTrend = longitudinalAdjustmentTrend,
+            CrossModeTransition = crossModeTransition
+        };
+
+    /// <summary>
+    /// 最小通风趋势样本。
+    /// 仅保留最近 3 个同方向温度点，用于识别“小幅但连续变化”的场景。
+    /// </summary>
+    private static MiniVentilationTrendState? UpdateMiniTrend(
+        MiniVentilationTrendState? existing,
+        int direction,
+        double temperature)
+    {
+        if (direction == 0)
+        {
+            return null;
+        }
+
+        var temperatures = existing is not null && existing.Direction == direction
+            ? existing.Temperatures.ToList()
+            : new List<double>();
+
+        temperatures.Add(temperature);
+        while (temperatures.Count > 3)
+        {
+            temperatures.RemoveAt(0);
+        }
+
+        return new MiniVentilationTrendState
+        {
+            Direction = direction,
+            Temperatures = temperatures
+        };
+    }
+
+    /// <summary>
+    /// 调档趋势样本。
+    /// 用于同模式内连续升/降档判断，保留同方向样本序列及起始时间。
+    /// </summary>
+    private static VentilationAdjustmentTrendState? UpdateAdjustmentTrend(
+        VentilationAdjustmentTrendState? existing,
+        int direction,
+        DateTimeOffset timestamp,
+        double sample)
+    {
+        if (direction == 0)
+        {
+            return null;
+        }
+
+        var samples = existing is not null && existing.Direction == direction
+            ? existing.Samples.ToList()
+            : new List<double>();
+
+        samples.Add(sample);
+        return new VentilationAdjustmentTrendState
+        {
+            StartTime = existing is not null && existing.Direction == direction ? existing.StartTime : timestamp,
+            Direction = direction,
+            Samples = samples
+        };
+    }
+
+    /// <summary>
+    /// 去极值平均。
+    /// 当样本数 >= 3 时去掉一个最小值和一个最大值，降低异常点干扰。
+    /// </summary>
+    private static double AverageWithoutExtremes(IReadOnlyList<double> values)
+    {
+        if (values.Count == 0)
+        {
+            return 0;
+        }
+
+        var ordered = values.OrderBy(value => value).ToList();
+        if (ordered.Count >= 3)
+        {
+            ordered.RemoveAt(0);
+            ordered.RemoveAt(ordered.Count - 1);
+        }
+
+        return ordered.Average();
+    }
+
+    /// <summary>
+    /// 跨模式逐步逼近规则。
+    /// 例如 Mini -> Longitudinal 不会直接跳，而是必须先进入 Transitional。
+    /// </summary>
+    private static (VentilationMode Mode, string? LevelName) StepTowardDesiredMode(
+        EnvironmentControlConfiguration configuration,
+        VentilationMode currentMode,
+        string? currentLevel,
+        VentilationMode desiredMode)
+    {
+        if (currentMode == VentilationMode.MiniVentilation && desiredMode == VentilationMode.TransitionalVentilation)
+        {
+            return (VentilationMode.TransitionalVentilation, VentilationLevelResolver.GetFirstTransitionalLevel(configuration));
+        }
+
+        if (currentMode == VentilationMode.TransitionalVentilation && desiredMode == VentilationMode.LongitudinalVentilation)
+        {
+            var lastTransitionalLevel = VentilationLevelResolver.GetLastTransitionalLevel(configuration);
+            var nextLevel = VentilationLevelResolver.ResolveAdjacentTransitionalLevel(configuration, currentLevel, lastTransitionalLevel);
+            return string.Equals(nextLevel, currentLevel, StringComparison.Ordinal)
+                ? (VentilationMode.LongitudinalVentilation, VentilationLevelResolver.GetFirstLongitudinalLevel(configuration))
+                : (VentilationMode.TransitionalVentilation, nextLevel);
+        }
+
+        if (currentMode == VentilationMode.LongitudinalVentilation && desiredMode == VentilationMode.TransitionalVentilation)
+        {
+            var firstLongitudinalLevel = VentilationLevelResolver.GetFirstLongitudinalLevel(configuration);
+            var nextLevel = VentilationLevelResolver.ResolveAdjacentLongitudinalLevel(configuration, currentLevel, firstLongitudinalLevel);
+            return string.Equals(nextLevel, currentLevel, StringComparison.Ordinal)
+                ? (VentilationMode.TransitionalVentilation, VentilationLevelResolver.GetLastTransitionalLevel(configuration))
+                : (VentilationMode.LongitudinalVentilation, nextLevel);
+        }
+
+        if (currentMode == VentilationMode.TransitionalVentilation && desiredMode == VentilationMode.MiniVentilation)
+        {
+            var firstTransitionalLevel = VentilationLevelResolver.GetFirstTransitionalLevel(configuration);
+            var nextLevel = VentilationLevelResolver.ResolveAdjacentTransitionalLevel(configuration, currentLevel, firstTransitionalLevel);
+            return string.Equals(nextLevel, currentLevel, StringComparison.Ordinal)
+                ? (VentilationMode.MiniVentilation, null)
+                : (VentilationMode.TransitionalVentilation, nextLevel);
+        }
+
+        if (currentMode == VentilationMode.MiniVentilation && desiredMode == VentilationMode.LongitudinalVentilation)
+        {
+            return (VentilationMode.TransitionalVentilation, VentilationLevelResolver.GetFirstTransitionalLevel(configuration));
+        }
+
+        if (currentMode == VentilationMode.LongitudinalVentilation && desiredMode == VentilationMode.MiniVentilation)
+        {
+            return (VentilationMode.LongitudinalVentilation, VentilationLevelResolver.ResolveAdjacentLongitudinalLevel(configuration, currentLevel, VentilationLevelResolver.GetFirstLongitudinalLevel(configuration)));
+        }
+
+        return (desiredMode, null);
+    }
+
+    private static int GetModeRank(VentilationMode mode) =>
+        mode switch
+        {
+            VentilationMode.MiniVentilation => 0,
+            VentilationMode.TransitionalVentilation => 1,
+            VentilationMode.LongitudinalVentilation => 2,
+            _ => 0
+        };
+
     private static double CalculateTransitionalMidpoint(TransitionalVentilationLevelConfiguration level) =>
         level.AirVolume.Count == 0 ? 0 : (level.AirVolume.Min() + level.AirVolume.Max()) / 2.0;
+
+    private static string Format(double? value) => value?.ToString("0.###") ?? "null";
 
     private static bool IsSustainFan(FanUnitConfiguration fan) => fan.OperationMode == FanOperationMode.Sustain;
 
     private static bool IsCirculateFan(FanUnitConfiguration fan) => fan.OperationMode == FanOperationMode.Circulate;
 
     private static bool IsAlternateFan(FanUnitConfiguration fan) => fan.OperationMode == FanOperationMode.Alternately;
-}
 
-internal static class StateMachineReasonBuilder
-{
-    public static string Build(StateMachineDecisionContext context, StateMachineEvaluation evaluation)
+    /// <summary>
+    /// ResolveSelection 的内部返回体。
+    /// 把模式/档位收敛结果与趋势状态更新一起打包回主流程。
+    /// </summary>
+    private sealed class SelectionResult
     {
-        var baseReason = context.DesiredMode switch
-        {
-            VentilationMode.LongitudinalVentilation => $"满足纵向进入条件，室内温度 {Format(context.Snapshot.IndoorAvgTemp)}，纵向启动温度 {Format(context.Context.StartLongWindTemperature)}",
-            VentilationMode.MiniVentilation => $"室内温度 {Format(context.Snapshot.IndoorAvgTemp)} 落在目标/舒适区间内",
-            _ => $"室内温度 {Format(context.Snapshot.IndoorAvgTemp)} 高于舒适温度 {Format(context.Context.ComfortTemperature)}，进入过渡通风"
-        };
-
-        if (context.FinalMode != context.DesiredMode || !string.Equals(context.FinalLevel, context.RequestedExecutionTarget?.LevelName, StringComparison.Ordinal))
-        {
-            baseReason += $"；当前按状态机规则执行 {context.FinalMode} {context.FinalLevel ?? "-"}";
-        }
-
-        if (context.TriggeredRules.Count > 0)
-        {
-            baseReason += $"；规则 {string.Join(", ", context.TriggeredRules.Distinct())}";
-        }
-
-        if (!string.IsNullOrWhiteSpace(evaluation.Explanation))
-        {
-            baseReason += $"；状态机={evaluation.NodeName}/{evaluation.TransitionKind}；{evaluation.Explanation}";
-        }
-
-        return baseReason;
+        public required VentilationMode Mode { get; init; }
+        public string? LevelName { get; init; }
+        public string? RequestedLevelName { get; init; }
+        public required double EffectiveDemandAirVolume { get; init; }
+        public MiniVentilationTrendState? MiniTrend { get; init; }
+        public VentilationAdjustmentTrendState? TranMiniAdjustmentTrend { get; init; }
+        public VentilationAdjustmentTrendState? LongitudinalAdjustmentTrend { get; init; }
+        public CrossModeTransitionState? CrossModeTransition { get; init; }
     }
-
-    private static string Format(double? value) => value?.ToString("0.###") ?? "null";
 }

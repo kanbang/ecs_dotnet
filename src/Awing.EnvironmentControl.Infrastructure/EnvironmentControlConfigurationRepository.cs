@@ -1,5 +1,5 @@
-using System.Reflection;
-using Awing.EnvironmentControl.Domain.Models;
+﻿using System.Reflection;
+using Awing.EnvironmentControl.Domain.Configurations;
 using LiteDB;
 
 namespace Awing.EnvironmentControl.Infrastructure;

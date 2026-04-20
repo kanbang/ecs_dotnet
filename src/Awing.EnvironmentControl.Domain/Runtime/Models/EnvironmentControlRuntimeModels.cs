@@ -1,4 +1,6 @@
-namespace Awing.EnvironmentControl.Domain.Models;
+﻿using Awing.EnvironmentControl.Domain.Configurations;
+
+namespace Awing.EnvironmentControl.Domain.Runtime.Models;
 
 public sealed class EnvironmentControlScenario
 {

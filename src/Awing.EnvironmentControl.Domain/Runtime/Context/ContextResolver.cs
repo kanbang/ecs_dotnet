@@ -1,6 +1,8 @@
-using Awing.EnvironmentControl.Domain.Models;
+﻿using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Runtime.Models;
+using Awing.EnvironmentControl.Domain.Decisions.Shared;
 
-namespace Awing.EnvironmentControl.Domain.Services;
+namespace Awing.EnvironmentControl.Domain.Runtime.Context;
 
 public sealed class ContextResolver
 {

@@ -1,4 +1,6 @@
-namespace Awing.EnvironmentControl.Domain.Models;
+﻿using Awing.EnvironmentControl.Domain.Configurations;
+
+namespace Awing.EnvironmentControl.Domain.Runtime.Models;
 
 // 这一组模型承载“运行态/Tick 输出”。
 // 如果 VentilationPlanningModels 更偏控制算法内部语言，这里则更偏控制器对外发布与可视化消费语言。

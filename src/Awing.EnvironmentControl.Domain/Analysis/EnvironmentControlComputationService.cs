@@ -1,8 +1,10 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Globalization;
-using Awing.EnvironmentControl.Domain.Models;
+using Awing.EnvironmentControl.Domain.Decisions.Shared;
+using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Runtime.Models;
 
-namespace Awing.EnvironmentControl.Domain.Services;
+namespace Awing.EnvironmentControl.Domain.Analysis;
 
 public sealed class EnvironmentControlComputationService
 {

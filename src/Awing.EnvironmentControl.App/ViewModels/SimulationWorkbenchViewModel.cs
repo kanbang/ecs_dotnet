@@ -1,6 +1,7 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Globalization;
-using Awing.EnvironmentControl.Domain.Models;
+using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Runtime.Models;
 using Awing.EnvironmentControl.Validation.Models;
 using Awing.EnvironmentControl.Validation.Services;
 using LiveChartsCore;

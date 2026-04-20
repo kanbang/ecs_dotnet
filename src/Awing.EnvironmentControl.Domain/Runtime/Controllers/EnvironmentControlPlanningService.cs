@@ -1,6 +1,10 @@
-using Awing.EnvironmentControl.Domain.Models;
+﻿using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Runtime.Models;
+using Awing.EnvironmentControl.Domain.Decisions.Legacy;
+using Awing.EnvironmentControl.Domain.Runtime.Context;
+using Awing.EnvironmentControl.Domain.Runtime.Planning;
 
-namespace Awing.EnvironmentControl.Domain.Services;
+namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
 
 public sealed class EnvironmentControlPlanningService
 {

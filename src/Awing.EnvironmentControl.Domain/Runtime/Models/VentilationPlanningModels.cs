@@ -1,6 +1,5 @@
-using Awing.EnvironmentControl.Domain.Services;
-
-namespace Awing.EnvironmentControl.Domain.Models;
+﻿using Awing.EnvironmentControl.Domain.Configurations;
+namespace Awing.EnvironmentControl.Domain.Runtime.Models;
 
 // 这一组模型承载“规划态/决策态”。
 // 审阅时可以按 Snapshot -> Context -> Decision -> CyclePlan -> Plan 这条链路阅读。

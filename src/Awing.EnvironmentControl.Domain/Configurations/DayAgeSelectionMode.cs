@@ -1,4 +1,4 @@
-namespace Awing.EnvironmentControl.Domain.Services;
+﻿namespace Awing.EnvironmentControl.Domain.Configurations;
 
 public enum DayAgeSelectionMode
 {

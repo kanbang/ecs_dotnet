@@ -1,6 +1,7 @@
-using LiteDB;
+﻿using LiteDB;
+using Awing.EnvironmentControl.Domain.Runtime.Models;
 
-namespace Awing.EnvironmentControl.Domain.Models;
+namespace Awing.EnvironmentControl.Domain.Configurations;
 
 public sealed class EnvironmentControlConfiguration
 {
