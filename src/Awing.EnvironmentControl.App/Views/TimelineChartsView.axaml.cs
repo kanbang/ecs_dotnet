@@ -16,6 +16,7 @@ public partial class TimelineChartsView : UserControl
     private static readonly TimeSpan PanThrottle = TimeSpan.FromMilliseconds(40);
     private const string ChineseFontName = "Microsoft YaHei UI";
     private static readonly Color AxisTextColor = Color.FromHex("#5F5142");
+    private const float UnifiedLeftAxisSize = 104f;
     private static readonly Color CurrentTimeLineColor = Color.FromHex("#B42318");
     private static readonly Color FrozenCycleBoundaryColor = Color.FromHex("#7A3E9D");
     private static readonly Color PlannedCycleBoundaryColor = Color.FromHex("#6B5B4D");
@@ -223,6 +224,7 @@ public partial class TimelineChartsView : UserControl
                 .Concat(planned.Select(x => x.Y)),
             minFloor: 0,
             showAxis: true);
+        SyncOverlayStrokes(_airVolumeCache);
     }
 
     private void BuildModePlot(bool forceRebuild)
@@ -242,6 +244,7 @@ public partial class TimelineChartsView : UserControl
         }
 
         ConfigureDiscreteAxis(plot, min: 0.5, max: 3.5, ticks: [1, 2, 3], labels: ["最小", "过渡", "纵向"]);
+        SyncOverlayStrokes(_modeCache);
     }
 
     private void BuildLevelPlot(bool forceRebuild)
@@ -261,6 +264,7 @@ public partial class TimelineChartsView : UserControl
         }
 
         ConfigureNumericAxis(plot, snapshots.SelectMany(x => x.Points.Select(p => p.Y)), minFloor: 0, showAxis: true);
+        SyncOverlayStrokes(_levelCache);
     }
 
     private void BuildActionPlot(bool forceRebuild)
@@ -280,6 +284,7 @@ public partial class TimelineChartsView : UserControl
         }
 
         ConfigureDiscreteAxis(plot, min: 0.5, max: 5.5, ticks: [1, 2, 3, 4, 5], labels: ["变频", "定速开", "定速关", "风窗开大", "风窗关小"]);
+        SyncOverlayStrokes(_actionCache);
     }
 
     private static void PreparePlot(AvaPlot plotControl, PlotCache cache, string leftAxisTitle)
@@ -324,7 +329,9 @@ public partial class TimelineChartsView : UserControl
         for (var i = 0; i < cache.CycleBoundaryLines.Count; i++)
         {
             var line = cache.CycleBoundaryLines[i];
-            var color = TryGetColor(line, "Color") ?? PlannedCycleBoundaryColor;
+            var color = cache.CycleBoundaries[i].IsFrozen
+                ? FrozenCycleBoundaryColor
+                : PlannedCycleBoundaryColor;
             ApplyLineLabelStyle(line, Colors.White, color, 11f);
 
             if (i < cache.CycleBoundaryStrokes.Count)
@@ -541,18 +548,19 @@ public partial class TimelineChartsView : UserControl
         for (var i = cache.CycleBoundaries.Count; i < incoming.Count; i++)
         {
             var snapshot = incoming[i];
+            var color = snapshot.IsFrozen ? FrozenCycleBoundaryColor : PlannedCycleBoundaryColor;
             var line = cache.Plot.Add.VerticalLine(snapshot.Position);
-            line.Color = snapshot.IsFrozen ? FrozenCycleBoundaryColor : PlannedCycleBoundaryColor;
+            line.Color = color;
             line.LinePattern = LinePattern.Dashed;
             line.LineWidth = snapshot.IsFrozen ? 1.8f : 1.2f;
             line.Text = $"#{snapshot.Sequence}";
-            ApplyLineLabelStyle(line, Colors.White, line.Color, 11f);
+            ApplyLineLabelStyle(line, Colors.White, color, 11f);
             cache.CycleBoundaryLines.Add(line);
             cache.CycleBoundaryStrokes.Add(UpsertVerticalStroke(
                 cache.Plot,
                 null,
                 snapshot.Position,
-                snapshot.IsFrozen ? FrozenCycleBoundaryColor : PlannedCycleBoundaryColor,
+                color,
                 snapshot.IsFrozen ? 2.8f : 2.4f,
                 LinePattern.Solid));
             cache.CycleBoundaries.Add(snapshot);
@@ -568,19 +576,20 @@ public partial class TimelineChartsView : UserControl
         cache.CycleBoundaryStrokes.Clear();
         foreach (var cycle in cycles)
         {
+            var color = cycle.IsFrozen ? FrozenCycleBoundaryColor : PlannedCycleBoundaryColor;
             var line = cache.Plot.Add.VerticalLine(cycle.Position);
-            line.Color = cycle.IsFrozen ? FrozenCycleBoundaryColor : PlannedCycleBoundaryColor;
+            line.Color = color;
             line.LinePattern = LinePattern.Dashed;
             line.LineWidth = cycle.IsFrozen ? 1.8f : 1.2f;
             line.Text = $"#{cycle.Sequence}";
-            ApplyLineLabelStyle(line, Colors.White, line.Color, 11f);
+            ApplyLineLabelStyle(line, Colors.White, color, 11f);
             cache.CycleBoundaries.Add(cycle);
             cache.CycleBoundaryLines.Add(line);
             cache.CycleBoundaryStrokes.Add(UpsertVerticalStroke(
                 cache.Plot,
                 null,
                 cycle.Position,
-                cycle.IsFrozen ? FrozenCycleBoundaryColor : PlannedCycleBoundaryColor,
+                color,
                 cycle.IsFrozen ? 2.8f : 2.4f,
                 LinePattern.Solid));
         }
@@ -666,6 +675,7 @@ public partial class TimelineChartsView : UserControl
         var padding = span * 0.12;
         plot.Axes.SetLimitsY(Math.Min(minFloor, bottom - padding), top + padding);
         plot.Axes.Left.IsVisible = showAxis;
+        ApplyUnifiedLeftAxisLayout(plot.Axes.Left);
         ApplyChineseFont(plot.Axes.Left);
     }
 
@@ -680,8 +690,15 @@ public partial class TimelineChartsView : UserControl
         plot.Axes.Left.Max = max;
         plot.Axes.Left.IsVisible = true;
         plot.Axes.Left.TickGenerator = new ScottPlot.TickGenerators.NumericManual(ticks, labels);
+        ApplyUnifiedLeftAxisLayout(plot.Axes.Left);
         ForceAxisTickFont(plot.Axes.Left, labels);
         ApplyChineseFont(plot.Axes.Left);
+    }
+
+    private static void ApplyUnifiedLeftAxisLayout(object axis)
+    {
+        TrySetProperty(axis, "MinimumSize", UnifiedLeftAxisSize);
+        TrySetProperty(axis, "Size", UnifiedLeftAxisSize);
     }
 
     private static IReadOnlyList<SeriesSnapshot> ExtractSnapshots(IReadOnlyList<ISeries>? seriesCollection)
@@ -912,13 +929,6 @@ public partial class TimelineChartsView : UserControl
         TrySetProperty(lineStyle, "Hairline", false);
     }
 
-    private static Color? GetLineColor(object? line)
-    {
-        return TryGetColor(line, "LineColor")
-            ?? TryGetColor(line, "Color")
-            ?? TryGetColor(line?.GetType().GetProperty("LineStyle")?.GetValue(line), "Color");
-    }
-
     private static double? TryGetDouble(object? target, string propertyName)
     {
         if (target is null)
@@ -962,30 +972,6 @@ public partial class TimelineChartsView : UserControl
         }
         catch
         {
-        }
-    }
-
-    private static Color? TryGetColor(object? target, string propertyName)
-    {
-        if (target is null)
-        {
-            return null;
-        }
-
-        var property = target.GetType().GetProperty(propertyName);
-        if (property?.CanRead != true)
-        {
-            return null;
-        }
-
-        try
-        {
-            var value = property.GetValue(target);
-            return value is Color color ? color : null;
-        }
-        catch
-        {
-            return null;
         }
     }
 
