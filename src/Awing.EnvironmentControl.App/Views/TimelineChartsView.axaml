@@ -7,55 +7,39 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Spacing="12">
       <Border Background="#FBF7EF" BorderBrush="#D7D0C3" BorderThickness="1" CornerRadius="8" Padding="10">
-        <StackPanel Spacing="8">
-          <TextBlock FontWeight="Bold" Foreground="#5F5142" Text="风量时序" />
-          <TextBlock Foreground="#7A6B59" Text="需求、执行、未来规划" />
-          <sp:AvaPlot x:Name="AirVolumePlot"
-                      Height="260"
-                      PointerWheelChanged="TimelinePointerWheelChanged"
-                      PointerPressed="TimelinePointerPressed"
-                      PointerMoved="TimelinePointerMoved"
-                      PointerReleased="TimelinePointerReleased" />
-        </StackPanel>
+        <sp:AvaPlot x:Name="AirVolumePlot"
+                    Height="260"
+                    PointerWheelChanged="TimelinePointerWheelChanged"
+                    PointerPressed="TimelinePointerPressed"
+                    PointerMoved="TimelinePointerMoved"
+                    PointerReleased="TimelinePointerReleased" />
       </Border>
 
       <Border Background="#FBF7EF" BorderBrush="#D7D0C3" BorderThickness="1" CornerRadius="8" Padding="10">
-        <StackPanel Spacing="8">
-          <TextBlock FontWeight="Bold" Foreground="#5F5142" Text="模式时序" />
-          <TextBlock Foreground="#7A6B59" Text="期望模式、实际模式、规划模式" />
-          <sp:AvaPlot x:Name="ModePlot"
-                      Height="190"
-                      PointerWheelChanged="TimelinePointerWheelChanged"
-                      PointerPressed="TimelinePointerPressed"
-                      PointerMoved="TimelinePointerMoved"
-                      PointerReleased="TimelinePointerReleased" />
-        </StackPanel>
+        <sp:AvaPlot x:Name="ModePlot"
+                    Height="190"
+                    PointerWheelChanged="TimelinePointerWheelChanged"
+                    PointerPressed="TimelinePointerPressed"
+                    PointerMoved="TimelinePointerMoved"
+                    PointerReleased="TimelinePointerReleased" />
       </Border>
 
       <Border Background="#FBF7EF" BorderBrush="#D7D0C3" BorderThickness="1" CornerRadius="8" Padding="10">
-        <StackPanel Spacing="8">
-          <TextBlock FontWeight="Bold" Foreground="#5F5142" Text="档位时序" />
-          <TextBlock Foreground="#7A6B59" Text="请求档位、执行档位、规划档位" />
-          <sp:AvaPlot x:Name="LevelPlot"
-                      Height="190"
-                      PointerWheelChanged="TimelinePointerWheelChanged"
-                      PointerPressed="TimelinePointerPressed"
-                      PointerMoved="TimelinePointerMoved"
-                      PointerReleased="TimelinePointerReleased" />
-        </StackPanel>
+        <sp:AvaPlot x:Name="LevelPlot"
+                    Height="190"
+                    PointerWheelChanged="TimelinePointerWheelChanged"
+                    PointerPressed="TimelinePointerPressed"
+                    PointerMoved="TimelinePointerMoved"
+                    PointerReleased="TimelinePointerReleased" />
       </Border>
 
       <Border Background="#FBF7EF" BorderBrush="#D7D0C3" BorderThickness="1" CornerRadius="8" Padding="10">
-        <StackPanel Spacing="8">
-          <TextBlock FontWeight="Bold" Foreground="#5F5142" Text="动作时序" />
-          <TextBlock Foreground="#7A6B59" Text="变频调频、定速开关、风窗开大/关小" />
-          <sp:AvaPlot x:Name="ActionPlot"
-                      Height="220"
-                      PointerWheelChanged="TimelinePointerWheelChanged"
-                      PointerPressed="TimelinePointerPressed"
-                      PointerMoved="TimelinePointerMoved"
-                      PointerReleased="TimelinePointerReleased" />
-        </StackPanel>
+        <sp:AvaPlot x:Name="ActionPlot"
+                    Height="220"
+                    PointerWheelChanged="TimelinePointerWheelChanged"
+                    PointerPressed="TimelinePointerPressed"
+                    PointerMoved="TimelinePointerMoved"
+                    PointerReleased="TimelinePointerReleased" />
       </Border>
     </StackPanel>
   </ScrollViewer>

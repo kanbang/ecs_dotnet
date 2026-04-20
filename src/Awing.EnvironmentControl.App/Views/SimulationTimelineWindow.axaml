@@ -20,6 +20,10 @@
       <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
         <TextBlock FontSize="24" FontWeight="Bold" Text="时序图表" />
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <CheckBox VerticalAlignment="Center"
+                    Foreground="#2F3E4E"
+                    Content="自动滚动"
+                    IsChecked="{Binding AutoScrollEnabled}" />
           <Button Background="#6A7D8F" Foreground="White" Content="缩小" Click="TimelineZoomOut_Click" />
           <Button Background="#2B6CA3" Foreground="White" Content="放大" Click="TimelineZoomIn_Click" />
           <Button Background="#1F7A5A" Foreground="White" Content="回到当前" Click="TimelineCenterOnCurrent_Click" />
@@ -37,7 +41,7 @@
             BorderThickness="1"
             CornerRadius="10"
             Background="#FFFDF8">
-      <views:TimelineChartsView />
+      <views:TimelineChartsView DataContext="{Binding}" />
     </Border>
   </Grid>
 </Window>

@@ -28,6 +28,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private int _simulationStepSeconds;
     private int _planningCycleCount;
     private double _timelineZoom;
+    private bool _autoScrollEnabled;
     private double _carryOverSteps;
     private string _sessionSummary = string.Empty;
     private string _viewportSummary = string.Empty;
@@ -50,6 +51,10 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private IReadOnlyList<RectangularSection> _modeSections = Array.Empty<RectangularSection>();
     private IReadOnlyList<RectangularSection> _levelSections = Array.Empty<RectangularSection>();
     private IReadOnlyList<RectangularSection> _actionSections = Array.Empty<RectangularSection>();
+    private IReadOnlyList<SimulationTimelinePoint> _airVolumeDemandPoints = Array.Empty<SimulationTimelinePoint>();
+    private IReadOnlyList<SimulationTimelinePoint> _airVolumeExecutedPoints = Array.Empty<SimulationTimelinePoint>();
+    private IReadOnlyList<SimulationTimelinePoint> _airVolumePlannedPoints = Array.Empty<SimulationTimelinePoint>();
+    private IReadOnlyList<SimulationCycleBoundaryViewModel> _timelineCycleBoundaries = Array.Empty<SimulationCycleBoundaryViewModel>();
 
     private readonly Dictionary<string, int> _levelCodeMap = new(StringComparer.OrdinalIgnoreCase);
 
@@ -63,6 +68,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         _simulationStepSeconds = 5;
         _planningCycleCount = 6;
         _timelineZoom = 4;
+        _autoScrollEnabled = true;
 
         _sharedTimeAxis = new DateTimeAxis(TimeSpan.FromMinutes(1), value =>
             value.ToString("HH:mm:ss", CultureInfo.InvariantCulture))
@@ -170,9 +176,28 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         {
             if (SetProperty(ref _timelineZoom, Math.Clamp(value, 1, 24)))
             {
-                ApplyViewport(centerTime: _lastCenteredTime ?? _session.TimeSource.CurrentTime);
+                ApplyViewport(centerTime: ResolveViewportCenter());
                 RefreshViewportMetadata();
             }
+        }
+    }
+
+    public bool AutoScrollEnabled
+    {
+        get => _autoScrollEnabled;
+        set
+        {
+            if (!SetProperty(ref _autoScrollEnabled, value))
+            {
+                return;
+            }
+
+            if (value)
+            {
+                ApplyViewport(_session.TimeSource.CurrentTime);
+            }
+
+            RefreshViewportMetadata();
         }
     }
 
@@ -288,6 +313,30 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         private set => SetProperty(ref _actionSections, value);
     }
 
+    public IReadOnlyList<SimulationTimelinePoint> AirVolumeDemandPoints
+    {
+        get => _airVolumeDemandPoints;
+        private set => SetProperty(ref _airVolumeDemandPoints, value);
+    }
+
+    public IReadOnlyList<SimulationTimelinePoint> AirVolumeExecutedPoints
+    {
+        get => _airVolumeExecutedPoints;
+        private set => SetProperty(ref _airVolumeExecutedPoints, value);
+    }
+
+    public IReadOnlyList<SimulationTimelinePoint> AirVolumePlannedPoints
+    {
+        get => _airVolumePlannedPoints;
+        private set => SetProperty(ref _airVolumePlannedPoints, value);
+    }
+
+    public IReadOnlyList<SimulationCycleBoundaryViewModel> TimelineCycleBoundaries
+    {
+        get => _timelineCycleBoundaries;
+        private set => SetProperty(ref _timelineCycleBoundaries, value);
+    }
+
     public ObservableCollection<SimulationKeyValueRowViewModel> SummaryRows { get; } = [];
     public ObservableCollection<SimulationEventRowViewModel> EventRows { get; } = [];
 
@@ -369,6 +418,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
     public void CenterOnCurrent()
     {
+        AutoScrollEnabled = true;
         ApplyViewport(_session.TimeSource.CurrentTime);
         RefreshViewportMetadata();
     }
@@ -422,6 +472,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
         ClampViewport(ref newMin, ref newMax, range);
 
+        AutoScrollEnabled = false;
         _sharedTimeAxis.MinLimit = newMin;
         _sharedTimeAxis.MaxLimit = newMax;
         _lastCenteredTime = new DateTimeOffset(new DateTime((newMin + newMax) / 2, DateTimeKind.Local));
@@ -473,7 +524,9 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         var history = _session.TickHistory.OrderBy(item => item.Timestamp).ToList();
         var tick = _session.LastTickResult;
         var now = _session.TimeSource.CurrentTime;
-        var cycles = tick is null ? [] : CollectTimelineCycles(history, tick);
+        var committedCycles = tick is null ? [] : CollectCommittedCycles(history, tick);
+        var futureCycles = tick is null ? [] : CollectFuturePlannedCycles(tick);
+        var cycles = tick is null ? [] : MergeTimelineCycles(committedCycles, futureCycles);
         var commands = cycles.SelectMany(item => item.Commands).OrderBy(item => item.Timestamp).ToList();
 
         RebuildLevelCodeMap(history, cycles);
@@ -484,6 +537,10 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         ModeSeries = tick is null ? [] : BuildModeSeries(history, cycles);
         LevelSeries = tick is null ? [] : BuildLevelSeries(history, cycles);
         ActionSeries = tick is null ? [] : BuildDetailedActionSeries(commands);
+        AirVolumeDemandPoints = BuildAirVolumeDemandPoints(history);
+        AirVolumeExecutedPoints = BuildAirVolumeExecutedPoints(committedCycles);
+        AirVolumePlannedPoints = BuildAirVolumePlannedPoints(futureCycles);
+        TimelineCycleBoundaries = BuildCycleBoundaries(cycles);
 
         var sections = BuildSections(cycles, now, tick is not null);
         AirVolumeSections = sections.WithCycles;
@@ -498,7 +555,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             ? $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，尚未生成规划。点击“单步推进”或“启动”开始。"
             : $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，步长 {SimulationStepSeconds}s，倍速 {PlaybackSpeed:0.##}x，预规划 {PlanningCycleCount} 个周期，历史 {history.Count} 条。";
 
-        if (resetViewport || _lastCenteredTime is null)
+        if (resetViewport || _lastCenteredTime is null || AutoScrollEnabled)
         {
             ApplyViewport(now);
         }
@@ -506,11 +563,16 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         RefreshViewportMetadata();
     }
 
-    private static List<EnvironmentControlCycle> CollectTimelineCycles(
+    private static List<EnvironmentControlCycle> CollectCommittedCycles(
         IReadOnlyList<EnvironmentControlTickResult> history,
         EnvironmentControlTickResult? lastTick)
     {
-        var map = new Dictionary<Guid, EnvironmentControlCycle>();
+        if (lastTick is null)
+        {
+            return [];
+        }
+
+        var map = new Dictionary<long, EnvironmentControlCycle>();
 
         void AddCycle(EnvironmentControlCycle? cycle)
         {
@@ -519,27 +581,53 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 return;
             }
 
-            map[cycle.CycleId] = cycle;
+            map[cycle.StartTime.UtcTicks] = cycle;
         }
 
+        // Historical ticks keep only the cycle actually being executed at that moment.
         foreach (var tick in history)
         {
-            AddCycle(tick.CurrentCycle);
-
-            foreach (var cycle in tick.PlannedCycles)
+            if (tick.CurrentCycle is { } cycle && cycle.StartTime <= lastTick.Timestamp)
             {
                 AddCycle(cycle);
             }
         }
 
-        if (lastTick is not null)
-        {
-            AddCycle(lastTick.CurrentCycle);
+        AddCycle(lastTick.CurrentCycle);
 
-            foreach (var cycle in lastTick.PlannedCycles)
-            {
-                AddCycle(cycle);
-            }
+        // Frozen cycles are immutable and can be appended to the committed curve.
+        foreach (var cycle in lastTick.PlannedCycles.Where(cycle => cycle.IsFrozen && cycle.EndTime > lastTick.Timestamp))
+        {
+            AddCycle(cycle);
+        }
+
+        return map.Values
+            .OrderBy(item => item.StartTime)
+            .ThenBy(item => item.CycleSequence)
+            .ToList();
+    }
+
+    private static List<EnvironmentControlCycle> CollectFuturePlannedCycles(EnvironmentControlTickResult lastTick) =>
+        lastTick.PlannedCycles
+            .Where(cycle => !cycle.IsFrozen && cycle.EndTime > lastTick.Timestamp)
+            .OrderBy(cycle => cycle.StartTime)
+            .ThenBy(cycle => cycle.CycleSequence)
+            .ToList();
+
+    private static List<EnvironmentControlCycle> MergeTimelineCycles(
+        IReadOnlyList<EnvironmentControlCycle> committedCycles,
+        IReadOnlyList<EnvironmentControlCycle> futureCycles)
+    {
+        var map = new Dictionary<long, EnvironmentControlCycle>();
+
+        foreach (var cycle in committedCycles)
+        {
+            map[cycle.StartTime.UtcTicks] = cycle;
+        }
+
+        foreach (var cycle in futureCycles)
+        {
+            map[cycle.StartTime.UtcTicks] = cycle;
         }
 
         return map.Values
@@ -559,6 +647,11 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         _sharedTimeAxis.UnitWidth = TimeSpan.FromSeconds(1).Ticks;
         RaiseViewportChanged();
     }
+
+    private DateTimeOffset ResolveViewportCenter() =>
+        AutoScrollEnabled
+            ? _session.TimeSource.CurrentTime
+            : _lastCenteredTime ?? _session.TimeSource.CurrentTime;
 
     private void UpdateViewportSummary()
     {
@@ -675,6 +768,38 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             }
         ];
     }
+
+    private static IReadOnlyList<SimulationTimelinePoint> BuildAirVolumeDemandPoints(
+        IReadOnlyList<EnvironmentControlTickResult> history) =>
+        history
+            .Where(item => item.DemandAirVolume is not null)
+            .Select(item => new SimulationTimelinePoint(item.Timestamp.LocalDateTime, item.DemandAirVolume!.Value))
+            .ToList();
+
+    private static IReadOnlyList<SimulationTimelinePoint> BuildAirVolumeExecutedPoints(
+        IReadOnlyList<EnvironmentControlCycle> cycles) =>
+        BuildStepPoints(cycles, cycle => cycle.PlannedAirVolume)
+            .Where(item => item.Value is not null)
+            .Select(item => new SimulationTimelinePoint(item.DateTime, item.Value!.Value))
+            .ToList();
+
+    private static IReadOnlyList<SimulationTimelinePoint> BuildAirVolumePlannedPoints(
+        IReadOnlyList<EnvironmentControlCycle> cycles) =>
+        BuildStepPoints(cycles, cycle => cycle.PlannedAirVolume)
+            .Where(item => item.Value is not null)
+            .Select(item => new SimulationTimelinePoint(item.DateTime, item.Value!.Value))
+            .ToList();
+
+    private static IReadOnlyList<SimulationCycleBoundaryViewModel> BuildCycleBoundaries(
+        IReadOnlyList<EnvironmentControlCycle> cycles) =>
+        cycles
+            .OrderBy(item => item.StartTime)
+            .Select(item => new SimulationCycleBoundaryViewModel(
+                item.CycleSequence,
+                item.StartTime.LocalDateTime,
+                item.EndTime.LocalDateTime,
+                item.IsFrozen))
+            .ToList();
 
     private IReadOnlyList<ISeries> BuildModeSeries(
         IReadOnlyList<EnvironmentControlTickResult> history,
@@ -1252,3 +1377,11 @@ public sealed record SimulationEventRowViewModel(
     string Type,
     string Label,
     string Details);
+
+public sealed record SimulationTimelinePoint(DateTime Time, double Value);
+
+public sealed record SimulationCycleBoundaryViewModel(
+    int Sequence,
+    DateTime StartTime,
+    DateTime EndTime,
+    bool IsFrozen);
