@@ -1,5 +1,8 @@
 namespace Awing.EnvironmentControl.Domain.Models;
 
+// 这一组模型承载“运行态/Tick 输出”。
+// 如果 VentilationPlanningModels 更偏控制算法内部语言，这里则更偏控制器对外发布与可视化消费语言。
+
 public enum EnvironmentControlEventType
 {
     ModeChanged = 0,
@@ -13,6 +16,10 @@ public enum EnvironmentControlEventType
     FanActionScheduled = 8
 }
 
+/// <summary>
+/// 外部传入控制器的一帧原始输入。
+/// 与 Snapshot 基本同构，但保留在 Tick API 边界上，便于对外接口稳定。
+/// </summary>
 public sealed class EnvironmentControlInputFrame
 {
     public required DateTimeOffset Timestamp { get; init; }
@@ -85,6 +92,10 @@ public sealed class EnvironmentControlInputFrame
         };
 }
 
+/// <summary>
+/// 已发布计划在运行态中的周期表示。
+/// 与 VentilationCyclePlan 区别在于：它强调“此刻控制器认定的已发布/已执行视角”。
+/// </summary>
 public sealed class EnvironmentControlCycle
 {
     public required Guid CycleId { get; init; }
@@ -103,6 +114,10 @@ public sealed class EnvironmentControlCycle
     public IReadOnlyList<ControlCommand> Commands { get; init; } = Array.Empty<ControlCommand>();
 }
 
+/// <summary>
+/// 面向日志和可视化的事件，不参与控制闭环。
+/// 用于解释模式变化、周期冻结、命令排程等可观察行为。
+/// </summary>
 public sealed class EnvironmentControlEvent
 {
     public required DateTimeOffset Timestamp { get; init; }
@@ -113,6 +128,10 @@ public sealed class EnvironmentControlEvent
     public int? CycleSequence { get; init; }
 }
 
+/// <summary>
+/// 控制器跨 Tick 保存的运行态。
+/// 这是 EnvironmentController 下次调用时最重要的“记忆输入”。
+/// </summary>
 public sealed class EnvironmentControlState
 {
     public VentilationMode? CurrentMode { get; init; }
@@ -140,6 +159,11 @@ public sealed class EnvironmentControlState
     public static EnvironmentControlState Empty { get; } = new();
 }
 
+/// <summary>
+/// 一次 Tick 的完整输出快照。
+/// 审阅时建议优先看：
+/// StateBefore/StateAfter、DesiredMode/Mode、DemandAirVolume/PlannedAirVolume、PlannedCycles、Events。
+/// </summary>
 public sealed class EnvironmentControlTickResult
 {
     public required DateTimeOffset Timestamp { get; init; }

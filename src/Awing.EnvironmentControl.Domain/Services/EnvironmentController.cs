@@ -2,6 +2,14 @@ using Awing.EnvironmentControl.Domain.Models;
 
 namespace Awing.EnvironmentControl.Domain.Services;
 
+/// <summary>
+/// Domain 主入口。
+/// 职责是把一次 Tick 串成完整流水线：
+/// 1. 把输入帧转换成快照；
+/// 2. 结合上一 Tick 状态做上下文解析与决策；
+/// 3. 生成候选规划，并与当前已发布规划做冻结/替换合并；
+/// 4. 产出新的运行态、当前周期、事件与命令集合。
+/// </summary>
 public interface IEnvironmentController
 {
     EnvironmentControlTickResult Tick(
@@ -47,6 +55,10 @@ public sealed class EnvironmentController : IEnvironmentController
     {
         options ??= new EnvironmentControlPlannerOptions();
 
+        // 这里把“输入态”“规划态”“发布态”显式拆开，便于审阅时区分：
+        // snapshot 是当前观测值；
+        // planningState/currentPlan 是上一轮遗留的控制记忆；
+        // publishedPlan/publishedCycles 是本轮最终对外生效的结果。
         var snapshot = input.ToSnapshot();
         var planningState = ToPlanningState(state);
         var currentPlan = ToPlan(state);
@@ -83,6 +95,11 @@ public sealed class EnvironmentController : IEnvironmentController
         };
     }
 
+    /// <summary>
+    /// 将运行态裁剪成决策/规划真正需要的状态子集。
+    /// 这里不直接复用 EnvironmentControlState，
+    /// 是为了把“对外展示/运行态字段”和“控制算法需要的记忆字段”分层。
+    /// </summary>
     private static VentilationControlState ToPlanningState(EnvironmentControlState state) =>
         new()
         {
@@ -104,6 +121,10 @@ public sealed class EnvironmentController : IEnvironmentController
             EquipmentStates = state.EquipmentStates
         };
 
+    /// <summary>
+    /// 把上一轮已发布周期重新包装成规划态。
+    /// 后续 PlanMergeService 会基于它判断哪些周期需要冻结保留。
+    /// </summary>
     private static VentilationPlan? ToPlan(EnvironmentControlState state)
     {
         if (state.PublishedCycles.Count == 0)
@@ -165,6 +186,10 @@ public sealed class EnvironmentController : IEnvironmentController
         cycles.FirstOrDefault(cycle => cycle.StartTime <= timestamp && cycle.EndTime > timestamp)
         ?? cycles.FirstOrDefault(cycle => cycle.StartTime > timestamp);
 
+    /// <summary>
+    /// 把本轮决策结果沉淀回运行态。
+    /// 注意这里记录的是“发布后当前周期”的时间与执行参数，而不是候选计划的原始结果。
+    /// </summary>
     private static EnvironmentControlState BuildNextState(
         EnvironmentControlState previousState,
         EnvironmentControlInputFrame input,
@@ -228,6 +253,10 @@ public sealed class EnvironmentController : IEnvironmentController
         return Math.Abs(previousState.PreviousFinalDemandAirVolume.Value - nextDemand.Value) > 1;
     }
 
+    /// <summary>
+    /// 事件流主要面向审阅与可视化，不参与控制闭环。
+    /// 这里会同时记录模式/档位变化、冻结周期、重规划保留，以及当前周期内已排程命令。
+    /// </summary>
     private static IReadOnlyList<EnvironmentControlEvent> BuildEvents(
         EnvironmentControlState previousState,
         EnvironmentControlState nextState,

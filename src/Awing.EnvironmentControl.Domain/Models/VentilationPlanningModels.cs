@@ -2,6 +2,9 @@ using Awing.EnvironmentControl.Domain.Services;
 
 namespace Awing.EnvironmentControl.Domain.Models;
 
+// 这一组模型承载“规划态/决策态”。
+// 审阅时可以按 Snapshot -> Context -> Decision -> CyclePlan -> Plan 这条链路阅读。
+
 public enum VentilationMode
 {
     MiniVentilation = 0,
@@ -33,6 +36,10 @@ public enum ControlCommandType
     SetOpening = 3
 }
 
+/// <summary>
+/// 一次规划使用的技术参数，而非业务配置。
+/// 它控制未来展开多少周期、冻结窗口多大、风窗提前量多少等规划行为。
+/// </summary>
 public sealed class EnvironmentControlPlannerOptions
 {
     public int PlanningCycleCount { get; init; } = 5;
@@ -41,6 +48,10 @@ public sealed class EnvironmentControlPlannerOptions
     public DayAgeSelectionMode CurveSelectionMode { get; init; } = DayAgeSelectionMode.LinearInterpolation;
 }
 
+/// <summary>
+/// 当前时刻的环境快照。
+/// 只表达观测值与输入条件，不携带上一轮控制器记忆。
+/// </summary>
 public sealed class EnvironmentControlSnapshot
 {
     public required DateTimeOffset Timestamp { get; init; }
@@ -121,6 +132,10 @@ public sealed class EquipmentRunState
     public bool IsRunning { get; init; }
 }
 
+/// <summary>
+/// 决策层需要的历史记忆。
+/// 与 Snapshot 分开建模，是因为很多渐变/趋势/冻结行为无法仅靠当前输入推导。
+/// </summary>
 public sealed class VentilationControlState
 {
     public double? PreviousFinalDemandAirVolume { get; init; }
@@ -143,6 +158,10 @@ public sealed class VentilationControlState
     public static VentilationControlState Empty { get; } = new();
 }
 
+/// <summary>
+/// ContextResolver 的产物。
+/// 用于缓存本轮已解析出的曲线值、阈值、修正值和限制值，减少决策层重复计算。
+/// </summary>
 public sealed class ResolvedVentilationContext
 {
     public int DayAge { get; init; }
@@ -175,6 +194,10 @@ public sealed class ResolvedVentilationContext
     public double? LongitudinalTargetPressure { get; init; }
 }
 
+/// <summary>
+/// 已经可执行的设备侧目标。
+/// 它不再只是理论需求风量，而是频率、风窗开度、交替数量、单周期时长等执行参数集合。
+/// </summary>
 public sealed class VentilationExecutionTarget
 {
     public required VentilationMode Mode { get; init; }
@@ -192,6 +215,10 @@ public sealed class VentilationExecutionTarget
     public LongitudinalVentilationLevelConfiguration? LongitudinalLevel { get; init; }
 }
 
+/// <summary>
+/// 本轮决策结果。
+/// 会同时保留“期望模式/档位”和“最终实际执行模式/档位”相关信息，便于审阅差异。
+/// </summary>
 public sealed class VentilationDecision
 {
     public required VentilationMode Mode { get; init; }
@@ -211,6 +238,10 @@ public sealed class VentilationDecision
     public required VentilationExecutionTarget ExecutionTarget { get; init; }
 }
 
+/// <summary>
+/// 规划层产出的原子命令。
+/// 后续执行层/可视化统一消费这一层，而不是直接操作 Decision。
+/// </summary>
 public sealed class ControlCommand
 {
     public required DateTimeOffset Timestamp { get; init; }
@@ -224,6 +255,10 @@ public sealed class ControlCommand
     public int CycleSequence { get; init; }
 }
 
+/// <summary>
+/// 单个周期的规划结果。
+/// CandidatePlan、PublishedPlan 和 RuntimeCycle 都围绕这个结构做不同视角的封装。
+/// </summary>
 public sealed class VentilationCyclePlan
 {
     public required Guid CycleId { get; init; }
@@ -243,6 +278,10 @@ public sealed class VentilationCyclePlan
     public IReadOnlyList<ControlCommand> Commands { get; init; } = Array.Empty<ControlCommand>();
 }
 
+/// <summary>
+/// 一个完整发布版本的计划。
+/// 正常情况下 Cycles 在时间轴上应连续、无空洞、无重叠。
+/// </summary>
 public sealed class VentilationPlan
 {
     public int PlanRevision { get; init; }
@@ -251,6 +290,10 @@ public sealed class VentilationPlan
     public IReadOnlyList<VentilationCyclePlan> Cycles { get; init; } = Array.Empty<VentilationCyclePlan>();
 }
 
+/// <summary>
+/// PlanningService 的完整输出。
+/// 同时暴露候选计划与最终发布计划，便于审阅重规划覆盖效果。
+/// </summary>
 public sealed class VentilationPlanningResult
 {
     public required EnvironmentControlSnapshot Snapshot { get; init; }

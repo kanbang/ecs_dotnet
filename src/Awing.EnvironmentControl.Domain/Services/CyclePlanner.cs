@@ -2,6 +2,10 @@ using Awing.EnvironmentControl.Domain.Models;
 
 namespace Awing.EnvironmentControl.Domain.Services;
 
+/// <summary>
+/// 根据本轮决策生成“候选计划”。
+/// 这里不处理冻结/替换，只负责把一个执行目标展开成未来若干周期的周期计划和命令序列。
+/// </summary>
 public sealed class CyclePlanner
 {
     public VentilationPlan BuildCandidatePlan(
@@ -18,6 +22,8 @@ public sealed class CyclePlanner
         var currentVariableFrequency = currentState.CurrentVariableFanFrequency;
         var currentAlternateSlot = currentState.CurrentAlternateSlot;
 
+        // 当前实现的候选计划是“把本轮 decision.ExecutionTarget 向后平铺 N 个周期”。
+        // 真正哪些周期能发布，要由 PlanMergeService 再结合 freeze window 裁剪。
         for (var index = 0; index < options.PlanningCycleCount; index++)
         {
             var cycleStart = startTime;
@@ -68,6 +74,13 @@ public sealed class CyclePlanner
         };
     }
 
+    /// <summary>
+    /// 一个周期内的命令时间编排。
+    /// 这里体现了执行层约束，而不是业务风量求解：
+    /// - 增风时风窗先动、风机后动；
+    /// - 减风时风机先动、风窗后动；
+    /// - 固定风机、变频风机、风窗分别映射成独立命令。
+    /// </summary>
     private static IReadOnlyList<ControlCommand> BuildCommands(
         VentilationDecision decision,
         Guid cycleId,
@@ -103,6 +116,10 @@ public sealed class CyclePlanner
             .ToList();
     }
 
+    /// <summary>
+    /// 若执行目标没有显式给出风窗列表，则退化成一个默认主风窗目标。
+    /// 这样规划层永远能生成完整命令，不依赖 UI/上游是否已经分解到单设备。
+    /// </summary>
     private static void AppendAirInletCommands(
         ICollection<ControlCommand> commands,
         VentilationExecutionTarget target,
@@ -170,6 +187,13 @@ public sealed class CyclePlanner
         }
     }
 
+    /// <summary>
+    /// 过渡通风下固定风机的排程逻辑：
+    /// - Sustain：整周期常开；
+    /// - Alternately：按当前交替槽位选择若干台，在 openDuration 内运行；
+    /// - Circulate：按 openDuration 做开/关。
+    /// 纵向通风则直接按纵向档位清单展开。
+    /// </summary>
     private static void AppendFixedFanCommands(
         ICollection<ControlCommand> commands,
         VentilationExecutionTarget target,

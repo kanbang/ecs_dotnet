@@ -2,6 +2,13 @@ using Awing.EnvironmentControl.Domain.Models;
 
 namespace Awing.EnvironmentControl.Domain.Services;
 
+/// <summary>
+/// 把“上一轮已发布计划”和“本轮候选计划”合并成新的发布计划。
+/// 关键语义：
+/// - 冻结窗口内的周期保留，不允许重规划覆盖；
+/// - 冻结窗口后的周期整体由候选计划替换；
+/// - 替换后的周期会从 mergeStartTime 起连续重排，保证发布时间线上无重叠无空洞。
+/// </summary>
 public sealed class PlanMergeService
 {
     public VentilationPlan Merge(
@@ -10,6 +17,7 @@ public sealed class PlanMergeService
         DateTimeOffset now,
         TimeSpan freezeLeadTime)
     {
+        // frozenCycles 是“已经临近执行、不能轻易再改”的已发布周期。
         var frozenCycles = currentPlan?.Cycles
             .Where(cycle => cycle.EndTime > now)
             .Where(cycle => cycle.StartTime - now <= freezeLeadTime)
@@ -17,6 +25,9 @@ public sealed class PlanMergeService
             .ToList()
             ?? [];
 
+        // mergeStartTime 表示从哪里开始允许替换。
+        // 若没有冻结周期，则从当前时刻直接接上；
+        // 若存在冻结周期，则只能从最后一个冻结周期结束后开始续写。
         var mergeStartTime = frozenCycles.Count == 0
             ? now
             : frozenCycles.Max(cycle => cycle.EndTime);
@@ -50,6 +61,10 @@ public sealed class PlanMergeService
         };
     }
 
+    /// <summary>
+    /// 冻结保留的周期仍会挂到新的 plan revision 下，
+    /// 这样外部看到的是“一个新的发布版本”，但周期内容保持不变。
+    /// </summary>
     private static VentilationCyclePlan CloneCycle(
         VentilationCyclePlan cycle,
         int cycleSequence,
@@ -91,6 +106,10 @@ public sealed class PlanMergeService
         };
     }
 
+    /// <summary>
+    /// 把候选周期平移到新的起点。
+    /// 注意这里只平移时间轴，不改模式、风量和命令相对偏移。
+    /// </summary>
     private static VentilationCyclePlan RebaseCycle(VentilationCyclePlan cycle, DateTimeOffset newStartTime)
     {
         var originalStart = cycle.StartTime;
