@@ -39,6 +39,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private IReadOnlyList<string> _timelineTickLabels = ["", "", "", "", "", "", ""];
 
     private IReadOnlyList<ISeries> _airVolumeSeries = Array.Empty<ISeries>();
+    private IReadOnlyList<ISeries> _environmentSeries = Array.Empty<ISeries>();
     private IReadOnlyList<ISeries> _modeSeries = Array.Empty<ISeries>();
     private IReadOnlyList<ISeries> _levelSeries = Array.Empty<ISeries>();
     private IReadOnlyList<ISeries> _actionSeries = Array.Empty<ISeries>();
@@ -55,6 +56,8 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private IReadOnlyList<SimulationTimelinePoint> _airVolumeExecutedPoints = Array.Empty<SimulationTimelinePoint>();
     private IReadOnlyList<SimulationTimelinePoint> _airVolumePlannedPoints = Array.Empty<SimulationTimelinePoint>();
     private IReadOnlyList<SimulationCycleBoundaryViewModel> _timelineCycleBoundaries = Array.Empty<SimulationCycleBoundaryViewModel>();
+    private string _activeQuickScenarioTitle = "默认稳态";
+    private string _activeSignalPresetTitle = "稳定";
 
     private readonly Dictionary<string, int> _levelCodeMap = new(StringComparer.OrdinalIgnoreCase);
 
@@ -151,10 +154,30 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
     public SimulationSignalInputViewModel SignalInput { get; }
 
+    public IReadOnlyList<SimulationQuickScenarioOption> QuickScenarios { get; } = BuildQuickScenarios();
+
+    public IReadOnlyList<SimulationSignalPresetOption> SignalPresets { get; } = BuildSignalPresets();
+
     public double PlaybackSpeed
     {
         get => _playbackSpeed;
         set => SetProperty(ref _playbackSpeed, Math.Clamp(value, 0.25, 500));
+    }
+
+    public double PlaybackSpeedSlider
+    {
+        get => PlaybackSpeed;
+        set
+        {
+            var rounded = Math.Round(Math.Clamp(value, 1, 120), MidpointRounding.AwayFromZero);
+            if (Math.Abs(PlaybackSpeed - rounded) < double.Epsilon)
+            {
+                return;
+            }
+
+            PlaybackSpeed = rounded;
+            OnPropertyChanged(nameof(PlaybackSpeedSlider));
+        }
     }
 
     public int SimulationStepSeconds
@@ -163,10 +186,42 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         set => SetProperty(ref _simulationStepSeconds, Math.Max(1, value));
     }
 
+    public double SimulationStepSecondsSlider
+    {
+        get => SimulationStepSeconds;
+        set
+        {
+            var rounded = Math.Max(1, (int)Math.Round(value, MidpointRounding.AwayFromZero));
+            if (SimulationStepSeconds == rounded)
+            {
+                return;
+            }
+
+            SimulationStepSeconds = rounded;
+            OnPropertyChanged(nameof(SimulationStepSecondsSlider));
+        }
+    }
+
     public int PlanningCycleCount
     {
         get => _planningCycleCount;
         set => SetProperty(ref _planningCycleCount, Math.Max(1, value));
+    }
+
+    public double PlanningCycleCountSlider
+    {
+        get => PlanningCycleCount;
+        set
+        {
+            var rounded = Math.Max(1, (int)Math.Round(value, MidpointRounding.AwayFromZero));
+            if (PlanningCycleCount == rounded)
+            {
+                return;
+            }
+
+            PlanningCycleCount = rounded;
+            OnPropertyChanged(nameof(PlanningCycleCountSlider));
+        }
     }
 
     public double TimelineZoom
@@ -207,6 +262,18 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         private set => SetProperty(ref _sessionSummary, value);
     }
 
+    public string ActiveQuickScenarioTitle
+    {
+        get => _activeQuickScenarioTitle;
+        private set => SetProperty(ref _activeQuickScenarioTitle, value);
+    }
+
+    public string ActiveSignalPresetTitle
+    {
+        get => _activeSignalPresetTitle;
+        private set => SetProperty(ref _activeSignalPresetTitle, value);
+    }
+
     public string ViewportSummary
     {
         get => _viewportSummary;
@@ -239,6 +306,12 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     {
         get => _airVolumeSeries;
         private set => SetProperty(ref _airVolumeSeries, value);
+    }
+
+    public IReadOnlyList<ISeries> EnvironmentSeries
+    {
+        get => _environmentSeries;
+        private set => SetProperty(ref _environmentSeries, value);
     }
 
     public IReadOnlyList<ISeries> ModeSeries
@@ -363,6 +436,39 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         _session = CreateSession(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
         RaiseSessionFlags();
         RebuildProjection(resetViewport: true);
+    }
+
+    public void ApplyQuickScenario(string key)
+    {
+        var option = QuickScenarios.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase));
+        if (option is null)
+        {
+            return;
+        }
+
+        SimulationInput.Load(option.CreateScenario(_configuration));
+        ActiveQuickScenarioTitle = option.Title;
+
+        if (!string.IsNullOrWhiteSpace(option.SignalPresetKey))
+        {
+            ApplySignalPreset(option.SignalPresetKey);
+            return;
+        }
+
+        ApplyInput();
+    }
+
+    public void ApplySignalPreset(string key)
+    {
+        var option = SignalPresets.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase));
+        if (option is null)
+        {
+            return;
+        }
+
+        option.Apply(SignalInput);
+        ActiveSignalPresetTitle = option.Title;
+        ApplyInput();
     }
 
     public void ApplyInput()
@@ -517,6 +623,10 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             AirInletLeadTime = _session.Options.AirInletLeadTime,
             MaxHistoryEntries = _session.Options.MaxHistoryEntries
         };
+
+        OnPropertyChanged(nameof(SimulationStepSecondsSlider));
+        OnPropertyChanged(nameof(PlaybackSpeedSlider));
+        OnPropertyChanged(nameof(PlanningCycleCountSlider));
     }
 
     private void RebuildProjection(bool resetViewport = false)
@@ -534,6 +644,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         UpdateTimelineBounds(history, cycles, commands, now);
 
         AirVolumeSeries = tick is null ? [] : BuildAirVolumeSeries(history, cycles);
+        EnvironmentSeries = tick is null ? [] : BuildEnvironmentSeries(history);
         ModeSeries = tick is null ? [] : BuildModeSeries(history, cycles);
         LevelSeries = tick is null ? [] : BuildLevelSeries(history, cycles);
         ActionSeries = tick is null ? [] : BuildDetailedActionSeries(commands);
@@ -552,8 +663,8 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         Replace(EventRows, BuildEventRows(history));
 
         SessionSummary = tick is null
-            ? $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，尚未生成规划。点击“单步推进”或“启动”开始。"
-            : $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，步长 {SimulationStepSeconds}s，倍速 {PlaybackSpeed:0.##}x，预规划 {PlanningCycleCount} 个周期，历史 {history.Count} 条。";
+            ? $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，尚未生成规划。可先应用快捷场景，再单步推进或启动模拟。"
+            : $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，步长 {SimulationStepSeconds}s，倍速 {PlaybackSpeed:0.##}x，预规划 {PlanningCycleCount} 个周期，历史 {history.Count} 条，当前场景 {ActiveQuickScenarioTitle}，漂移模板 {ActiveSignalPresetTitle}。";
 
         if (resetViewport || _lastCenteredTime is null || AutoScrollEnabled)
         {
@@ -818,6 +929,82 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             BuildStepSeries("期望模式", desiredHistory, new SKColor(0xF5, 0xA6, 0x23)),
             BuildStepSeries("实际模式", actualHistory, new SKColor(0xE6, 0x7E, 0x22)),
             BuildStepSeries("规划模式", futurePlan, new SKColor(0x34, 0x98, 0xDB))
+        ];
+    }
+
+    private IReadOnlyList<ISeries> BuildEnvironmentSeries(IReadOnlyList<EnvironmentControlTickResult> history)
+    {
+        var indoorTemperature = history
+            .Where(item => item.InputFrame.IndoorAvgTemp is not null)
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.InputFrame.IndoorAvgTemp!.Value))
+            .ToArray();
+        var outdoorTemperature = history
+            .Where(item => item.InputFrame.OutdoorTemp is not null)
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.InputFrame.OutdoorTemp!.Value))
+            .ToArray();
+        var humidity = history
+            .Where(item => item.InputFrame.Humidity is not null)
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.InputFrame.Humidity!.Value))
+            .ToArray();
+        var pressure = history
+            .Where(item => item.InputFrame.Pressure is not null)
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.InputFrame.Pressure!.Value))
+            .ToArray();
+
+        return
+        [
+            new LineSeries<DateTimePoint>
+            {
+                Name = "舍内温度",
+                Values = indoorTemperature,
+                GeometrySize = 0,
+                GeometryFill = null,
+                Fill = null,
+                Stroke = new SolidColorPaint(new SKColor(0xC0, 0x39, 0x2B), 2.4f),
+                LineSmoothness = 0,
+                XToolTipLabelFormatter = point => FormatTooltipTime(point),
+                YToolTipLabelFormatter = point => $"温度 {point.Coordinate.PrimaryValue:0.##}",
+                AnimationsSpeed = TimeSpan.Zero
+            },
+            new LineSeries<DateTimePoint>
+            {
+                Name = "室外温度",
+                Values = outdoorTemperature,
+                GeometrySize = 0,
+                GeometryFill = null,
+                Fill = null,
+                Stroke = new SolidColorPaint(new SKColor(0x2E, 0x86, 0xC1), 2.4f),
+                LineSmoothness = 0,
+                XToolTipLabelFormatter = point => FormatTooltipTime(point),
+                YToolTipLabelFormatter = point => $"温度 {point.Coordinate.PrimaryValue:0.##}",
+                AnimationsSpeed = TimeSpan.Zero
+            },
+            new LineSeries<DateTimePoint>
+            {
+                Name = "湿度",
+                Values = humidity,
+                GeometrySize = 0,
+                GeometryFill = null,
+                Fill = null,
+                Stroke = new SolidColorPaint(new SKColor(0x16, 0xA0, 0x85), 2.4f),
+                LineSmoothness = 0,
+                XToolTipLabelFormatter = point => FormatTooltipTime(point),
+                YToolTipLabelFormatter = point => $"湿度 {point.Coordinate.PrimaryValue:0.##}",
+                AnimationsSpeed = TimeSpan.Zero
+            },
+            new LineSeries<DateTimePoint>
+            {
+                Name = "负压",
+                Values = pressure,
+                GeometrySize = 0,
+                GeometryFill = null,
+                Fill = null,
+                Stroke = new SolidColorPaint(new SKColor(0x8E, 0x44, 0xAD), 2.4f),
+                LineSmoothness = 0,
+                XToolTipLabelFormatter = point => FormatTooltipTime(point),
+                YToolTipLabelFormatter = point => $"负压 {point.Coordinate.PrimaryValue:0.##}",
+                AnimationsSpeed = TimeSpan.Zero
+            }
         ];
     }
 
@@ -1312,6 +1499,231 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private sealed record SimulationSections(
         IReadOnlyList<RectangularSection> WithCycles,
         IReadOnlyList<RectangularSection> CurrentOnly);
+
+    private static IReadOnlyList<SimulationQuickScenarioOption> BuildQuickScenarios() =>
+    [
+        new SimulationQuickScenarioOption(
+            "default",
+            "默认稳态",
+            "适合作为人工微调起点，先看基础控制节奏。",
+            configuration => EnvironmentControlScenarioFactory.CreateDefault(configuration),
+            "steady"),
+        new SimulationQuickScenarioOption(
+            "morning-warmup",
+            "清晨升温",
+            "夜间结束后舍温偏低，观察从保温向过渡通风的恢复。",
+            configuration =>
+            {
+                return CloneScenario(
+                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
+                    isDaytime: true,
+                    heatingActive: true,
+                    outdoorTemperature: 12,
+                    indoorAverageTemperature: 22.5,
+                    indoorHumidity: 72,
+                    co2: 1600,
+                    pressure: 8);
+            },
+            "warming"),
+        new SimulationQuickScenarioOption(
+            "hot-humid",
+            "午后高温高湿",
+            "适合看过渡风量拉升、除湿条件和纵向切换窗口。",
+            configuration =>
+            {
+                return CloneScenario(
+                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
+                    isDaytime: true,
+                    outdoorTemperature: 33,
+                    indoorAverageTemperature: 35,
+                    indoorHumidity: 86,
+                    co2: 1200,
+                    nh3: 8,
+                    windSpeed: 1.8,
+                    pressure: 18,
+                    wetCurtainActive: true);
+            },
+            "heat-rise"),
+        new SimulationQuickScenarioOption(
+            "dehumidify",
+            "高湿待除湿",
+            "湿度高但温度不算极端，便于单看除湿增风。",
+            configuration =>
+            {
+                return CloneScenario(
+                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
+                    isDaytime: false,
+                    outdoorTemperature: 18,
+                    indoorAverageTemperature: 26,
+                    indoorHumidity: 92,
+                    co2: 900,
+                    nh3: 4,
+                    pressure: 12,
+                    allowDehumidification: true,
+                    wetCurtainActive: false,
+                    heatingActive: false);
+            },
+            "humid-build"),
+        new SimulationQuickScenarioOption(
+            "co2-high",
+            "CO2 快速累积",
+            "看气体规则是否优先增风，以及与当前模式的叠加效果。",
+            configuration =>
+            {
+                return CloneScenario(
+                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
+                    isDaytime: false,
+                    outdoorTemperature: 16,
+                    indoorAverageTemperature: 25.5,
+                    indoorHumidity: 74,
+                    co2: 3200,
+                    nh3: 5,
+                    pressure: 10,
+                    allowLongitudinalVentilation: false);
+            },
+            "gas-build"),
+        new SimulationQuickScenarioOption(
+            "nh3-high",
+            "NH3 排氨",
+            "适合验证氨气超限时的提风动作和事件流。",
+            configuration =>
+            {
+                return CloneScenario(
+                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
+                    isDaytime: true,
+                    outdoorTemperature: 21,
+                    indoorAverageTemperature: 27,
+                    indoorHumidity: 70,
+                    co2: 1100,
+                    nh3: 28,
+                    windSpeed: 1.2,
+                    pressure: 14);
+            },
+            "gas-build"),
+        new SimulationQuickScenarioOption(
+            "night-keep-warm",
+            "夜间保温",
+            "观察低温、禁纵向、加热开启时的小通风保持。",
+            configuration =>
+            {
+                return CloneScenario(
+                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
+                    isDaytime: false,
+                    outdoorTemperature: 6,
+                    indoorAverageTemperature: 21,
+                    indoorHumidity: 68,
+                    co2: 1500,
+                    nh3: 3,
+                    pressure: 6,
+                    heatingActive: true,
+                    allowLongitudinalVentilation: false);
+            },
+            "steady"),
+        new SimulationQuickScenarioOption(
+            "longitudinal-window",
+            "纵向切换窗口",
+            "室内外温度和风速都接近纵向门槛，适合调试切换边界。",
+            configuration =>
+            {
+                return CloneScenario(
+                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
+                    isDaytime: true,
+                    outdoorTemperature: 28,
+                    indoorAverageTemperature: 31,
+                    indoorHumidity: 66,
+                    co2: 900,
+                    nh3: 2,
+                    windSpeed: 2.8,
+                    pressure: 20,
+                    allowLongitudinalVentilation: true);
+            },
+            "heat-rise")
+    ];
+
+    private static EnvironmentControlScenario CloneScenario(
+        EnvironmentControlScenario source,
+        int? overrideDayAge = null,
+        int? overrideCurrentQuantity = null,
+        double? outdoorTemperature = null,
+        double? indoorAverageTemperature = null,
+        double? indoorHumidity = null,
+        int? co2 = null,
+        int? nh3 = null,
+        double? windSpeed = null,
+        double? pressure = null,
+        bool? isDaytime = null,
+        bool? heatingActive = null,
+        bool? allowDehumidification = null,
+        bool? allowLongitudinalVentilation = null,
+        bool? wetCurtainActive = null) =>
+        new()
+        {
+            BatchStartTime = source.BatchStartTime,
+            OverrideDayAge = overrideDayAge ?? source.OverrideDayAge,
+            OverrideCurrentQuantity = overrideCurrentQuantity ?? source.OverrideCurrentQuantity,
+            OutdoorTemperature = outdoorTemperature ?? source.OutdoorTemperature,
+            IndoorAverageTemperature = indoorAverageTemperature ?? source.IndoorAverageTemperature,
+            IndoorHumidity = indoorHumidity ?? source.IndoorHumidity,
+            CO2 = co2 ?? source.CO2,
+            NH3 = nh3 ?? source.NH3,
+            WindSpeed = windSpeed ?? source.WindSpeed,
+            Pressure = pressure ?? source.Pressure,
+            IsDaytime = isDaytime ?? source.IsDaytime,
+            HeatingActive = heatingActive ?? source.HeatingActive,
+            AllowDehumidification = allowDehumidification ?? source.AllowDehumidification,
+            AllowLongitudinalVentilation = allowLongitudinalVentilation ?? source.AllowLongitudinalVentilation,
+            WetCurtainActive = wetCurtainActive ?? source.WetCurtainActive
+        };
+
+    private static IReadOnlyList<SimulationSignalPresetOption> BuildSignalPresets() =>
+    [
+        new SimulationSignalPresetOption(
+            "steady",
+            "稳定",
+            "环境基本不漂移，适合观察纯控制响应。",
+            input => input.Load(new EnvironmentSimulationSignalProfile())),
+        new SimulationSignalPresetOption(
+            "warming",
+            "缓慢回温",
+            "室外与舍内温度缓慢上升。",
+            input => input.Load(new EnvironmentSimulationSignalProfile
+            {
+                OutdoorTemperatureRatePerMinute = 0.08,
+                IndoorTemperatureRatePerMinute = 0.12,
+                HumidityRatePerMinute = -0.2
+            })),
+        new SimulationSignalPresetOption(
+            "heat-rise",
+            "持续升温",
+            "午后热压持续增强。",
+            input => input.Load(new EnvironmentSimulationSignalProfile
+            {
+                OutdoorTemperatureRatePerMinute = 0.18,
+                IndoorTemperatureRatePerMinute = 0.22,
+                HumidityRatePerMinute = 0.25,
+                PressureRatePerMinute = 0.1
+            })),
+        new SimulationSignalPresetOption(
+            "humid-build",
+            "湿度累积",
+            "湿度逐步抬升，方便看除湿触发。",
+            input => input.Load(new EnvironmentSimulationSignalProfile
+            {
+                IndoorTemperatureRatePerMinute = 0.03,
+                HumidityRatePerMinute = 0.45,
+                CO2RatePerMinute = 8
+            })),
+        new SimulationSignalPresetOption(
+            "gas-build",
+            "气体累积",
+            "CO2/NH3 持续积累，适合看气体增风。",
+            input => input.Load(new EnvironmentSimulationSignalProfile
+            {
+                CO2RatePerMinute = 60,
+                NH3RatePerMinute = 0.6,
+                HumidityRatePerMinute = 0.1
+            }))
+    ];
 }
 
 public sealed class SimulationSignalInputViewModel : ViewModelBase
@@ -1331,6 +1743,17 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
     public double NH3RatePerMinute { get => _nh3RatePerMinute; set => SetProperty(ref _nh3RatePerMinute, value); }
     public double WindSpeedRatePerMinute { get => _windSpeedRatePerMinute; set => SetProperty(ref _windSpeedRatePerMinute, value); }
     public double PressureRatePerMinute { get => _pressureRatePerMinute; set => SetProperty(ref _pressureRatePerMinute, value); }
+
+    public void Load(EnvironmentSimulationSignalProfile profile)
+    {
+        OutdoorTemperatureRatePerMinute = profile.OutdoorTemperatureRatePerMinute;
+        IndoorTemperatureRatePerMinute = profile.IndoorTemperatureRatePerMinute;
+        HumidityRatePerMinute = profile.HumidityRatePerMinute;
+        CO2RatePerMinute = profile.CO2RatePerMinute;
+        NH3RatePerMinute = profile.NH3RatePerMinute;
+        WindSpeedRatePerMinute = profile.WindSpeedRatePerMinute;
+        PressureRatePerMinute = profile.PressureRatePerMinute;
+    }
 
     public EnvironmentSimulationSignalProfile ToSignalProfile() =>
         new()
@@ -1385,3 +1808,16 @@ public sealed record SimulationCycleBoundaryViewModel(
     DateTime StartTime,
     DateTime EndTime,
     bool IsFrozen);
+
+public sealed record SimulationQuickScenarioOption(
+    string Key,
+    string Title,
+    string Description,
+    Func<EnvironmentControlConfiguration, EnvironmentControlScenario> CreateScenario,
+    string? SignalPresetKey);
+
+public sealed record SimulationSignalPresetOption(
+    string Key,
+    string Title,
+    string Description,
+    Action<SimulationSignalInputViewModel> Apply);

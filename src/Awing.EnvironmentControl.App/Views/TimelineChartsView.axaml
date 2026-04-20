@@ -16,6 +16,15 @@
       </Border>
 
       <Border Background="#FBF7EF" BorderBrush="#D7D0C3" BorderThickness="1" CornerRadius="8" Padding="10">
+        <sp:AvaPlot x:Name="EnvironmentPlot"
+                    Height="220"
+                    PointerWheelChanged="TimelinePointerWheelChanged"
+                    PointerPressed="TimelinePointerPressed"
+                    PointerMoved="TimelinePointerMoved"
+                    PointerReleased="TimelinePointerReleased" />
+      </Border>
+
+      <Border Background="#FBF7EF" BorderBrush="#D7D0C3" BorderThickness="1" CornerRadius="8" Padding="10">
         <sp:AvaPlot x:Name="ModePlot"
                     Height="190"
                     PointerWheelChanged="TimelinePointerWheelChanged"

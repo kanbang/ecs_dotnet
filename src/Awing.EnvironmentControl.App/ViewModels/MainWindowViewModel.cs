@@ -901,20 +901,172 @@ public sealed class ScenarioInputViewModel : ViewModelBase
     private bool _allowLongitudinalVentilation;
     private bool _wetCurtainActive;
 
-    public int? DayAge { get => _dayAge; set => SetProperty(ref _dayAge, value); }
-    public int? CurrentQuantity { get => _currentQuantity; set => SetProperty(ref _currentQuantity, value); }
-    public double? OutdoorTemperature { get => _outdoorTemperature; set => SetProperty(ref _outdoorTemperature, value); }
-    public double? IndoorAverageTemperature { get => _indoorAverageTemperature; set => SetProperty(ref _indoorAverageTemperature, value); }
-    public double? IndoorHumidity { get => _indoorHumidity; set => SetProperty(ref _indoorHumidity, value); }
-    public int? CO2 { get => _co2; set => SetProperty(ref _co2, value); }
-    public int? NH3 { get => _nh3; set => SetProperty(ref _nh3, value); }
-    public double? WindSpeed { get => _windSpeed; set => SetProperty(ref _windSpeed, value); }
-    public double? Pressure { get => _pressure; set => SetProperty(ref _pressure, value); }
+    public int? DayAge
+    {
+        get => _dayAge;
+        set
+        {
+            if (SetProperty(ref _dayAge, value))
+            {
+                OnPropertyChanged(nameof(DayAgeValue));
+            }
+        }
+    }
+
+    public int? CurrentQuantity
+    {
+        get => _currentQuantity;
+        set
+        {
+            if (SetProperty(ref _currentQuantity, value))
+            {
+                OnPropertyChanged(nameof(CurrentQuantityValue));
+            }
+        }
+    }
+
+    public double? OutdoorTemperature
+    {
+        get => _outdoorTemperature;
+        set
+        {
+            if (SetProperty(ref _outdoorTemperature, value))
+            {
+                OnPropertyChanged(nameof(OutdoorTemperatureValue));
+            }
+        }
+    }
+
+    public double? IndoorAverageTemperature
+    {
+        get => _indoorAverageTemperature;
+        set
+        {
+            if (SetProperty(ref _indoorAverageTemperature, value))
+            {
+                OnPropertyChanged(nameof(IndoorAverageTemperatureValue));
+            }
+        }
+    }
+
+    public double? IndoorHumidity
+    {
+        get => _indoorHumidity;
+        set
+        {
+            if (SetProperty(ref _indoorHumidity, value))
+            {
+                OnPropertyChanged(nameof(IndoorHumidityValue));
+            }
+        }
+    }
+
+    public int? CO2
+    {
+        get => _co2;
+        set
+        {
+            if (SetProperty(ref _co2, value))
+            {
+                OnPropertyChanged(nameof(CO2Value));
+            }
+        }
+    }
+
+    public int? NH3
+    {
+        get => _nh3;
+        set
+        {
+            if (SetProperty(ref _nh3, value))
+            {
+                OnPropertyChanged(nameof(NH3Value));
+            }
+        }
+    }
+
+    public double? WindSpeed
+    {
+        get => _windSpeed;
+        set
+        {
+            if (SetProperty(ref _windSpeed, value))
+            {
+                OnPropertyChanged(nameof(WindSpeedValue));
+            }
+        }
+    }
+
+    public double? Pressure
+    {
+        get => _pressure;
+        set
+        {
+            if (SetProperty(ref _pressure, value))
+            {
+                OnPropertyChanged(nameof(PressureValue));
+            }
+        }
+    }
     public bool IsDaytime { get => _isDaytime; set => SetProperty(ref _isDaytime, value); }
     public bool HeatingActive { get => _heatingActive; set => SetProperty(ref _heatingActive, value); }
     public bool AllowDehumidification { get => _allowDehumidification; set => SetProperty(ref _allowDehumidification, value); }
     public bool AllowLongitudinalVentilation { get => _allowLongitudinalVentilation; set => SetProperty(ref _allowLongitudinalVentilation, value); }
     public bool WetCurtainActive { get => _wetCurtainActive; set => SetProperty(ref _wetCurtainActive, value); }
+
+    public double DayAgeValue
+    {
+        get => DayAge ?? 1;
+        set => DayAge = Math.Max(1, (int)Math.Round(value, MidpointRounding.AwayFromZero));
+    }
+
+    public double CurrentQuantityValue
+    {
+        get => CurrentQuantity ?? 10000;
+        set => CurrentQuantity = Math.Max(0, (int)Math.Round(value, MidpointRounding.AwayFromZero));
+    }
+
+    public double OutdoorTemperatureValue
+    {
+        get => OutdoorTemperature ?? 20;
+        set => OutdoorTemperature = Math.Round(value, 1);
+    }
+
+    public double IndoorAverageTemperatureValue
+    {
+        get => IndoorAverageTemperature ?? 25;
+        set => IndoorAverageTemperature = Math.Round(value, 1);
+    }
+
+    public double IndoorHumidityValue
+    {
+        get => IndoorHumidity ?? 70;
+        set => IndoorHumidity = Math.Round(value, 1);
+    }
+
+    public double CO2Value
+    {
+        get => CO2 ?? 0;
+        set => CO2 = Math.Max(0, (int)Math.Round(value, MidpointRounding.AwayFromZero));
+    }
+
+    public double NH3Value
+    {
+        get => NH3 ?? 0;
+        set => NH3 = Math.Max(0, (int)Math.Round(value, MidpointRounding.AwayFromZero));
+    }
+
+    public double WindSpeedValue
+    {
+        get => WindSpeed ?? 0;
+        set => WindSpeed = Math.Round(Math.Max(0, value), 1);
+    }
+
+    public double PressureValue
+    {
+        get => Pressure ?? 0;
+        set => Pressure = Math.Round(value, 1);
+    }
 
     public static ScenarioInputViewModel FromScenario(EnvironmentControlScenario scenario)
     {

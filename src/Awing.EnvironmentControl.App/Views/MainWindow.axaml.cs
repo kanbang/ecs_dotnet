@@ -134,6 +134,26 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ApplySimulationQuickScenario_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm || sender is not Button button || button.Tag is not string key)
+        {
+            return;
+        }
+
+        vm.SimulationWorkbench.ApplyQuickScenario(key);
+    }
+
+    private void ApplySimulationSignalPreset_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm || sender is not Button button || button.Tag is not string key)
+        {
+            return;
+        }
+
+        vm.SimulationWorkbench.ApplySignalPreset(key);
+    }
+
     private void TimelineZoomIn_Click(object? sender, RoutedEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm)

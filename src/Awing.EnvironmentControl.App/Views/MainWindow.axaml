@@ -73,82 +73,188 @@
                               x:DataType="vm:SimulationWorkbenchViewModel"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
-                  <StackPanel Spacing="10">
-                      <TextBlock Foreground="#1F3A56" FontSize="18" FontWeight="Bold" Text="控制与环境输入" />
-                      <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-                        <TextBlock Grid.Row="0" Margin="0,6,0,0" Foreground="#35516B" Text="步长 (s)" />
-                        <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding SimulationStepSeconds}" Background="#FFFFFF" />
-                        <TextBlock Grid.Row="1" Margin="0,6,0,0" Foreground="#35516B" Text="播放倍速" />
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding PlaybackSpeed}" Background="#FFFFFF" />
-                        <TextBlock Grid.Row="2" Margin="0,6,0,0" Foreground="#35516B" Text="规划周期数" />
-                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding PlanningCycleCount}" Background="#FFFFFF" />
-                        <TextBlock Grid.Row="3" Margin="0,6,0,0" Foreground="#35516B" Text="时间轴缩放" />
-                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding TimelineZoom}" Background="#FFFFFF" />
-                        <TextBlock Grid.Row="4" Margin="0,6,0,0" Foreground="#35516B" Text="日龄" />
-                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding SimulationInput.DayAge}" Background="#FFFFFF" />
-                        <TextBlock Grid.Row="5" Margin="0,6,0,0" Foreground="#35516B" Text="存栏" />
-                        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding SimulationInput.CurrentQuantity}" Background="#FFFFFF" />
-                        <TextBlock Grid.Row="6" Margin="0,6,0,0" Foreground="#35516B" Text="室外温度" />
-                        <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding SimulationInput.OutdoorTemperature}" Background="#FFFFFF" />
-                        <TextBlock Grid.Row="7" Margin="0,6,0,0" Foreground="#35516B" Text="舍内温度" />
-                        <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding SimulationInput.IndoorAverageTemperature}" Background="#FFFFFF" />
-                        <TextBlock Grid.Row="8" Margin="0,6,0,0" Foreground="#35516B" Text="湿度" />
-                        <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding SimulationInput.IndoorHumidity}" Background="#FFFFFF" />
-                        <TextBlock Grid.Row="9" Margin="0,6,0,0" Foreground="#35516B" Text="CO2" />
-                        <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding SimulationInput.CO2}" Background="#FFFFFF" />
-                        <TextBlock Grid.Row="10" Margin="0,6,0,0" Foreground="#35516B" Text="NH3" />
-                        <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding SimulationInput.NH3}" Background="#FFFFFF" />
-                        <TextBlock Grid.Row="11" Margin="0,6,0,0" Foreground="#35516B" Text="风速 / 静压" />
-                        <Grid Grid.Row="11" Grid.Column="1" ColumnDefinitions="*,8,*">
-                          <TextBox Text="{Binding SimulationInput.WindSpeed}" Background="#FFFFFF" />
-                          <TextBox Grid.Column="2" Text="{Binding SimulationInput.Pressure}" Background="#FFFFFF" />
+                  <StackPanel Spacing="12">
+                    <TextBlock Foreground="#1F3A56" FontSize="18" FontWeight="Bold" Text="控制与环境输入" />
+
+                    <Border BorderBrush="#C8D7E4" BorderThickness="1" CornerRadius="6" Padding="10" Background="#F8FBFE">
+                      <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                          <TextBlock Foreground="#1F3A56" FontWeight="Bold" Text="快捷场景" />
+                          <TextBlock Grid.Column="1" Foreground="#5A6B7B" Text="{Binding ActiveQuickScenarioTitle, StringFormat=当前场景：{0}}" />
                         </Grid>
-                      </Grid>
+                        <ItemsControl ItemsSource="{Binding QuickScenarios}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <WrapPanel />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SimulationQuickScenarioOption">
+                              <Button Margin="0,0,8,8"
+                                      Padding="12,6"
+                                      Background="#E3EEF7"
+                                      Foreground="#1F3A56"
+                                      BorderBrush="#AFC5D8"
+                                      BorderThickness="1"
+                                      Content="{Binding Title}"
+                                      Tag="{Binding Key}"
+                                      ToolTip.Tip="{Binding Description}"
+                                      Click="ApplySimulationQuickScenario_Click" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
 
-                      <WrapPanel ItemHeight="32" ItemWidth="150">
-                        <CheckBox Content="白天场景" Foreground="#23415E" IsChecked="{Binding SimulationInput.IsDaytime}" />
-                        <CheckBox Content="加热开启" Foreground="#23415E" IsChecked="{Binding SimulationInput.HeatingActive}" />
-                        <CheckBox Content="允许除湿" Foreground="#23415E" IsChecked="{Binding SimulationInput.AllowDehumidification}" />
-                        <CheckBox Content="允许纵向通风" Foreground="#23415E" IsChecked="{Binding SimulationInput.AllowLongitudinalVentilation}" />
-                        <CheckBox Content="湿帘开启" Foreground="#23415E" IsChecked="{Binding SimulationInput.WetCurtainActive}" />
-                      </WrapPanel>
+                    <Border BorderBrush="#C8D7E4" BorderThickness="1" CornerRadius="6" Padding="10,8" Background="#F7FAFD">
+                      <StackPanel Spacing="8">
+                        <TextBlock Foreground="#1F3A56" FontWeight="Bold" Text="运行参数" />
+                        <Grid ColumnDefinitions="120,*,70" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+                          <TextBlock Grid.Row="0" VerticalAlignment="Center" Foreground="#35516B" Text="步长 (s)" />
+                          <Slider Grid.Row="0" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="1" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SimulationStepSecondsSlider}" />
+                          <TextBox Grid.Row="0" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding SimulationStepSeconds}" Background="#FFFFFF" />
 
-                      <Border BorderBrush="#B7C9D9" BorderThickness="1" CornerRadius="6" Padding="8" Background="#F7FAFD">
-                        <StackPanel Spacing="8">
+                          <TextBlock Grid.Row="1" VerticalAlignment="Center" Foreground="#35516B" Text="播放倍速" />
+                          <Slider Grid.Row="1" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="1" Maximum="120" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding PlaybackSpeedSlider}" />
+                          <TextBox Grid.Row="1" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding PlaybackSpeed}" Background="#FFFFFF" />
+
+                          <TextBlock Grid.Row="2" VerticalAlignment="Center" Foreground="#35516B" Text="规划周期数" />
+                          <Slider Grid.Row="2" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="1" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding PlanningCycleCountSlider}" />
+                          <TextBox Grid.Row="2" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding PlanningCycleCount}" Background="#FFFFFF" />
+
+                          <TextBlock Grid.Row="3" VerticalAlignment="Center" Foreground="#35516B" Text="时间轴缩放" />
+                          <Slider Grid.Row="3" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="1" Maximum="24" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding TimelineZoom}" />
+                          <TextBox Grid.Row="3" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding TimelineZoom}" Background="#FFFFFF" />
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+
+                    <Border BorderBrush="#C8D7E4" BorderThickness="1" CornerRadius="6" Padding="10,8" Background="#FFFDF9">
+                      <StackPanel Spacing="8">
+                        <TextBlock Foreground="#1F3A56" FontWeight="Bold" Text="环境输入" />
+                        <Grid ColumnDefinitions="110,*,72" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+                          <TextBlock Grid.Row="0" VerticalAlignment="Center" Foreground="#35516B" Text="日龄" />
+                          <Slider Grid.Row="0" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="1" Maximum="90" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SimulationInput.DayAgeValue}" />
+                          <TextBox Grid.Row="0" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding SimulationInput.DayAge}" Background="#FFFFFF" />
+
+                          <TextBlock Grid.Row="1" VerticalAlignment="Center" Foreground="#35516B" Text="存栏" />
+                          <Slider Grid.Row="1" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="1000" Maximum="60000" TickFrequency="1000" IsSnapToTickEnabled="False" Value="{Binding SimulationInput.CurrentQuantityValue}" />
+                          <TextBox Grid.Row="1" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding SimulationInput.CurrentQuantity}" Background="#FFFFFF" />
+
+                          <TextBlock Grid.Row="2" VerticalAlignment="Center" Foreground="#35516B" Text="室外温度" />
+                          <Slider Grid.Row="2" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="-10" Maximum="45" Value="{Binding SimulationInput.OutdoorTemperatureValue}" />
+                          <TextBox Grid.Row="2" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding SimulationInput.OutdoorTemperature}" Background="#FFFFFF" />
+
+                          <TextBlock Grid.Row="3" VerticalAlignment="Center" Foreground="#35516B" Text="舍内温度" />
+                          <Slider Grid.Row="3" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="10" Maximum="45" Value="{Binding SimulationInput.IndoorAverageTemperatureValue}" />
+                          <TextBox Grid.Row="3" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding SimulationInput.IndoorAverageTemperature}" Background="#FFFFFF" />
+
+                          <TextBlock Grid.Row="4" VerticalAlignment="Center" Foreground="#35516B" Text="湿度" />
+                          <Slider Grid.Row="4" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="20" Maximum="100" Value="{Binding SimulationInput.IndoorHumidityValue}" />
+                          <TextBox Grid.Row="4" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding SimulationInput.IndoorHumidity}" Background="#FFFFFF" />
+
+                          <TextBlock Grid.Row="5" VerticalAlignment="Center" Foreground="#35516B" Text="CO2" />
+                          <Slider Grid.Row="5" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="0" Maximum="5000" Value="{Binding SimulationInput.CO2Value}" />
+                          <TextBox Grid.Row="5" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding SimulationInput.CO2}" Background="#FFFFFF" />
+
+                          <TextBlock Grid.Row="6" VerticalAlignment="Center" Foreground="#35516B" Text="NH3" />
+                          <Slider Grid.Row="6" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="0" Maximum="50" Value="{Binding SimulationInput.NH3Value}" />
+                          <TextBox Grid.Row="6" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding SimulationInput.NH3}" Background="#FFFFFF" />
+
+                          <TextBlock Grid.Row="7" VerticalAlignment="Center" Foreground="#35516B" Text="风速" />
+                          <Slider Grid.Row="7" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="0" Maximum="8" Value="{Binding SimulationInput.WindSpeedValue}" />
+                          <TextBox Grid.Row="7" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding SimulationInput.WindSpeed}" Background="#FFFFFF" />
+
+                          <TextBlock Grid.Row="8" VerticalAlignment="Center" Foreground="#35516B" Text="静压" />
+                          <Slider Grid.Row="8" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="-20" Maximum="60" Value="{Binding SimulationInput.PressureValue}" />
+                          <TextBox Grid.Row="8" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding SimulationInput.Pressure}" Background="#FFFFFF" />
+                        </Grid>
+
+                        <WrapPanel ItemHeight="32" ItemWidth="150">
+                          <CheckBox Content="白天场景" Foreground="#23415E" IsChecked="{Binding SimulationInput.IsDaytime}" />
+                          <CheckBox Content="加热开启" Foreground="#23415E" IsChecked="{Binding SimulationInput.HeatingActive}" />
+                          <CheckBox Content="允许除湿" Foreground="#23415E" IsChecked="{Binding SimulationInput.AllowDehumidification}" />
+                          <CheckBox Content="允许纵向通风" Foreground="#23415E" IsChecked="{Binding SimulationInput.AllowLongitudinalVentilation}" />
+                          <CheckBox Content="湿帘开启" Foreground="#23415E" IsChecked="{Binding SimulationInput.WetCurtainActive}" />
+                        </WrapPanel>
+                      </StackPanel>
+                    </Border>
+
+                    <Border BorderBrush="#B7C9D9" BorderThickness="1" CornerRadius="6" Padding="10" Background="#F7FAFD">
+                      <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
                           <TextBlock Foreground="#1F3A56" FontWeight="Bold" Text="动态漂移速率 (/min)" />
-                          <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto">
-                            <TextBlock Margin="0,6,0,0" Foreground="#35516B" Text="室外 / 舍内温度" />
-                            <Grid Grid.Column="1" ColumnDefinitions="*,8,*">
-                              <TextBox Text="{Binding SignalInput.OutdoorTemperatureRatePerMinute}" Background="#FFFFFF" />
-                              <TextBox Grid.Column="2" Text="{Binding SignalInput.IndoorTemperatureRatePerMinute}" Background="#FFFFFF" />
-                            </Grid>
-                            <TextBlock Grid.Row="1" Margin="0,6,0,0" Foreground="#35516B" Text="湿度 / CO2" />
-                            <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,8,*">
-                              <TextBox Text="{Binding SignalInput.HumidityRatePerMinute}" Background="#FFFFFF" />
-                              <TextBox Grid.Column="2" Text="{Binding SignalInput.CO2RatePerMinute}" Background="#FFFFFF" />
-                            </Grid>
-                            <TextBlock Grid.Row="2" Margin="0,6,0,0" Foreground="#35516B" Text="NH3 / 风速" />
-                            <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,8,*">
-                              <TextBox Text="{Binding SignalInput.NH3RatePerMinute}" Background="#FFFFFF" />
-                              <TextBox Grid.Column="2" Text="{Binding SignalInput.WindSpeedRatePerMinute}" Background="#FFFFFF" />
-                            </Grid>
-                            <TextBlock Grid.Row="3" Margin="0,6,0,0" Foreground="#35516B" Text="静压" />
-                            <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding SignalInput.PressureRatePerMinute}" Background="#FFFFFF" />
+                          <TextBlock Grid.Column="1" Foreground="#5A6B7B" Text="{Binding ActiveSignalPresetTitle, StringFormat=当前模板：{0}}" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding SignalPresets}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <WrapPanel />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SimulationSignalPresetOption">
+                              <Button Margin="0,0,8,8"
+                                      Padding="12,6"
+                                      Background="#EEF4F8"
+                                      Foreground="#29465F"
+                                      BorderBrush="#B7C9D9"
+                                      BorderThickness="1"
+                                      Content="{Binding Title}"
+                                      Tag="{Binding Key}"
+                                      ToolTip.Tip="{Binding Description}"
+                                      Click="ApplySimulationSignalPreset_Click" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                          <TextBlock Margin="0,6,0,0" Foreground="#35516B" Text="室外 / 舍内温度" />
+                          <Grid Grid.Column="1" ColumnDefinitions="*,8,*">
+                            <TextBox Text="{Binding SignalInput.OutdoorTemperatureRatePerMinute}" Background="#FFFFFF" />
+                            <TextBox Grid.Column="2" Text="{Binding SignalInput.IndoorTemperatureRatePerMinute}" Background="#FFFFFF" />
                           </Grid>
-                        </StackPanel>
-                      </Border>
+                          <TextBlock Grid.Row="1" Margin="0,6,0,0" Foreground="#35516B" Text="湿度 / CO2" />
+                          <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,8,*">
+                            <TextBox Text="{Binding SignalInput.HumidityRatePerMinute}" Background="#FFFFFF" />
+                            <TextBox Grid.Column="2" Text="{Binding SignalInput.CO2RatePerMinute}" Background="#FFFFFF" />
+                          </Grid>
+                          <TextBlock Grid.Row="2" Margin="0,6,0,0" Foreground="#35516B" Text="NH3 / 风速" />
+                          <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,8,*">
+                            <TextBox Text="{Binding SignalInput.NH3RatePerMinute}" Background="#FFFFFF" />
+                            <TextBox Grid.Column="2" Text="{Binding SignalInput.WindSpeedRatePerMinute}" Background="#FFFFFF" />
+                          </Grid>
+                          <TextBlock Grid.Row="3" Margin="0,6,0,0" Foreground="#35516B" Text="静压" />
+                          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding SignalInput.PressureRatePerMinute}" Background="#FFFFFF" />
+                        </Grid>
+                      </StackPanel>
+                    </Border>
                   </StackPanel>
                 </ScrollViewer>
               </Border>
 
               <Border Grid.Row="3" Margin="0,12,0,0" Background="#D8E6F2" BorderBrush="#B5CADC" BorderThickness="1" CornerRadius="6" Padding="8">
-                <WrapPanel ItemHeight="34" ItemWidth="120">
-                  <Button Background="#1F5A91" Foreground="White" Content="应用输入" Click="ApplySimulationInput_Click" />
-                  <Button Background="#2B6CA3" Foreground="White" Content="单步推进" Click="StepSimulation_Click" />
-                  <Button Background="#1F7A5A" Foreground="White" Content="启动" Click="StartSimulation_Click" />
-                  <Button Background="#8A5A2B" Foreground="White" Content="暂停" Click="PauseSimulation_Click" />
-                  <Button Background="#8A2B3B" Foreground="White" Content="重置" Click="ResetSimulation_Click" />
-                </WrapPanel>
+                <StackPanel Spacing="8">
+                  <TextBlock Foreground="#26435D" FontWeight="Bold" Text="控制按钮" />
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                    <Border Background="#EEF4F8" BorderBrush="#C0D3E2" BorderThickness="1" CornerRadius="6" Padding="8">
+                      <StackPanel Spacing="6">
+                        <TextBlock Foreground="#35516B" FontWeight="SemiBold" Text="输入" />
+                        <Button Background="#1F5A91" Foreground="White" Content="应用输入" Click="ApplySimulationInput_Click" />
+                        <Button Background="#6A7D8F" Foreground="White" Content="重置模拟" Click="ResetSimulation_Click" />
+                      </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Background="#EEF6F1" BorderBrush="#BED5C6" BorderThickness="1" CornerRadius="6" Padding="8">
+                      <StackPanel Spacing="6">
+                        <TextBlock Foreground="#35516B" FontWeight="SemiBold" Text="执行" />
+                        <Button Background="#2B6CA3" Foreground="White" Content="单步推进" Click="StepSimulation_Click" />
+                        <Grid ColumnDefinitions="*,8,*">
+                          <Button Background="#1F7A5A" Foreground="White" Content="启动" Click="StartSimulation_Click" />
+                          <Button Grid.Column="2" Background="#8A5A2B" Foreground="White" Content="暂停" Click="PauseSimulation_Click" />
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                </StackPanel>
               </Border>
             </Grid>
           </Border>

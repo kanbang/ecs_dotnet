@@ -23,6 +23,7 @@ public partial class TimelineChartsView : UserControl
 
     private readonly AvaPlot[] _plots;
     private readonly PlotCache _airVolumeCache = new();
+    private readonly PlotCache _environmentCache = new();
     private readonly PlotCache _modeCache = new();
     private readonly PlotCache _levelCache = new();
     private readonly PlotCache _actionCache = new();
@@ -36,7 +37,7 @@ public partial class TimelineChartsView : UserControl
     {
         InitializeComponent();
 
-        _plots = [AirVolumePlot, ModePlot, LevelPlot, ActionPlot];
+        _plots = [AirVolumePlot, EnvironmentPlot, ModePlot, LevelPlot, ActionPlot];
         foreach (var plot in _plots)
         {
             plot.UserInputProcessor.Disable();
@@ -101,6 +102,7 @@ public partial class TimelineChartsView : UserControl
     private static bool IsDataProperty(string propertyName)
     {
         return propertyName is nameof(SimulationWorkbenchViewModel.AirVolumeSeries)
+            or nameof(SimulationWorkbenchViewModel.EnvironmentSeries)
             or nameof(SimulationWorkbenchViewModel.ModeSeries)
             or nameof(SimulationWorkbenchViewModel.LevelSeries)
             or nameof(SimulationWorkbenchViewModel.ActionSeries)
@@ -126,6 +128,10 @@ public partial class TimelineChartsView : UserControl
             case nameof(SimulationWorkbenchViewModel.AirVolumeExecutedPoints):
             case nameof(SimulationWorkbenchViewModel.AirVolumePlannedPoints):
                 UpdateAirVolumePlot();
+                break;
+
+            case nameof(SimulationWorkbenchViewModel.EnvironmentSeries):
+                UpdateEnvironmentPlot();
                 break;
 
             case nameof(SimulationWorkbenchViewModel.ModeSeries):
@@ -165,6 +171,7 @@ public partial class TimelineChartsView : UserControl
     private void ResetCaches()
     {
         _airVolumeCache.Reset();
+        _environmentCache.Reset();
         _modeCache.Reset();
         _levelCache.Reset();
         _actionCache.Reset();
@@ -173,6 +180,7 @@ public partial class TimelineChartsView : UserControl
     private void RebuildAllPlots()
     {
         BuildAirVolumePlot(forceRebuild: true);
+        BuildEnvironmentPlot(forceRebuild: true);
         BuildModePlot(forceRebuild: true);
         BuildLevelPlot(forceRebuild: true);
         BuildActionPlot(forceRebuild: true);
@@ -182,6 +190,8 @@ public partial class TimelineChartsView : UserControl
     }
 
     private void UpdateAirVolumePlot() => BuildAirVolumePlot(forceRebuild: false);
+
+    private void UpdateEnvironmentPlot() => BuildEnvironmentPlot(forceRebuild: false);
 
     private void UpdateModePlot() => BuildModePlot(forceRebuild: false);
 
@@ -247,6 +257,26 @@ public partial class TimelineChartsView : UserControl
         SyncOverlayStrokes(_modeCache);
     }
 
+    private void BuildEnvironmentPlot(bool forceRebuild)
+    {
+        var plot = EnvironmentPlot.Plot;
+        var snapshots = ExtractSnapshots(_viewModel?.EnvironmentSeries);
+        var cycleSnapshot = ToCycleSnapshot(_viewModel?.TimelineCycleBoundaries);
+
+        if (forceRebuild
+            || !_environmentCache.IsInitialized
+            || !TrySyncSeriesCollection(_environmentCache, snapshots, markerOnly: false)
+            || !TrySyncCycleBoundaries(_environmentCache, cycleSnapshot))
+        {
+            PreparePlot(EnvironmentPlot, _environmentCache, "环境");
+            AddSeriesCollection(_environmentCache, snapshots, markerOnly: false);
+            AddCycleBoundaries(_environmentCache, cycleSnapshot);
+        }
+
+        ConfigureNumericAxis(plot, snapshots.SelectMany(x => x.Points.Select(p => p.Y)), minFloor: -20, showAxis: true);
+        SyncOverlayStrokes(_environmentCache);
+    }
+
     private void BuildLevelPlot(bool forceRebuild)
     {
         var plot = LevelPlot.Plot;
@@ -304,6 +334,7 @@ public partial class TimelineChartsView : UserControl
     private void ApplyRuntimeLineLabelStyles()
     {
         ApplyRuntimeLineLabelStyles(_airVolumeCache);
+        ApplyRuntimeLineLabelStyles(_environmentCache);
         ApplyRuntimeLineLabelStyles(_modeCache);
         ApplyRuntimeLineLabelStyles(_levelCache);
         ApplyRuntimeLineLabelStyles(_actionCache);
@@ -348,6 +379,7 @@ public partial class TimelineChartsView : UserControl
     private void RefreshViewportOnly()
     {
         ApplyViewport(AirVolumePlot.Plot);
+        ApplyViewport(EnvironmentPlot.Plot);
         ApplyViewport(ModePlot.Plot);
         ApplyViewport(LevelPlot.Plot);
         ApplyViewport(ActionPlot.Plot);
@@ -361,6 +393,7 @@ public partial class TimelineChartsView : UserControl
     private void UpdateCurrentTimeCursor()
     {
         UpdateCurrentTimeCursor(_airVolumeCache);
+        UpdateCurrentTimeCursor(_environmentCache);
         UpdateCurrentTimeCursor(_modeCache);
         UpdateCurrentTimeCursor(_levelCache);
         UpdateCurrentTimeCursor(_actionCache);
@@ -768,6 +801,10 @@ public partial class TimelineChartsView : UserControl
             "执行曲线" => Color.FromHex("#117A65"),
             "未来规划" => Color.FromHex("#3498DB"),
             "周期目标" => Color.FromHex("#8E44AD"),
+            "舍内温度" => Color.FromHex("#C0392B"),
+            "室外温度" => Color.FromHex("#2E86C1"),
+            "湿度" => Color.FromHex("#16A085"),
+            "负压" => Color.FromHex("#8E44AD"),
             "期望模式" => Color.FromHex("#F5A623"),
             "实际模式" => Color.FromHex("#E67E22"),
             "规划模式" => Color.FromHex("#3498DB"),
