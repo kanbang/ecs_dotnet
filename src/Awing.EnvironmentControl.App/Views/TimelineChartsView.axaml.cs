@@ -420,7 +420,8 @@ public partial class TimelineChartsView : UserControl
             return;
         }
 
-        var currentTimeText = _viewModel.SummaryRows.FirstOrDefault(x => x.Name == "当前时间")?.Value;
+        var currentTimeText = _viewModel.SummaryRows.FirstOrDefault(x => x.Name == "模拟时间")?.Value
+            ?? _viewModel.SummaryRows.FirstOrDefault(x => x.Name == "当前时间")?.Value;
         if (!DateTime.TryParse(currentTimeText, out var currentTime))
         {
             return;

@@ -68,7 +68,8 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 3,
-            BackColor = Color.FromArgb(244, 240, 232)
+            BackColor = Color.FromArgb(244, 240, 232),
+            Padding = new Padding(4)
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -88,7 +89,7 @@ public sealed class MainForm : Form
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             AutoScroll = true,
-            Padding = new Padding(16),
+            Padding = new Padding(8),
             BackColor = Color.FromArgb(28, 58, 51)
         };
 
@@ -126,7 +127,7 @@ public sealed class MainForm : Form
         var centerPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(8),
+            Padding = new Padding(4),
             ColumnCount = 1,
             RowCount = 3,
             BackColor = Color.FromArgb(244, 240, 232)
@@ -158,7 +159,7 @@ public sealed class MainForm : Form
         bottomSplit.Controls.Add(WrapPanel(_segmentListBox, "剩余 ON 段"), 1, 0);
 
         centerPanel.Controls.Add(topSplit, 0, 0);
-        centerPanel.Controls.Add(WrapPanel(_barnLayoutPanel, "鸡舍平面布置视图"), 0, 1);
+        centerPanel.Controls.Add(WrapPanel(_barnLayoutPanel, "当前档位风机分区图"), 0, 1);
         centerPanel.Controls.Add(bottomSplit, 0, 2);
         return centerPanel;
     }
@@ -168,7 +169,7 @@ public sealed class MainForm : Form
         var rightPanel = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(8),
+            Padding = new Padding(4),
             RowCount = 4,
             ColumnCount = 1
         };
@@ -315,8 +316,8 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Fill,
             BackColor = Color.FromArgb(255, 249, 241),
-            Padding = inner is MetricBoardPanel ? new Padding(8) : new Padding(12),
-            Margin = new Padding(8)
+            Padding = inner is MetricBoardPanel ? new Padding(8) : new Padding(10),
+            Margin = new Padding(4)
         };
 
         var label = new Label
@@ -341,8 +342,8 @@ public sealed class MainForm : Form
             WrapContents = false,
             AutoSize = true,
             Width = 330,
-            Padding = new Padding(12),
-            Margin = new Padding(0, 0, 0, 12),
+            Padding = new Padding(10),
+            Margin = new Padding(0, 0, 0, 8),
             BackColor = Color.FromArgb(39, 74, 66)
         };
 
@@ -621,9 +622,10 @@ internal sealed class TimelinePanel : Panel
         var top = 52f;
         var width = Math.Max(120f, Width - 48f);
         var laneHeight = 24f;
+        var laneGap = 18f;
         var executedLane = new RectangleF(left, top, width, laneHeight);
-        var futureLane = new RectangleF(left, top + 40, width, laneHeight);
-        var densityLane = new RectangleF(left, top + 82, width, 14f);
+        var futureLane = new RectangleF(left, executedLane.Bottom + laneGap, width, laneHeight);
+        var densityLane = new RectangleF(left, futureLane.Bottom + laneGap, width, laneHeight);
 
         using var bgBrush = new SolidBrush(Color.FromArgb(236, 229, 218));
         using var onBrush = new SolidBrush(Color.FromArgb(192, 82, 0));
@@ -659,7 +661,7 @@ internal sealed class TimelinePanel : Panel
         e.Graphics.DrawLine(nowPen, nowX, top - 8, nowX, densityLane.Bottom + 10);
 
         var densityRect = new RectangleF(densityLane.Left, densityLane.Top, densityLane.Width * (float)Math.Clamp(_sample.RemainingOnSeconds / totalSeconds, 0d, 1d), densityLane.Height);
-        using (var densityPath = DrawingHelpers.CreateRoundedRectangle(densityRect, 6f))
+        using (var densityPath = DrawingHelpers.CreateRoundedRectangle(densityRect, 8f))
         {
             e.Graphics.FillPath(densityBrush, densityPath);
         }
@@ -689,6 +691,7 @@ internal sealed class BarnLayoutPanel : Panel
     {
         DoubleBuffered = true;
         BackColor = Color.FromArgb(255, 253, 248);
+        AutoScroll = true;
         _timer = new System.Windows.Forms.Timer { Interval = 120 };
         _timer.Tick += (_, _) =>
         {
@@ -733,98 +736,83 @@ internal sealed class BarnLayoutPanel : Panel
     {
         base.OnPaint(e);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        e.Graphics.TranslateTransform(AutoScrollPosition.X, AutoScrollPosition.Y);
 
         if (_sample is null || _sample.EquipmentStates.Count == 0)
         {
             using var brush = new SolidBrush(Color.FromArgb(120, 106, 95));
-            e.Graphics.DrawString("选择采样点后，可查看该时刻的鸡舍平面设备状态。", Font, brush, new PointF(16, 16));
+            e.Graphics.DrawString("选择采样点后，可查看该时刻档位下的进风口与风机分区状态。", Font, brush, new PointF(16, 16));
+            AutoScrollMinSize = Size.Empty;
             return;
         }
 
-        var houseRect = new RectangleF(36, 42, Math.Max(280, Width - 72), Math.Max(220, Height - 72));
-        using var houseBrush = new SolidBrush(Color.FromArgb(252, 247, 238));
-        using var housePen = new Pen(Color.FromArgb(188, 175, 159), 2f);
-        using var gridPen = new Pen(Color.FromArgb(232, 224, 211), 1f);
-        using var labelBrush = new SolidBrush(Color.FromArgb(92, 74, 58));
-        using var titleFont = new Font(Font.FontFamily, 9.5f, FontStyle.Bold);
-        using var labelFont = new Font(Font.FontFamily, 8.0f, FontStyle.Regular);
-        using var housePath = DrawingHelpers.CreateRoundedRectangle(houseRect, 18f);
-        e.Graphics.FillPath(houseBrush, housePath);
-        e.Graphics.DrawPath(housePen, housePath);
-
-        var topLane = new RectangleF(houseRect.Left + 18, houseRect.Top + 18, houseRect.Width - 36, 26);
-        var bottomLane = new RectangleF(houseRect.Left + 18, houseRect.Bottom - 44, houseRect.Width - 36, 26);
-        var fanArea = new RectangleF(houseRect.Left + 18, houseRect.Top + 72, houseRect.Width - 36, houseRect.Height - 144);
-
-        e.Graphics.DrawLine(gridPen, houseRect.Left + 18, houseRect.Top + 56, houseRect.Right - 18, houseRect.Top + 56);
-        e.Graphics.DrawLine(gridPen, houseRect.Left + 18, houseRect.Bottom - 56, houseRect.Right - 18, houseRect.Bottom - 56);
-        e.Graphics.DrawString("上侧进风口", titleFont, labelBrush, new PointF(houseRect.Left + 12, houseRect.Top + 2));
-        e.Graphics.DrawString("下侧进风口", titleFont, labelBrush, new PointF(houseRect.Left + 12, houseRect.Bottom - 64));
-        e.Graphics.DrawString("中部风机组", titleFont, labelBrush, new PointF(houseRect.Left + 12, houseRect.Top + 58));
-
-        var inlets = _sample.EquipmentStates.Where(item => item.Kind == EcsEquipmentKind.AirInlet).OrderBy(item => item.DisplayOrder).ToList();
-        DrawInletLane(e.Graphics, topLane, inlets.Take(4).ToList(), true);
-        DrawInletLane(e.Graphics, bottomLane, inlets.Skip(4).Take(4).ToList(), false);
-
-        DrawFanCategoryTracks(e.Graphics, fanArea, labelFont);
-    }
-
-    private void DrawInletLane(Graphics graphics, RectangleF area, IReadOnlyList<EcsEquipmentState> states, bool top)
-    {
-        const int slotCount = 4;
-        const float gap = 10f;
-        var slotWidth = (area.Width - ((slotCount - 1) * gap)) / slotCount;
-        for (var slot = 0; slot < slotCount; slot++)
+        var zoneData = new[]
         {
-            var rect = new RectangleF(area.Left + (slot * (slotWidth + gap)), area.Top, slotWidth, area.Height);
-            DrawInletSlot(graphics, rect, slot < states.Count ? states[slot] : null, top, slot + 1);
-        }
-    }
-
-    private void DrawInletSlot(Graphics graphics, RectangleF rect, EcsEquipmentState? item, bool top, int index)
-    {
-        var baseColor = Color.FromArgb(50, 134, 168);
-        var active = item?.IsActive == true;
-        var selected = item?.IsSelected == true;
-        var glow = active ? 0.55f + (MathF.Sin(_phase) * 0.2f) : 0.16f;
-        using var fillBrush = new SolidBrush(Color.FromArgb((int)(255 * glow), baseColor));
-        using var borderPen = new Pen(selected ? baseColor : Color.FromArgb(190, 184, 176), active ? 2f : 1f);
-        using var textBrush = new SolidBrush(Color.FromArgb(74, 58, 44));
-        using var subBrush = new SolidBrush(Color.FromArgb(116, 100, 85));
-        using var path = DrawingHelpers.CreateRoundedRectangle(rect, 8f);
-        graphics.FillPath(fillBrush, path);
-        graphics.DrawPath(borderPen, path);
-
-        var label = item?.Name ?? $"进风口{index:00}";
-        var value = item is null ? "--" : $"{item.OutputPercent:F0}%";
-        var status = item is null ? "空槽" : active ? "开启" : selected ? "待开" : "未开";
-        graphics.DrawString(label, new Font(Font.FontFamily, 7.2f, FontStyle.Bold), textBrush, new RectangleF(rect.Left + 6, top ? rect.Bottom + 2 : rect.Top - 14, rect.Width - 12, 12));
-        graphics.DrawString(value, new Font(Font.FontFamily, 7.1f, FontStyle.Bold), textBrush, new RectangleF(rect.Left + 6, rect.Top + 3, rect.Width - 12, 11));
-        graphics.DrawString(status, new Font(Font.FontFamily, 6.5f, FontStyle.Regular), subBrush, new RectangleF(rect.Left + 6, rect.Top + 13, rect.Width - 12, 10));
-    }
-
-    private void DrawFanCategoryTracks(Graphics graphics, RectangleF area, Font labelFont)
-    {
-        var tracks = new[]
-        {
-            new FanTrack("常开", 6),
-            new FanTrack("关闭", 8),
-            new FanTrack("交替", 4),
-            new FanTrack("循环", 4),
-            new FanTrack("变频", 4)
+            new ZoneLayout("常开区", "定频风机持续运行", ResolveCategoryStates("常开"), false),
+            new ZoneLayout("交替区", "按交替槽位轮换运行", ResolveCategoryStates("交替"), false),
+            new ZoneLayout("循环区", "按周期剩余 ON 时间参与排程", ResolveCategoryStates("循环"), false),
+            new ZoneLayout("变频区", "显示名称与当前频率", ResolveCategoryStates("变频"), true),
+            new ZoneLayout("关闭区", "当前档位未使用的定频风机组", ResolveCategoryStates("关闭"), false)
         };
 
-        var rowHeight = area.Height / tracks.Length;
-        foreach (var (track, rowIndex) in tracks.Select((track, rowIndex) => (track, rowIndex)))
-        {
-            var rowTop = area.Top + (rowIndex * rowHeight);
-            using var labelBrush = new SolidBrush(Color.FromArgb(92, 74, 58));
-            graphics.DrawString(track.Label, labelFont, labelBrush, new PointF(area.Left, rowTop + 4));
+        var contentWidth = Math.Max(280, ClientSize.Width - 40);
+        var inletsHeight = 54f;
+        var topRowHeight = Math.Max(
+            CalculateZoneHeight(zoneData[0].Items.Count, contentWidth / 2f - 18f, false),
+            CalculateZoneHeight(zoneData[1].Items.Count, contentWidth / 2f - 18f, false));
+        var secondRowHeight = CalculateZoneHeight(zoneData[2].Items.Count, contentWidth - 24f, true);
+        var bottomRowHeight = CalculateZoneHeight(zoneData[3].Items.Count, contentWidth - 24f, false);
+        var closeHeight = CalculateZoneHeight(zoneData[4].Items.Count, contentWidth - 24f, false);
+        var canvasHeight = 16f + 26f + 18f + inletsHeight + 10f + topRowHeight + 10f + secondRowHeight + 10f + bottomRowHeight + 10f + closeHeight + 14f;
+        AutoScrollMinSize = new Size(0, (int)Math.Ceiling(canvasHeight + 20f));
 
-            var items = ResolveCategoryStates(track.Label).Take(track.SlotCount).ToList();
-            var rowArea = new RectangleF(area.Left + 72, rowTop + 2, area.Width - 72, rowHeight - 6);
-            DrawFixedFanRow(graphics, rowArea, items, track.Label, track.SlotCount);
-        }
+        var canvas = new RectangleF(20, 16, contentWidth, Math.Max(220, canvasHeight));
+        using var canvasBrush = new SolidBrush(Color.FromArgb(252, 247, 238));
+        using var canvasPen = new Pen(Color.FromArgb(188, 175, 159), 1.6f);
+        using var canvasPath = DrawingHelpers.CreateRoundedRectangle(canvas, 18f);
+        e.Graphics.FillPath(canvasBrush, canvasPath);
+        e.Graphics.DrawPath(canvasPen, canvasPath);
+
+        using var titleBrush = new SolidBrush(Color.FromArgb(92, 74, 58));
+        using var titleFont = new Font(Font.FontFamily, 10f, FontStyle.Bold);
+        using var hintFont = new Font(Font.FontFamily, 8f, FontStyle.Regular);
+        var header = $"档位={_sample.Level}  请求={_sample.RequestedLevel}  动作={UiText.TranslateAction(_sample.DynamicLevelAction)}  模式={UiText.TranslateMode(_sample.Mode)}";
+        e.Graphics.DrawString(header, titleFont, titleBrush, new PointF(canvas.Left + 14, canvas.Top + 10));
+        e.Graphics.DrawString("按当前采样点的控制角色重排风机组，关闭风机由 22 个定频风机全集减去已分配角色自动得出。", hintFont, titleBrush, new PointF(canvas.Left + 14, canvas.Top + 30));
+
+        var inletsArea = new RectangleF(canvas.Left + 12, canvas.Top + 52, canvas.Width - 24, inletsHeight);
+        DrawInletSummary(e.Graphics, inletsArea);
+
+        var zonesTop = inletsArea.Bottom + 10;
+        var gap = 10f;
+        var halfWidth = (canvas.Width - 12 - (gap * 3)) / 2f;
+
+        var left = canvas.Left + 12;
+        var right = left + halfWidth + gap;
+        var top = zonesTop;
+        var middle = top + topRowHeight + gap;
+        var bottom = middle + secondRowHeight + gap;
+
+        DrawZone(
+            e.Graphics,
+            new RectangleF(left, top, halfWidth, topRowHeight),
+            zoneData[0]);
+        DrawZone(
+            e.Graphics,
+            new RectangleF(right, top, halfWidth, topRowHeight),
+            zoneData[1]);
+        DrawZone(
+            e.Graphics,
+            new RectangleF(left, middle, (halfWidth * 2f) + gap, secondRowHeight),
+            zoneData[2]);
+        DrawZone(
+            e.Graphics,
+            new RectangleF(left, bottom, (halfWidth * 2f) + gap, bottomRowHeight),
+            zoneData[3]);
+        DrawZone(
+            e.Graphics,
+            new RectangleF(left, bottom + bottomRowHeight + gap, (halfWidth * 2f) + gap, closeHeight),
+            zoneData[4]);
     }
 
     private IReadOnlyList<EcsEquipmentState> ResolveCategoryStates(string category)
@@ -882,52 +870,164 @@ internal sealed class BarnLayoutPanel : Panel
         return Array.Empty<EcsEquipmentState>();
     }
 
-    private void DrawFixedFanRow(Graphics graphics, RectangleF area, IReadOnlyList<EcsEquipmentState> items, string category, int slotCount)
+    private void DrawInletSummary(Graphics graphics, RectangleF area)
     {
-        const float gap = 8f;
-        var slotWidth = (area.Width - ((slotCount - 1) * gap)) / slotCount;
-        for (var slot = 0; slot < slotCount; slot++)
+        using var zoneBrush = new SolidBrush(Color.FromArgb(255, 251, 245));
+        using var zonePen = new Pen(Color.FromArgb(218, 208, 193), 1f);
+        using var zonePath = DrawingHelpers.CreateRoundedRectangle(area, 14f);
+        graphics.FillPath(zoneBrush, zonePath);
+        graphics.DrawPath(zonePen, zonePath);
+
+        using var titleBrush = new SolidBrush(Color.FromArgb(92, 74, 58));
+        using var titleFont = new Font(Font.FontFamily, 8.8f, FontStyle.Bold);
+        using var textFont = new Font(Font.FontFamily, 7.2f, FontStyle.Regular);
+        graphics.DrawString("进风口状态", titleFont, titleBrush, new PointF(area.Left + 10, area.Top + 8));
+
+        var inlets = _sample!.EquipmentStates
+            .Where(item => item.Kind == EcsEquipmentKind.AirInlet)
+            .OrderBy(item => item.DisplayOrder)
+            .ToList();
+
+        const float tileWidth = 80f;
+        const float tileHeight = 26f;
+        const float gap = 6f;
+        var tileTop = area.Top + 24f;
+        for (var index = 0; index < 8; index++)
         {
-            var rect = new RectangleF(area.Left + (slot * (slotWidth + gap)), area.Top, slotWidth, area.Height);
-            DrawFanSlot(graphics, rect, slot < items.Count ? items[slot] : null, category, slot + 1);
+            var rect = new RectangleF(area.Left + 10 + (index * (tileWidth + gap)), tileTop, tileWidth, tileHeight);
+            DrawInletTile(graphics, rect, index < inlets.Count ? inlets[index] : null, index + 1, textFont);
         }
     }
 
-    private void DrawFanSlot(Graphics graphics, RectangleF rect, EcsEquipmentState? item, string category, int index)
+    private void DrawInletTile(Graphics graphics, RectangleF rect, EcsEquipmentState? item, int index, Font textFont)
     {
-        var baseColor = GetCategoryColor(category);
         var active = item?.IsActive == true;
         var selected = item?.IsSelected == true;
-        var glow = active ? 0.55f + (MathF.Sin(_phase) * 0.2f) : 0.12f;
-        using var fillBrush = new SolidBrush(Color.FromArgb((int)(255 * glow), baseColor));
-        using var borderPen = new Pen(selected ? baseColor : Color.FromArgb(190, 184, 176), active ? 2f : 1f);
-        using var textBrush = new SolidBrush(Color.FromArgb(74, 58, 44));
-        using var detailBrush = new SolidBrush(Color.FromArgb(116, 100, 85));
-        using var path = DrawingHelpers.CreateRoundedRectangle(rect, 12f);
+        var color = Color.FromArgb(50, 134, 168);
+        var alpha = active ? (int)(170 + (MathF.Sin(_phase) * 35f)) : selected ? 92 : 52;
+        using var fillBrush = new SolidBrush(Color.FromArgb(Math.Clamp(alpha, 32, 220), color));
+        using var borderPen = new Pen(selected ? color : Color.FromArgb(191, 182, 170), active ? 1.8f : 1f);
+        using var textBrush = new SolidBrush(Color.FromArgb(68, 54, 42));
+        using var path = DrawingHelpers.CreateRoundedRectangle(rect, 8f);
         graphics.FillPath(fillBrush, path);
         graphics.DrawPath(borderPen, path);
 
-        var name = item?.Name ?? $"{category}{index:00}";
-        var percent = category == "变频"
-            ? item is null ? "--" : $"{item.OutputPercent:F0}Hz"
-            : item is null ? "--" : $"{item.OutputPercent:F0}%";
-        var status = item is null ? "空槽" : active ? "运行" : selected ? "待命" : "未选";
-        graphics.DrawString(name, new Font(Font.FontFamily, 7.2f, FontStyle.Bold), textBrush, new RectangleF(rect.Left + 6, rect.Top + 5, rect.Width - 12, 12));
-        graphics.DrawString(percent, new Font(Font.FontFamily, 7.0f, FontStyle.Bold), textBrush, new RectangleF(rect.Left + 6, rect.Top + 18, rect.Width - 12, 12));
-        graphics.DrawString(item?.Detail ?? status, new Font(Font.FontFamily, 6.3f, FontStyle.Regular), detailBrush, new RectangleF(rect.Left + 6, rect.Top + 30, rect.Width - 12, 10));
+        var name = item?.Name ?? $"进风口{index:00}";
+        var state = item is null ? "空" : active ? "开" : selected ? "待" : "关";
+        var value = item is null ? "--" : $"{item.OutputPercent:F0}%";
+        graphics.DrawString(name, textFont, textBrush, new RectangleF(rect.Left + 4, rect.Top + 3, rect.Width - 8, 10));
+        graphics.DrawString($"{state} {value}", textFont, textBrush, new RectangleF(rect.Left + 4, rect.Top + 13, rect.Width - 8, 10));
+    }
+
+    private void DrawZone(Graphics graphics, RectangleF area, ZoneLayout zone)
+    {
+        using var zoneBrush = new SolidBrush(Color.FromArgb(255, 251, 245));
+        using var zonePen = new Pen(Color.FromArgb(218, 208, 193), 1f);
+        using var titleBrush = new SolidBrush(Color.FromArgb(92, 74, 58));
+        using var titleFont = new Font(Font.FontFamily, 8.8f, FontStyle.Bold);
+        using var hintFont = new Font(Font.FontFamily, 7.1f, FontStyle.Regular);
+        using var zonePath = DrawingHelpers.CreateRoundedRectangle(area, 14f);
+        graphics.FillPath(zoneBrush, zonePath);
+        graphics.DrawPath(zonePen, zonePath);
+
+        graphics.DrawString($"{zone.Title}  {zone.Items.Count}", titleFont, titleBrush, new PointF(area.Left + 10, area.Top + 8));
+        graphics.DrawString(zone.Hint, hintFont, titleBrush, new PointF(area.Left + 10, area.Top + 24));
+
+        var content = new RectangleF(area.Left + 8, area.Top + 42, area.Width - 16, area.Height - 50);
+        DrawEquipmentTiles(graphics, content, zone.Items, zone.Title, zone.VariableZone);
+    }
+
+    private void DrawEquipmentTiles(Graphics graphics, RectangleF area, IReadOnlyList<EcsEquipmentState> items, string categoryTitle, bool variableZone)
+    {
+        if (items.Count == 0)
+        {
+            using var emptyBrush = new SolidBrush(Color.FromArgb(145, 132, 119));
+            using var emptyFont = new Font(Font.FontFamily, 7.2f, FontStyle.Italic);
+            graphics.DrawString("当前无设备", emptyFont, emptyBrush, new PointF(area.Left + 4, area.Top + 4));
+            return;
+        }
+
+        const float tileWidth = 92f;
+        const float tileHeight = 44f;
+        const float gap = 6f;
+        var columns = Math.Max(1, (int)((area.Width + gap) / (tileWidth + gap)));
+        for (var index = 0; index < items.Count; index++)
+        {
+            var row = index / columns;
+            var column = index % columns;
+            var rect = new RectangleF(area.Left + (column * (tileWidth + gap)), area.Top + (row * (tileHeight + gap)), tileWidth, tileHeight);
+            DrawFanTile(graphics, rect, items[index], categoryTitle, variableZone);
+        }
+    }
+
+    private void DrawFanTile(Graphics graphics, RectangleF rect, EcsEquipmentState item, string categoryTitle, bool variableZone)
+    {
+        var baseColor = GetCategoryColor(categoryTitle);
+        var active = item.IsActive;
+        var selected = item.IsSelected;
+        var alpha = active ? (int)(165 + (MathF.Sin(_phase) * 40f)) : selected ? 96 : 44;
+        using var fillBrush = new SolidBrush(Color.FromArgb(Math.Clamp(alpha, 32, 220), baseColor));
+        using var borderPen = new Pen(selected ? baseColor : Color.FromArgb(190, 184, 176), active ? 1.8f : 1f);
+        using var textBrush = new SolidBrush(Color.FromArgb(74, 58, 44));
+        using var detailBrush = new SolidBrush(Color.FromArgb(116, 100, 85));
+        using var nameFont = new Font(Font.FontFamily, 7.1f, FontStyle.Bold);
+        using var valueFont = new Font(Font.FontFamily, 7.0f, FontStyle.Bold);
+        using var detailFont = new Font(Font.FontFamily, 6.3f, FontStyle.Regular);
+        using var path = DrawingHelpers.CreateRoundedRectangle(rect, 10f);
+        graphics.FillPath(fillBrush, path);
+        graphics.DrawPath(borderPen, path);
+
+        var value = variableZone ? $"{item.OutputPercent:F0} Hz" : $"{item.OutputPercent:F0}%";
+        var state = variableZone
+            ? (item.OutputPercent > 0 ? "运行" : "待机")
+            : active ? "运行" : selected ? "待命" : "关闭";
+        if (categoryTitle == "关闭区")
+        {
+            state = "关闭";
+            value = "0%";
+        }
+
+        graphics.DrawString(item.Name, nameFont, textBrush, new RectangleF(rect.Left + 5, rect.Top + 4, rect.Width - 10, 11));
+        graphics.DrawString($"{state}  {value}", valueFont, textBrush, new RectangleF(rect.Left + 5, rect.Top + 18, rect.Width - 10, 11));
+        graphics.DrawString(TrimDetail(item.Detail, variableZone), detailFont, detailBrush, new RectangleF(rect.Left + 5, rect.Top + 30, rect.Width - 10, 10));
+    }
+
+    private static string TrimDetail(string detail, bool variableZone)
+    {
+        if (string.IsNullOrWhiteSpace(detail))
+        {
+            return variableZone ? "频率跟随风量" : "按当前档位输出";
+        }
+
+        return detail.Length <= 14 ? detail : $"{detail[..14]}...";
+    }
+
+    private static float CalculateZoneHeight(int itemCount, float zoneWidth, bool variableZone)
+    {
+        const float tileWidth = 92f;
+        const float tileHeight = 44f;
+        const float gap = 6f;
+        const float headerHeight = 50f;
+        const float paddingBottom = 8f;
+
+        var columns = Math.Max(1, (int)(((zoneWidth - 16f) + gap) / (tileWidth + gap)));
+        var rows = Math.Max(1, (int)Math.Ceiling(itemCount / (double)columns));
+        var bodyHeight = (rows * tileHeight) + ((rows - 1) * gap);
+        var minHeight = variableZone ? 100f : 118f;
+        return Math.Max(minHeight, headerHeight + bodyHeight + paddingBottom);
     }
 
     private static Color GetCategoryColor(string category) => category switch
     {
-        "常开" => Color.FromArgb(59, 127, 87),
-        "循环" => Color.FromArgb(188, 126, 33),
-        "交替" => Color.FromArgb(145, 81, 168),
-        "关闭" => Color.FromArgb(148, 149, 151),
-        "变频" => Color.FromArgb(204, 92, 53),
+        "常开区" or "常开" => Color.FromArgb(59, 127, 87),
+        "循环区" or "循环" => Color.FromArgb(188, 126, 33),
+        "交替区" or "交替" => Color.FromArgb(145, 81, 168),
+        "关闭区" or "关闭" => Color.FromArgb(148, 149, 151),
+        "变频区" or "变频" => Color.FromArgb(204, 92, 53),
         _ => Color.FromArgb(50, 134, 168)
     };
 
-    private sealed record FanTrack(string Label, int SlotCount);
+    private sealed record ZoneLayout(string Title, string Hint, IReadOnlyList<EcsEquipmentState> Items, bool VariableZone);
 }
 
 internal static class DrawingHelpers
