@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Awing.EnvironmentControl.Domain">
+      <HintPath>..\..\src\Awing.EnvironmentControl.Domain\bin\Debug\net9.0\Awing.EnvironmentControl.Domain.dll</HintPath>
+    </Reference>
+    <Reference Include="Awing.EnvironmentControl.Infrastructure">
+      <HintPath>..\..\src\Awing.EnvironmentControl.Infrastructure\bin\Debug\net9.0\Awing.EnvironmentControl.Infrastructure.dll</HintPath>
+    </Reference>
+    <Reference Include="LiteDB">
+      <HintPath>..\..\.nuget\packages\litedb\5.0.21\lib\netstandard2.0\LiteDB.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

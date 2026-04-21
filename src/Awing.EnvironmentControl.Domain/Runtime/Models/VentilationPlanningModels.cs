@@ -239,7 +239,8 @@ public sealed class VentilationDecision
 
 /// <summary>
 /// 规划层产出的原子命令。
-/// 后续执行层/可视化统一消费这一层，而不是直接操作 Decision。
+/// 后续执行调度层/事件流/可视化统一消费这一层，而不是直接操作 Decision。
+/// 设计上它既是规划结果，也是执行时钟的最小派发单元。
 /// </summary>
 public sealed class ControlCommand
 {

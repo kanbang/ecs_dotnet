@@ -8,6 +8,7 @@ namespace Awing.EnvironmentControl.App.Views;
 public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _simulationTimer;
+    private readonly DispatcherTimer _instructionTimer;
     private DateTimeOffset _lastSimulationTickUtc;
     private SimulationTimelineWindow? _timelineWindow;
 
@@ -20,6 +21,12 @@ public partial class MainWindow : Window
             Interval = TimeSpan.FromMilliseconds(100)
         };
         _simulationTimer.Tick += SimulationTimer_Tick;
+
+        _instructionTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(20)
+        };
+        _instructionTimer.Tick += InstructionTimer_Tick;
     }
 
     private void RefreshScenario_Click(object? sender, RoutedEventArgs e)
@@ -96,11 +103,13 @@ public partial class MainWindow : Window
         vm.SimulationWorkbench.Start();
         _lastSimulationTickUtc = DateTimeOffset.UtcNow;
         _simulationTimer.Start();
+        _instructionTimer.Start();
     }
 
     private void PauseSimulation_Click(object? sender, RoutedEventArgs e)
     {
         _simulationTimer.Stop();
+        _instructionTimer.Stop();
 
         if (DataContext is MainWindowViewModel vm)
         {
@@ -111,6 +120,7 @@ public partial class MainWindow : Window
     private void ResetSimulation_Click(object? sender, RoutedEventArgs e)
     {
         _simulationTimer.Stop();
+        _instructionTimer.Stop();
 
         if (DataContext is MainWindowViewModel vm)
         {
@@ -209,5 +219,15 @@ public partial class MainWindow : Window
             : now - _lastSimulationTickUtc;
         _lastSimulationTickUtc = now;
         vm.SimulationWorkbench.Advance(elapsed);
+    }
+
+    private void InstructionTimer_Tick(object? sender, EventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm)
+        {
+            return;
+        }
+
+        vm.SimulationWorkbench.AdvanceInstructionDisplay(DateTimeOffset.UtcNow);
     }
 }

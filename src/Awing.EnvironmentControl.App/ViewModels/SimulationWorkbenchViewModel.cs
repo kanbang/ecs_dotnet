@@ -31,6 +31,10 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private double _timelineZoom;
     private bool _autoScrollEnabled;
     private double _carryOverSteps;
+    private DateTimeOffset? _executionClockTime;
+    private DateTimeOffset? _executionAnchorUtc;
+    private DateTimeOffset? _executionAnchorTime;
+    private SimulationInstructionEquipmentFilter _selectedInstructionEquipment = SimulationInstructionEquipmentFilter.CreateAll();
     private string _sessionSummary = string.Empty;
     private string _viewportSummary = string.Empty;
     private string _timelineRangeLabel = string.Empty;
@@ -428,13 +432,35 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
     public ObservableCollection<SimulationKeyValueRowViewModel> SummaryRows { get; } = [];
     public ObservableCollection<SimulationEventRowViewModel> EventRows { get; } = [];
+    public ObservableCollection<SimulationInstructionLogRowViewModel> InstructionRows { get; } = [];
+    public ObservableCollection<SimulationInstructionEquipmentFilter> InstructionEquipmentFilters { get; } =
+    [
+        SimulationInstructionEquipmentFilter.CreateAll()
+    ];
 
     public bool IsRunning => _session.Status == EnvironmentSimulationStatus.Running;
     public bool IsStopped => _session.Status == EnvironmentSimulationStatus.Stopped;
 
+    public SimulationInstructionEquipmentFilter SelectedInstructionEquipment
+    {
+        get => _selectedInstructionEquipment;
+        set
+        {
+            if (!SetProperty(ref _selectedInstructionEquipment, value ?? SimulationInstructionEquipmentFilter.CreateAll()))
+            {
+                return;
+            }
+
+            Replace(InstructionRows, BuildInstructionRows(_session.DispatchedCommands, _selectedInstructionEquipment.Key));
+        }
+    }
+
     public void Start()
     {
+        EnsureSessionOptions();
+
         _session.Status = EnvironmentSimulationStatus.Running;
+        ResetExecutionAnchor(DateTimeOffset.UtcNow);
         RaiseSessionFlags();
         RebuildProjection();
     }
@@ -442,6 +468,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     public void Pause()
     {
         _session.Status = EnvironmentSimulationStatus.Paused;
+        ClearExecutionAnchor();
         RaiseSessionFlags();
         RebuildProjection();
     }
@@ -449,6 +476,8 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     public void Reset()
     {
         _carryOverSteps = 0;
+        _executionClockTime = null;
+        ClearExecutionAnchor();
         ApplyDefaultTestOverrides();
         _session = CreateSession(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
         RaiseSessionFlags();
@@ -506,6 +535,13 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     {
         EnsureSessionOptions();
         _engine.Step(_session);
+        if (_executionClockTime is null && _session.LastTickResult is not null)
+        {
+            _executionClockTime = _session.LastTickResult.Timestamp;
+        }
+
+        DispatchInstructionsUpTo(_session.TimeSource.CurrentTime);
+        ClearExecutionAnchor();
         _session.Status = EnvironmentSimulationStatus.Paused;
         RaiseSessionFlags();
         RebuildProjection();
@@ -538,6 +574,40 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         }
 
         RebuildProjection();
+    }
+
+    public void AdvanceInstructionDisplay(DateTimeOffset utcNow)
+    {
+        if (_session.Status != EnvironmentSimulationStatus.Running)
+        {
+            return;
+        }
+
+        if (_executionClockTime is null)
+        {
+            _executionClockTime = _session.LastTickResult?.Timestamp ?? _session.Options.StartTime;
+        }
+
+        if (_executionAnchorUtc is null || _executionAnchorTime is null)
+        {
+            ResetExecutionAnchor(utcNow);
+        }
+
+        var elapsed = utcNow - _executionAnchorUtc!.Value;
+        if (elapsed <= TimeSpan.Zero)
+        {
+            return;
+        }
+
+        var targetTime = _executionAnchorTime!.Value.AddSeconds(elapsed.TotalSeconds * PlaybackSpeed);
+        if (targetTime <= _executionClockTime.Value)
+        {
+            return;
+        }
+
+        DispatchInstructionsUpTo(targetTime);
+        _executionClockTime = targetTime;
+        Replace(SummaryRows, BuildSummaryRows(_session.LastTickResult, _session.TimeSource.CurrentTime));
     }
 
     public void ZoomIn() => TimelineZoom += 1;
@@ -683,11 +753,12 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
         Replace(SummaryRows, BuildSummaryRows(tick, now));
         Replace(EventRows, BuildEventRows(history));
+        RefreshInstructionLog();
         UpdateEnvironmentStatus(tick, now);
 
         SessionSummary = tick is null
             ? $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，尚未生成规划。可先应用快捷场景，再单步推进或启动模拟。"
-            : $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，步长 {SimulationStepSeconds}s，倍速 {PlaybackSpeed:0.##}x，预规划 {PlanningCycleCount} 个周期，历史 {history.Count} 条，当前场景 {ActiveQuickScenarioTitle}，漂移模板 {ActiveSignalPresetTitle}。";
+            : $"状态 {_session.Status}，模拟时间 {now:yyyy-MM-dd HH:mm:ss}，步长 {SimulationStepSeconds}s，倍速 {PlaybackSpeed:0.##}x，预规划 {PlanningCycleCount} 个周期，历史 {history.Count} 条，已显示指令 {_session.DispatchedCommands.Count} 条，当前场景 {ActiveQuickScenarioTitle}，漂移模板 {ActiveSignalPresetTitle}。";
 
         if (resetViewport || _lastCenteredTime is null || AutoScrollEnabled)
         {
@@ -1157,23 +1228,32 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
     private IReadOnlyList<SimulationKeyValueRowViewModel> BuildSummaryRows(EnvironmentControlTickResult? tick, DateTimeOffset now)
     {
+        var executionNow = _executionClockTime ?? tick?.Timestamp ?? now;
+        var remainingCommands = Math.Max(_session.CommandScheduleState.Commands.Count - _session.CommandScheduleState.NextCommandIndex, 0);
+        var nextCommand = _session.CommandScheduleState.NextCommandIndex >= 0
+            && _session.CommandScheduleState.NextCommandIndex < _session.CommandScheduleState.Commands.Count
+                ? _session.CommandScheduleState.Commands[_session.CommandScheduleState.NextCommandIndex]
+                : null;
+
         if (tick is null)
         {
             return
             [
-                new SimulationKeyValueRowViewModel("当前时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
+                new SimulationKeyValueRowViewModel("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
+                new SimulationKeyValueRowViewModel("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
                 new SimulationKeyValueRowViewModel("状态", _session.Status.ToString()),
                 new SimulationKeyValueRowViewModel("说明", "尚未生成 Tick，可以先单步推进或启动模拟。"),
+                new SimulationKeyValueRowViewModel("待执行命令", remainingCommands.ToString()),
                 new SimulationKeyValueRowViewModel("动态漂移", SignalInput.BuildRateSummary())
             ];
         }
 
         var cycle = tick.CurrentCycle;
-        var upcomingCommands = tick.Commands.Count(command => command.Timestamp >= now);
 
         return
         [
-            new SimulationKeyValueRowViewModel("当前时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
+            new SimulationKeyValueRowViewModel("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
+            new SimulationKeyValueRowViewModel("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
             new SimulationKeyValueRowViewModel("状态", _session.Status.ToString()),
             new SimulationKeyValueRowViewModel("目标温度", FormatNumber(tick.Context.TargetTemperature)),
             new SimulationKeyValueRowViewModel("舒适温度", FormatNumber(tick.Context.ComfortTemperature)),
@@ -1193,7 +1273,9 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             new SimulationKeyValueRowViewModel("过渡最大风量", FormatNumber(tick.Context.TransitionalMaxAirVolume)),
             new SimulationKeyValueRowViewModel("最小通风基准", FormatNumber(tick.Context.MinimumVentilationBase)),
             new SimulationKeyValueRowViewModel("延时状态", DescribeTransitionDelay(tick)),
-            new SimulationKeyValueRowViewModel("未来命令数", upcomingCommands.ToString()),
+            new SimulationKeyValueRowViewModel("待执行命令", remainingCommands.ToString()),
+            new SimulationKeyValueRowViewModel("下条指令", nextCommand is null ? "-" : $"{nextCommand.Timestamp:HH:mm:ss.fff} {FormatCommandLabel(nextCommand)}"),
+            new SimulationKeyValueRowViewModel("已显示指令", _session.DispatchedCommands.Count.ToString()),
             new SimulationKeyValueRowViewModel("动态漂移", SignalInput.BuildRateSummary()),
             new SimulationKeyValueRowViewModel("原因", tick.Reason ?? "-")
         ];
@@ -1210,6 +1292,73 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 item.Label ?? "-",
                 item.Details ?? "-"))
             .ToList();
+
+    private void RefreshInstructionLog()
+    {
+        Replace(InstructionEquipmentFilters, BuildInstructionEquipmentFilters(_session.DispatchedCommands));
+        if (!InstructionEquipmentFilters.Any(item => string.Equals(item.Key, _selectedInstructionEquipment.Key, StringComparison.Ordinal)))
+        {
+            _selectedInstructionEquipment = InstructionEquipmentFilters[0];
+            OnPropertyChanged(nameof(SelectedInstructionEquipment));
+        }
+
+        Replace(InstructionRows, BuildInstructionRows(_session.DispatchedCommands, _selectedInstructionEquipment.Key));
+    }
+
+    private static IReadOnlyList<SimulationInstructionEquipmentFilter> BuildInstructionEquipmentFilters(IReadOnlyList<ControlCommand> commands)
+    {
+        var filters = new List<SimulationInstructionEquipmentFilter>
+        {
+            SimulationInstructionEquipmentFilter.CreateAll()
+        };
+
+        filters.AddRange(commands
+            .Select(command => new SimulationInstructionEquipmentFilter(
+                Key: FormatEquipmentFilterKey(command),
+                Title: FormatEquipmentDisplay(command)))
+            .DistinctBy(item => item.Key)
+            .OrderBy(item => item.Title, StringComparer.OrdinalIgnoreCase));
+
+        return filters;
+    }
+
+    private static IReadOnlyList<SimulationInstructionLogRowViewModel> BuildInstructionRows(
+        IReadOnlyList<ControlCommand> commands,
+        string selectedFilter)
+    {
+        var filteredCommands = commands
+            .Where(command => MatchesInstructionFilter(command, selectedFilter))
+            .OrderByDescending(item => item.Timestamp)
+            .ThenByDescending(item => item.CycleSequence)
+            .Take(60)
+            .ToList();
+
+        var rows = new List<SimulationInstructionLogRowViewModel>(filteredCommands.Count + 8);
+        var latest = filteredCommands.FirstOrDefault();
+
+        foreach (var cycleGroup in filteredCommands.GroupBy(BuildCycleGroupKey))
+        {
+            rows.Add(new SimulationInstructionGroupRowViewModel(
+                cycleGroup.First().CycleSequence > 0 ? $"周期 #{cycleGroup.First().CycleSequence}" : "未归属周期",
+                $"{cycleGroup.Count()} 条指令"));
+
+            foreach (var command in cycleGroup)
+            {
+                var isLatest = ReferenceEquals(command, latest);
+                rows.Add(new SimulationInstructionEntryRowViewModel(
+                    command.Timestamp.ToString("HH:mm:ss.fff"),
+                    FormatEquipmentDisplay(command),
+                    FormatCommandAction(command),
+                    FormatCommandValue(command),
+                    command.CycleSequence > 0 ? $"#{command.CycleSequence}" : "-",
+                    command.Reason ?? "-",
+                    isLatest,
+                    isLatest ? "#FFF4CC" : "#FFFFFFFF"));
+            }
+        }
+
+        return rows;
+    }
 
     private static StepLineSeries<DateTimePoint> BuildStepSeries(string name, IReadOnlyList<DateTimePoint> values, SKColor color) =>
         new()
@@ -1236,6 +1385,81 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             YToolTipLabelFormatter = point => $"{name} {point.Coordinate.PrimaryValue:0.##}",
             AnimationsSpeed = TimeSpan.Zero
         };
+
+    private void DispatchInstructionsUpTo(DateTimeOffset targetTime)
+    {
+        var dueCommands = _engine.AdvanceExecution(_session, targetTime);
+        if (dueCommands.Count == 0)
+        {
+            return;
+        }
+
+        RefreshInstructionLog();
+    }
+
+    private void ResetExecutionAnchor(DateTimeOffset utcNow)
+    {
+        _executionClockTime ??= _session.LastTickResult?.Timestamp ?? _session.Options.StartTime;
+        _executionAnchorUtc = utcNow;
+        _executionAnchorTime = _executionClockTime;
+    }
+
+    private void ClearExecutionAnchor()
+    {
+        _executionAnchorUtc = null;
+        _executionAnchorTime = null;
+    }
+
+    private static string FormatEquipmentDisplay(ControlCommand command) =>
+        string.IsNullOrWhiteSpace(command.EquipmentId)
+            ? command.EquipmentType.ToString()
+            : $"{FormatEquipmentType(command.EquipmentType)} / {command.EquipmentId}";
+
+    private static string FormatEquipmentFilterKey(ControlCommand command) =>
+        $"{(int)command.EquipmentType}:{command.EquipmentId}";
+
+    private static bool MatchesInstructionFilter(ControlCommand command, string selectedFilter) =>
+        string.IsNullOrWhiteSpace(selectedFilter)
+        || string.Equals(selectedFilter, SimulationInstructionEquipmentFilter.AllKey, StringComparison.Ordinal)
+        || string.Equals(selectedFilter, FormatEquipmentFilterKey(command), StringComparison.Ordinal);
+
+    private static string BuildCycleGroupKey(ControlCommand command) =>
+        command.CycleSequence > 0 ? $"Cycle:{command.CycleSequence}" : $"None:{command.Timestamp:yyyyMMddHHmmssfff}";
+
+    private static string FormatEquipmentType(ControlledEquipmentType equipmentType) =>
+        equipmentType switch
+        {
+            ControlledEquipmentType.AirInlet => "进风口",
+            ControlledEquipmentType.FixedFanGroup => "定速风机",
+            ControlledEquipmentType.VariableFanGroup => "变频风机",
+            ControlledEquipmentType.StirringFanGroup => "搅拌风机",
+            _ => equipmentType.ToString()
+        };
+
+    private static string FormatCommandAction(ControlCommand command) =>
+        command.CommandType switch
+        {
+            ControlCommandType.TurnOn => "开启",
+            ControlCommandType.TurnOff => "关闭",
+            ControlCommandType.SetFrequency => "设置频率",
+            ControlCommandType.SetOpening => "设置开度",
+            _ => command.CommandType.ToString()
+        };
+
+    private static string FormatCommandValue(ControlCommand command)
+    {
+        if (command.Value is null)
+        {
+            return "-";
+        }
+
+        return string.IsNullOrWhiteSpace(command.Unit)
+            ? command.Value.Value.ToString("0.##", CultureInfo.InvariantCulture)
+            : $"{command.Value.Value.ToString("0.##", CultureInfo.InvariantCulture)} {command.Unit}";
+    }
+
+    private static string FormatCommandLabel(ControlCommand command) =>
+        $"{FormatEquipmentDisplay(command)} {FormatCommandAction(command)} {FormatCommandValue(command)}".TrimEnd();
 
     private IReadOnlyList<ISeries> BuildDetailedActionSeries(IReadOnlyList<ControlCommand> commands)
     {
@@ -1884,6 +2108,29 @@ public sealed record SimulationEventRowViewModel(
     string Type,
     string Label,
     string Details);
+
+public abstract record SimulationInstructionLogRowViewModel;
+
+public sealed record SimulationInstructionGroupRowViewModel(
+    string Title,
+    string Summary) : SimulationInstructionLogRowViewModel;
+
+public sealed record SimulationInstructionEntryRowViewModel(
+    string Time,
+    string Equipment,
+    string Action,
+    string Value,
+    string Cycle,
+    string Reason,
+    bool IsLatest,
+    string Background) : SimulationInstructionLogRowViewModel;
+
+public sealed record SimulationInstructionEquipmentFilter(string Key, string Title)
+{
+    public const string AllKey = "__all__";
+
+    public static SimulationInstructionEquipmentFilter CreateAll() => new(AllKey, "全部设备");
+}
 
 public sealed record SimulationTimelinePoint(DateTime Time, double Value);
 

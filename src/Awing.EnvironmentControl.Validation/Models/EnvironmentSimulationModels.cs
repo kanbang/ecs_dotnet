@@ -1,4 +1,5 @@
 ﻿using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Runtime.Execution;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 
 namespace Awing.EnvironmentControl.Validation.Models;
@@ -131,11 +132,14 @@ public sealed class EnvironmentSimulationSession
     public required EnvironmentControlConfiguration Configuration { get; init; }
     public required IControlTimeSource TimeSource { get; init; }
     public required ScenarioEnvironmentInputSource InputSource { get; init; }
+    public required IControlCommandScheduler CommandScheduler { get; init; }
     public required EnvironmentSimulationOptions Options { get; set; }
     public EnvironmentSimulationStatus Status { get; set; } = EnvironmentSimulationStatus.Stopped;
     public EnvironmentControlState CurrentState { get; set; } = EnvironmentControlState.Empty;
     public EnvironmentControlInputFrame? LastInputFrame { get; set; }
     public EnvironmentControlTickResult? LastTickResult { get; set; }
+    public ControlCommandScheduleState CommandScheduleState { get; set; } = ControlCommandScheduleState.Empty;
+    public List<ControlCommand> DispatchedCommands { get; } = [];
     public List<EnvironmentControlTickResult> TickHistory { get; } = [];
 
     public void Reset(EnvironmentControlScenario scenario, DateTimeOffset? startTime = null)
@@ -146,6 +150,8 @@ public sealed class EnvironmentSimulationSession
         CurrentState = EnvironmentControlState.Empty;
         LastInputFrame = null;
         LastTickResult = null;
+        CommandScheduleState = ControlCommandScheduleState.Empty;
+        DispatchedCommands.Clear();
         TickHistory.Clear();
     }
 }

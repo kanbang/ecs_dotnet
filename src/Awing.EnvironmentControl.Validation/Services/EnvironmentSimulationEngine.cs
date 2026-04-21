@@ -1,6 +1,7 @@
-﻿using Awing.EnvironmentControl.Domain.Configurations;
-using Awing.EnvironmentControl.Domain.Runtime.Models;
+using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Controllers;
+using Awing.EnvironmentControl.Domain.Runtime.Execution;
+using Awing.EnvironmentControl.Domain.Runtime.Models;
 using Awing.EnvironmentControl.Validation.Models;
 
 namespace Awing.EnvironmentControl.Validation.Services;
@@ -8,15 +9,17 @@ namespace Awing.EnvironmentControl.Validation.Services;
 public sealed class EnvironmentSimulationEngine
 {
     private readonly IEnvironmentController _controller;
+    private readonly IControlCommandScheduler _commandScheduler;
 
     public EnvironmentSimulationEngine()
-        : this(new EnvironmentController())
+        : this(new EnvironmentController(), new ControlCommandScheduler())
     {
     }
 
-    public EnvironmentSimulationEngine(IEnvironmentController controller)
+    public EnvironmentSimulationEngine(IEnvironmentController controller, IControlCommandScheduler? commandScheduler = null)
     {
         _controller = controller;
+        _commandScheduler = commandScheduler ?? new ControlCommandScheduler();
     }
 
     public EnvironmentSimulationSession CreateSession(
@@ -32,6 +35,7 @@ public sealed class EnvironmentSimulationEngine
             Configuration = configuration,
             TimeSource = new SimulationTimeSource(options.StartTime),
             InputSource = new ScenarioEnvironmentInputSource(scenario, options.StartTime, signalProfile),
+            CommandScheduler = _commandScheduler,
             Options = options,
             Status = EnvironmentSimulationStatus.Stopped,
             CurrentState = EnvironmentControlState.Empty
@@ -50,6 +54,9 @@ public sealed class EnvironmentSimulationEngine
         session.LastInputFrame = input;
         session.LastTickResult = tick;
         session.CurrentState = tick.StateAfter;
+        session.CommandScheduleState = session.CommandScheduleState.Commands.Count == 0
+            ? session.CommandScheduler.Initialize(tick.PlannedCycles, tick.Timestamp)
+            : session.CommandScheduler.UpdatePlan(session.CommandScheduleState, tick.PlannedCycles, tick.Timestamp).NextState;
         session.TickHistory.Add(tick);
 
         while (session.TickHistory.Count > session.Options.MaxHistoryEntries)
@@ -59,5 +66,24 @@ public sealed class EnvironmentSimulationEngine
 
         session.TimeSource.Advance(session.Options.SimulationStep);
         return tick;
+    }
+
+    /// <summary>
+    /// 推进独立执行时钟，并返回截至 now 到时的命令。
+    /// 该方法可由 UI/宿主以 20ms~50ms 频率调用，而无需提升仿真 Tick 频率。
+    /// </summary>
+    public IReadOnlyList<ControlCommand> AdvanceExecution(EnvironmentSimulationSession session, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+
+        var dispatch = session.CommandScheduler.AdvanceTo(session.CommandScheduleState, now);
+        session.CommandScheduleState = dispatch.NextState;
+
+        if (dispatch.DueCommands.Count > 0)
+        {
+            session.DispatchedCommands.AddRange(dispatch.DueCommands);
+        }
+
+        return dispatch.DueCommands;
     }
 }
