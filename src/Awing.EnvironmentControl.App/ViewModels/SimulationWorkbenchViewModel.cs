@@ -23,6 +23,8 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private readonly Axis _modeAxis;
     private readonly Axis _levelAxis;
     private readonly Axis _actionAxis;
+    private readonly IReadOnlyList<string> _fixedFanCatalog;
+    private readonly IReadOnlyList<string> _variableFanCatalog;
 
     private EnvironmentSimulationSession _session;
     private double _playbackSpeed;
@@ -40,10 +42,13 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private string _timelineRangeLabel = string.Empty;
     private string _environmentSnapshotSummary = string.Empty;
     private string _driftStatusSummary = string.Empty;
+    private string _sampleSelectionSummary = "还没有采样点，先单步推进或启动模拟。";
+    private string _selectedSampleReason = "生成采样点后，这里会显示当前样本的控制原因。";
     private DateTimeOffset? _lastCenteredTime;
     private long? _timelineDataMinTicks;
     private long? _timelineDataMaxTicks;
     private IReadOnlyList<string> _timelineTickLabels = ["", "", "", "", "", "", ""];
+    private SimulationSampleRowViewModel? _selectedSample;
 
     private IReadOnlyList<ISeries> _airVolumeSeries = Array.Empty<ISeries>();
     private IReadOnlyList<ISeries> _environmentSeries = Array.Empty<ISeries>();
@@ -153,6 +158,22 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         _modeYAxes = [_modeAxis];
         _levelYAxes = [_levelAxis];
         _actionYAxes = [_actionAxis];
+        _fixedFanCatalog = configuration.FanUnitSettings
+            .Select(item => item.Name)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        _variableFanCatalog = configuration.Ventilation.TransitionalLevels
+            .SelectMany(level => level.VariableFanUnitList)
+            .Concat(configuration.Ventilation.LongitudinalLevels.SelectMany(level => level.VariableFanUnitList))
+            .Select(fan => fan.Name ?? fan.ModelName)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         _session = CreateSession(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
         RebuildProjection(resetViewport: true);
@@ -306,6 +327,18 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         private set => SetProperty(ref _driftStatusSummary, value);
     }
 
+    public string SampleSelectionSummary
+    {
+        get => _sampleSelectionSummary;
+        private set => SetProperty(ref _sampleSelectionSummary, value);
+    }
+
+    public string SelectedSampleReason
+    {
+        get => _selectedSampleReason;
+        private set => SetProperty(ref _selectedSampleReason, value);
+    }
+
     public IReadOnlyList<string> TimelineTickLabels
     {
         get => _timelineTickLabels;
@@ -433,6 +466,9 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     public ObservableCollection<SimulationKeyValueRowViewModel> SummaryRows { get; } = [];
     public ObservableCollection<SimulationEventRowViewModel> EventRows { get; } = [];
     public ObservableCollection<SimulationInstructionLogRowViewModel> InstructionRows { get; } = [];
+    public ObservableCollection<SimulationSampleRowViewModel> SampleRows { get; } = [];
+    public ObservableCollection<SimulationFanZoneViewModel> FanZones { get; } = [];
+    public ObservableCollection<SimulationInletCardViewModel> AirInletCards { get; } = [];
     public ObservableCollection<SimulationInstructionEquipmentFilter> InstructionEquipmentFilters { get; } =
     [
         SimulationInstructionEquipmentFilter.CreateAll()
@@ -440,6 +476,20 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
     public bool IsRunning => _session.Status == EnvironmentSimulationStatus.Running;
     public bool IsStopped => _session.Status == EnvironmentSimulationStatus.Stopped;
+
+    public SimulationSampleRowViewModel? SelectedSample
+    {
+        get => _selectedSample;
+        set
+        {
+            if (!SetProperty(ref _selectedSample, value))
+            {
+                return;
+            }
+
+            RefreshSelectedSampleDetails();
+        }
+    }
 
     public SimulationInstructionEquipmentFilter SelectedInstructionEquipment
     {
@@ -753,6 +803,8 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
         Replace(SummaryRows, BuildSummaryRows(tick, now));
         Replace(EventRows, BuildEventRows(history));
+        Replace(SampleRows, BuildSampleRows(history, _session.Options.StartTime));
+        RestoreSelectedSample();
         RefreshInstructionLog();
         UpdateEnvironmentStatus(tick, now);
 
@@ -874,20 +926,6 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         ViewportSummary =
             $"视窗 {visibleStart:HH:mm:ss} - {visibleEnd:HH:mm:ss}，跨度 {(visibleEnd - visibleStart).TotalMinutes:0.##} 分钟；滚轮缩放，左键拖动平移。";
         return;
-
-        var minTicks = _sharedTimeAxis.MinLimit ?? 0;
-        var maxTicks = _sharedTimeAxis.MaxLimit ?? 0;
-
-        if (minTicks <= 0 || maxTicks <= minTicks)
-        {
-            ViewportSummary = "滚轮可缩放，拖动图表可平移，双击“回到当前”可重置视窗。";
-            return;
-        }
-
-        var start = new DateTime((long)minTicks);
-        var end = new DateTime((long)maxTicks);
-        ViewportSummary =
-            $"视窗 {start:HH:mm:ss} - {end:HH:mm:ss}，跨度 {(end - start).TotalMinutes:0.##} 分钟，滚轮缩放，按住拖动平移。";
     }
 
     private IReadOnlyList<ISeries> BuildAirVolumeSeries(
@@ -1292,6 +1330,313 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 item.Label ?? "-",
                 item.Details ?? "-"))
             .ToList();
+
+    private static IReadOnlyList<SimulationSampleRowViewModel> BuildSampleRows(
+        IReadOnlyList<EnvironmentControlTickResult> history,
+        DateTimeOffset sessionStartTime) =>
+        history
+            .OrderByDescending(item => item.Timestamp)
+            .Select(item =>
+            {
+                var cycle = item.CurrentCycle;
+                var elapsed = item.Timestamp - sessionStartTime;
+                return new SimulationSampleRowViewModel(
+                    item.Timestamp,
+                    item.Timestamp.ToString("HH:mm:ss"),
+                    $"{Math.Max(0, elapsed.TotalMinutes):0.0} min",
+                    FormatModeName(item.Mode),
+                    item.Level ?? "-",
+                    item.RequestedLevel ?? "-",
+                    FormatExecutionPhase(item.ExecutionPhase),
+                    $"{FormatNumber(item.InputFrame.IndoorAvgTemp)} °C",
+                    item.PlannedAirVolume is null ? "-" : $"{item.PlannedAirVolume.Value:0.##}",
+                    cycle is null ? "-" : $"#{cycle.CycleSequence} {cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}",
+                    item.Reason ?? "-",
+                    item);
+            })
+            .ToList();
+
+    private void RestoreSelectedSample()
+    {
+        var selectedTimestamp = SelectedSample?.Timestamp ?? _session.LastTickResult?.Timestamp;
+        var next = selectedTimestamp is null
+            ? SampleRows.FirstOrDefault()
+            : SampleRows.FirstOrDefault(item => item.Timestamp == selectedTimestamp.Value) ?? SampleRows.FirstOrDefault();
+
+        if (!ReferenceEquals(SelectedSample, next))
+        {
+            SelectedSample = next;
+            return;
+        }
+
+        RefreshSelectedSampleDetails();
+    }
+
+    private void RefreshSelectedSampleDetails()
+    {
+        if (SelectedSample?.Tick is not { } tick)
+        {
+            SampleSelectionSummary = "还没有采样点，先单步推进或启动模拟。";
+            SelectedSampleReason = "生成采样点后，这里会显示当前样本的控制原因。";
+            Replace(FanZones, []);
+            Replace(AirInletCards, []);
+            return;
+        }
+
+        var cycle = tick.CurrentCycle;
+        SampleSelectionSummary = cycle is null
+            ? $"采样 {tick.Timestamp:HH:mm:ss} | 模式 {FormatModeName(tick.Mode)} | 档位 {tick.Level ?? "-"}"
+            : $"采样 {tick.Timestamp:HH:mm:ss} | 模式 {FormatModeName(cycle.Mode)} | 执行档 {cycle.Level ?? "-"} | 请求档 {tick.RequestedLevel ?? "-"} | 周期 #{cycle.CycleSequence}";
+        SelectedSampleReason = tick.Reason ?? "当前样本没有额外原因说明。";
+        Replace(AirInletCards, BuildAirInletCards(tick));
+        Replace(FanZones, BuildFanZones(tick));
+    }
+
+    private IReadOnlyList<SimulationInletCardViewModel> BuildAirInletCards(EnvironmentControlTickResult tick)
+    {
+        var cycle = tick.CurrentCycle;
+        if (cycle is null)
+        {
+            return [];
+        }
+
+        var inletCommands = cycle.Commands
+            .Where(item => item.EquipmentType == ControlledEquipmentType.AirInlet)
+            .GroupBy(item => item.EquipmentId, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.OrderBy(item => item.Timestamp).Last())
+            .OrderBy(item => item.EquipmentId, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (inletCommands.Count == 0)
+        {
+            return
+            [
+                new SimulationInletCardViewModel(
+                    "AirInlet.Main",
+                    cycle.AirInletOpeningPercent > 0 ? "开启" : "关闭",
+                    $"{cycle.AirInletOpeningPercent:0.##}%",
+                    $"{cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}",
+                    cycle.AirInletOpeningPercent > 0 ? "#E5F4F8" : "#F3F0EA",
+                    cycle.AirInletOpeningPercent > 0 ? "#5BA7C2" : "#C9C0B3")
+            ];
+        }
+
+        return inletCommands
+            .Select(command =>
+            {
+                var opening = command.Value ?? cycle.AirInletOpeningPercent;
+                var isOpen = opening > 0;
+                return new SimulationInletCardViewModel(
+                    command.EquipmentId,
+                    isOpen ? "开启" : "关闭",
+                    $"{opening:0.##}%",
+                    $"{command.Timestamp:HH:mm:ss.fff} 调整",
+                    isOpen ? "#E5F4F8" : "#F3F0EA",
+                    isOpen ? "#5BA7C2" : "#C9C0B3");
+            })
+            .ToList();
+    }
+
+    private IReadOnlyList<SimulationFanZoneViewModel> BuildFanZones(EnvironmentControlTickResult tick)
+    {
+        var cycle = tick.CurrentCycle;
+        if (cycle is null)
+        {
+            return [];
+        }
+
+        var selectedFixed = ResolveSelectedFixedFans(cycle);
+        var selectedVariable = ResolveSelectedVariableFans(cycle);
+        var activeFixed = ResolveActiveEquipmentIds(cycle.Commands, tick.Timestamp, ControlledEquipmentType.FixedFanGroup);
+        var activeVariable = ResolveActiveEquipmentIds(cycle.Commands, tick.Timestamp, ControlledEquipmentType.VariableFanGroup);
+
+        var sustainFans = CreateFixedFanCards(
+            selectedFixed.TryGetValue(FanOperationMode.Sustain, out var sustain) ? sustain : [],
+            activeFixed,
+            "整周期常开");
+        var alternateFans = CreateFixedFanCards(
+            selectedFixed.TryGetValue(FanOperationMode.Alternately, out var alternate) ? alternate : [],
+            activeFixed,
+            $"交替运行 {cycle.AlternateRunCount} 台");
+        var circulateFans = CreateFixedFanCards(
+            selectedFixed.TryGetValue(FanOperationMode.Circulate, out var circulate) ? circulate : [],
+            activeFixed,
+            $"按开窗周期参与，当前档最短开机 {ResolveMinimumOpenDuration(cycle)}s");
+        var variableFans = CreateVariableFanCards(selectedVariable, activeVariable, cycle);
+
+        var closedFans = CreateClosedFanCards(
+            selectedFixed.TryGetValue(FanOperationMode.Closed, out var closed) ? closed : []);
+
+        return
+        [
+            new SimulationFanZoneViewModel("常开区", "定频风机整周期持续运行", sustainFans),
+            new SimulationFanZoneViewModel("交替区", "按交替槽位轮换投入", alternateFans),
+            new SimulationFanZoneViewModel("循环区", "按当前周期开机时长参与", circulateFans),
+            new SimulationFanZoneViewModel("变频区", "展示变频风机实时频率", variableFans),
+            new SimulationFanZoneViewModel("关闭区", "档位配置里标记为 Closed 的风机组", closedFans)
+        ];
+    }
+
+    private Dictionary<FanOperationMode, IReadOnlyList<string>> ResolveSelectedFixedFans(EnvironmentControlCycle cycle)
+    {
+        if (cycle.Mode == VentilationMode.TransitionalVentilation)
+        {
+            var level = _configuration.Ventilation.TransitionalLevels.FirstOrDefault(item =>
+                string.Equals(item.LevelName, cycle.Level, StringComparison.OrdinalIgnoreCase));
+            if (level is null)
+            {
+                return [];
+            }
+
+            return level.FanUnitList
+                .Where(item => !string.IsNullOrWhiteSpace(item.Name))
+                .GroupBy(item => item.OperationMode ?? FanOperationMode.Unknown)
+                .ToDictionary(
+                    group => group.Key,
+                    group => (IReadOnlyList<string>)group
+                        .Select(item => NormalizeEquipmentName(item.Name))
+                        .Where(name => !string.IsNullOrWhiteSpace(name))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .OrderBy(item => item, StringComparer.OrdinalIgnoreCase)
+                        .ToList());
+        }
+
+        var longitudinalLevel = _configuration.Ventilation.LongitudinalLevels.FirstOrDefault(item =>
+            string.Equals(item.LevelName, cycle.Level, StringComparison.OrdinalIgnoreCase));
+        if (longitudinalLevel is null)
+        {
+            return [];
+        }
+
+        return new Dictionary<FanOperationMode, IReadOnlyList<string>>
+        {
+            [FanOperationMode.Sustain] = longitudinalLevel.VenFanUnitList
+                .Select(item => item.Name)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(NormalizeEquipmentName)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ToList()
+        };
+    }
+
+    private IReadOnlyList<string> ResolveSelectedVariableFans(EnvironmentControlCycle cycle)
+    {
+        IEnumerable<string?> names = cycle.Mode == VentilationMode.TransitionalVentilation
+            ? _configuration.Ventilation.TransitionalLevels
+                .FirstOrDefault(item => string.Equals(item.LevelName, cycle.Level, StringComparison.OrdinalIgnoreCase))
+                ?.VariableFanUnitList
+                .Select(item => item.Name ?? item.ModelName)
+                ?? []
+            : _configuration.Ventilation.LongitudinalLevels
+                .FirstOrDefault(item => string.Equals(item.LevelName, cycle.Level, StringComparison.OrdinalIgnoreCase))
+                ?.VariableFanUnitList
+                .Select(item => item.Name ?? item.ModelName)
+                ?? [];
+
+        var resolved = names
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return resolved.Count == 0
+            ? _variableFanCatalog
+            : resolved;
+    }
+
+    private IReadOnlyList<SimulationEquipmentCardViewModel> CreateFixedFanCards(
+        IReadOnlyList<string> equipmentIds,
+        IReadOnlySet<string> activeEquipmentIds,
+        string detail)
+    {
+        return equipmentIds
+            .Select(name =>
+            {
+                var isActive = activeEquipmentIds.Contains(name);
+                return new SimulationEquipmentCardViewModel(
+                    name,
+                    isActive ? "运行" : "待命",
+                    isActive ? "100%" : "0%",
+                    detail,
+                    isActive ? "#E7F4EC" : "#F4F1EB",
+                    isActive ? "#4D8F64" : "#C9C0B3");
+            })
+            .ToList();
+    }
+
+    private static IReadOnlyList<SimulationEquipmentCardViewModel> CreateClosedFanCards(
+        IReadOnlyList<string> equipmentIds)
+    {
+        return equipmentIds
+            .Select(name => new SimulationEquipmentCardViewModel(
+                name,
+                "关闭",
+                "Closed",
+                "档位配置标记为 Closed",
+                "#F2EFEB",
+                "#C9C0B3"))
+            .ToList();
+    }
+
+    private static IReadOnlyList<SimulationEquipmentCardViewModel> CreateVariableFanCards(
+        IReadOnlyList<string> equipmentIds,
+        IReadOnlySet<string> activeEquipmentIds,
+        EnvironmentControlCycle cycle)
+    {
+        return equipmentIds
+            .Select(name =>
+            {
+                var isActive = activeEquipmentIds.Contains(name) || cycle.VariableFanFrequency > 0;
+                return new SimulationEquipmentCardViewModel(
+                    name,
+                    isActive ? "运行" : "待机",
+                    isActive ? $"{cycle.VariableFanFrequency} Hz" : "0 Hz",
+                    $"计划风量 {cycle.PlannedAirVolume:0.##}",
+                    isActive ? "#F9E9E2" : "#F4F1EB",
+                    isActive ? "#C66D43" : "#C9C0B3");
+            })
+            .ToList();
+    }
+
+    private static HashSet<string> ResolveActiveEquipmentIds(
+        IReadOnlyList<ControlCommand> commands,
+        DateTimeOffset timestamp,
+        ControlledEquipmentType equipmentType)
+    {
+        return commands
+            .Where(item => item.EquipmentType == equipmentType && item.Timestamp <= timestamp)
+            .GroupBy(item => NormalizeEquipmentName(item.EquipmentId), StringComparer.OrdinalIgnoreCase)
+            .Where(group =>
+            {
+                var latest = group.OrderBy(item => item.Timestamp).Last();
+                return latest.CommandType switch
+                {
+                    ControlCommandType.TurnOn => true,
+                    ControlCommandType.SetFrequency => (latest.Value ?? 0d) > 0,
+                    ControlCommandType.SetOpening => (latest.Value ?? 0d) > 0,
+                    _ => false
+                };
+            })
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeEquipmentName(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? string.Empty : name.Trim();
+
+    private int ResolveMinimumOpenDuration(EnvironmentControlCycle cycle)
+    {
+        if (cycle.Mode != VentilationMode.TransitionalVentilation)
+        {
+            return cycle.FanOpenDurationSeconds;
+        }
+
+        return _configuration.Ventilation.TransitionalLevels
+            .FirstOrDefault(item => string.Equals(item.LevelName, cycle.Level, StringComparison.OrdinalIgnoreCase))
+            ?.MinOpenDuration ?? cycle.FanOpenDurationSeconds;
+    }
 
     private void RefreshInstructionLog()
     {
@@ -2108,6 +2453,41 @@ public sealed record SimulationEventRowViewModel(
     string Type,
     string Label,
     string Details);
+
+public sealed record SimulationSampleRowViewModel(
+    DateTimeOffset Timestamp,
+    string Time,
+    string Elapsed,
+    string Mode,
+    string Level,
+    string RequestedLevel,
+    string Action,
+    string IndoorTemperature,
+    string PlannedAirVolume,
+    string Cycle,
+    string Reason,
+    EnvironmentControlTickResult Tick);
+
+public sealed record SimulationFanZoneViewModel(
+    string Title,
+    string Hint,
+    IReadOnlyList<SimulationEquipmentCardViewModel> Items);
+
+public sealed record SimulationEquipmentCardViewModel(
+    string Name,
+    string Status,
+    string Value,
+    string Detail,
+    string Background,
+    string Border);
+
+public sealed record SimulationInletCardViewModel(
+    string Name,
+    string Status,
+    string Opening,
+    string Detail,
+    string Background,
+    string Border);
 
 public abstract record SimulationInstructionLogRowViewModel;
 

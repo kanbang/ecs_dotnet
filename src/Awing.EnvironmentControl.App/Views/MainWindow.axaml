@@ -419,6 +419,163 @@
 
         </Grid>
       </TabItem>
+      <TabItem Header="调试采样">
+        <Grid Margin="8"
+              ColumnDefinitions="520,8,*"
+              RowDefinitions="*">
+          <Border Grid.Column="0" Classes="section-card" Background="#FFFDF8">
+            <Grid DataContext="{Binding SimulationWorkbench}"
+                  x:DataType="vm:SimulationWorkbenchViewModel"
+                  RowDefinitions="Auto,Auto,*">
+              <TextBlock Classes="section-title" Text="采样点" />
+              <TextBlock Grid.Row="1"
+                         Margin="0,8,0,10"
+                         Foreground="#5C6773"
+                         Text="按时间倒序查看 Tick 快照，选中任一行后，右侧会同步展示该样本对应的风机/风窗状态。" />
+              <Border Grid.Row="2" Classes="table-frame">
+                <Grid RowDefinitions="Auto,*">
+                  <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                    <Grid ColumnDefinitions="70,72,96,72,72,80,78,92,*"
+                          ColumnSpacing="8"
+                          Margin="8,4">
+                      <TextBlock Classes="compact-cell" FontWeight="Bold" Text="时间" />
+                      <TextBlock Grid.Column="1" Classes="compact-cell" FontWeight="Bold" Text="已运行" />
+                      <TextBlock Grid.Column="2" Classes="compact-cell" FontWeight="Bold" Text="模式" />
+                      <TextBlock Grid.Column="3" Classes="compact-cell" FontWeight="Bold" Text="执行档" />
+                      <TextBlock Grid.Column="4" Classes="compact-cell" FontWeight="Bold" Text="请求档" />
+                      <TextBlock Grid.Column="5" Classes="compact-cell" FontWeight="Bold" Text="阶段" />
+                      <TextBlock Grid.Column="6" Classes="compact-cell" FontWeight="Bold" Text="舍温" />
+                      <TextBlock Grid.Column="7" Classes="compact-cell" FontWeight="Bold" Text="计划风量" />
+                      <TextBlock Grid.Column="8" Classes="compact-cell" FontWeight="Bold" Text="周期" />
+                    </Grid>
+                  </Border>
+                  <ListBox Grid.Row="1"
+                           ItemsSource="{Binding SampleRows}"
+                           SelectedItem="{Binding SelectedSample}"
+                           BorderThickness="0"
+                           Background="Transparent">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SimulationSampleRowViewModel">
+                        <Border Classes="table-row" Padding="8,6">
+                          <Grid ColumnDefinitions="70,72,96,72,72,80,78,92,*"
+                                ColumnSpacing="8">
+                            <TextBlock Classes="compact-cell" Text="{Binding Time}" />
+                            <TextBlock Grid.Column="1" Classes="compact-cell" Text="{Binding Elapsed}" />
+                            <TextBlock Grid.Column="2" Classes="compact-cell" Text="{Binding Mode}" />
+                            <TextBlock Grid.Column="3" Classes="compact-cell" Text="{Binding Level}" />
+                            <TextBlock Grid.Column="4" Classes="compact-cell" Text="{Binding RequestedLevel}" />
+                            <TextBlock Grid.Column="5" Classes="compact-cell" Text="{Binding Action}" />
+                            <TextBlock Grid.Column="6" Classes="compact-cell" Text="{Binding IndoorTemperature}" />
+                            <TextBlock Grid.Column="7" Classes="compact-cell" Text="{Binding PlannedAirVolume}" />
+                            <TextBlock Grid.Column="8" Classes="compact-cell" Text="{Binding Cycle}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Grid>
+              </Border>
+            </Grid>
+          </Border>
+
+          <GridSplitter Grid.Column="1"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch"
+                        ResizeDirection="Columns"
+                        ResizeBehavior="PreviousAndNext"
+                        Background="#D8D1C3" />
+
+          <ScrollViewer Grid.Column="2"
+                        Margin="8,0,0,0"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel DataContext="{Binding SimulationWorkbench}"
+                        x:DataType="vm:SimulationWorkbenchViewModel"
+                        Spacing="12">
+              <Border Classes="section-card" Background="#FCF8F0">
+                <StackPanel Spacing="6">
+                  <TextBlock Classes="section-title" Text="当前采样摘要" />
+                  <TextBlock Foreground="#394B5A" Text="{Binding SampleSelectionSummary}" TextWrapping="Wrap" />
+                  <TextBlock Foreground="#6A5A45" Text="{Binding SelectedSampleReason}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+
+              <Border Classes="section-card" Background="#F8FBFD" Padding="8">
+                <StackPanel Spacing="8">
+                  <TextBlock Classes="section-title" Text="风窗状态" />
+                  <ItemsControl ItemsSource="{Binding AirInletCards}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SimulationInletCardViewModel">
+                        <Border Margin="0,0,8,8"
+                                Padding="8,6"
+                                MinWidth="118"
+                                MaxWidth="132"
+                                Background="{Binding Background}"
+                                BorderBrush="{Binding Border}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                          <StackPanel Spacing="2">
+                            <TextBlock FontSize="12" FontWeight="Bold" Foreground="#31485D" Text="{Binding Name}" TextWrapping="Wrap" />
+                            <TextBlock FontSize="11" Foreground="#2B5C7A" Text="{Binding Status}" />
+                            <TextBlock FontSize="15" FontWeight="Bold" Foreground="#2B5C7A" Text="{Binding Opening}" />
+                            <TextBlock FontSize="10" Foreground="#6A7D8F" Text="{Binding Detail}" TextWrapping="Wrap" />
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+
+              <ItemsControl ItemsSource="{Binding FanZones}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SimulationFanZoneViewModel">
+                    <Border Classes="section-card" Background="#FFFDF8" Padding="8">
+                      <StackPanel Spacing="8">
+                        <StackPanel Spacing="2">
+                          <TextBlock Classes="section-title" Text="{Binding Title}" />
+                          <TextBlock FontSize="12" Foreground="#6A5A45" Text="{Binding Hint}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ItemsControl ItemsSource="{Binding Items}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <WrapPanel />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SimulationEquipmentCardViewModel">
+                              <Border Margin="0,0,8,8"
+                                      Padding="8,6"
+                                      MinWidth="118"
+                                      MaxWidth="132"
+                                      Background="{Binding Background}"
+                                      BorderBrush="{Binding Border}"
+                                      BorderThickness="1"
+                                      CornerRadius="6">
+                                <StackPanel Spacing="2">
+                                  <TextBlock FontSize="12" FontWeight="Bold" Foreground="#4A3E30" Text="{Binding Name}" TextWrapping="Wrap" />
+                                  <TextBlock FontSize="11" Foreground="#6A5A45" Text="{Binding Status}" />
+                                  <TextBlock FontSize="15" FontWeight="Bold" Foreground="#4A3E30" Text="{Binding Value}" />
+                                  <TextBlock FontSize="10" Foreground="#7B6B50" Text="{Binding Detail}" TextWrapping="Wrap" MaxHeight="28" />
+                                </StackPanel>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
       <TabItem Header="环境输入">
         <ScrollViewer Margin="8">
           <Border Classes="section-card">
