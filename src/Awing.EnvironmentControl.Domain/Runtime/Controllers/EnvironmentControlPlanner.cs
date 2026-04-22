@@ -10,16 +10,17 @@ namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
 /// 规划态服务。
 /// 它不维护运行时发布状态机，只负责把当前快照解析成：
 /// Context -> Decision -> CandidatePlan -> PublishedPlan 这一整套规划结果。
+/// 和 <see cref="EnvironmentController"/> 的区别是：它不产出 TickResult，不维护运行态发布视角。
 /// </summary>
-public sealed class EnvironmentControlPlanningService
+public sealed class EnvironmentControlPlanner : IEnvironmentControlPlanner
 {
     private readonly ContextResolver _contextResolver;
     private readonly StateMachineDecisionEngine _decisionEngine;
     private readonly CyclePlanner _cyclePlanner;
     private readonly PlanMergeService _planMergeService;
-    private readonly EnvironmentControlPlanningWorkflow _planningWorkflow;
+    private readonly EnvironmentControlComposer _composer;
 
-    public EnvironmentControlPlanningService()
+    public EnvironmentControlPlanner()
         : this(
             new ContextResolver(),
             new StateMachineDecisionEngine(),
@@ -28,7 +29,7 @@ public sealed class EnvironmentControlPlanningService
     {
     }
 
-    public EnvironmentControlPlanningService(
+    public EnvironmentControlPlanner(
         ContextResolver contextResolver,
         StateMachineDecisionEngine decisionEngine,
         CyclePlanner cyclePlanner,
@@ -38,17 +39,14 @@ public sealed class EnvironmentControlPlanningService
         _decisionEngine = decisionEngine;
         _cyclePlanner = cyclePlanner;
         _planMergeService = planMergeService;
-        _planningWorkflow = new EnvironmentControlPlanningWorkflow(
+        _composer = new EnvironmentControlComposer(
             _contextResolver,
             _decisionEngine,
             _cyclePlanner,
             _planMergeService);
     }
 
-    /// <summary>
-    /// 基于当前快照执行一次完整规划。
-    /// 适合离线分析、对照验证和直接审阅规划覆盖结果。
-    /// </summary>
+    /// <inheritdoc />
     public VentilationPlanningResult Plan(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -59,11 +57,11 @@ public sealed class EnvironmentControlPlanningService
         currentState ??= VentilationControlState.Empty;
         options ??= new EnvironmentControlPlannerOptions();
 
-        var workflow = _planningWorkflow.Execute(configuration, snapshot, currentState, currentPlan, options);
-        var context = workflow.Context;
-        var decision = workflow.Decision;
-        var candidatePlan = workflow.CandidatePlan;
-        var publishedPlan = workflow.PublishedPlan;
+        var composition = _composer.Compose(configuration, snapshot, currentState, currentPlan, options);
+        var context = composition.Context;
+        var decision = composition.Decision;
+        var candidatePlan = composition.CandidatePlan;
+        var publishedPlan = composition.PublishedPlan;
         var nextState = BuildNextState(currentState, snapshot, decision, publishedPlan);
 
         return new VentilationPlanningResult
@@ -77,6 +75,7 @@ public sealed class EnvironmentControlPlanningService
         };
     }
 
+    /// <inheritdoc />
     public VentilationPlanningResult Plan(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlScenario scenario,

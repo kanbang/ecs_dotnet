@@ -17,7 +17,7 @@ public sealed class EnvironmentController : IEnvironmentController
     private readonly StateMachineDecisionEngine _decisionEngine;
     private readonly CyclePlanner _cyclePlanner;
     private readonly PlanMergeService _planMergeService;
-    private readonly EnvironmentControlPlanningWorkflow _planningWorkflow;
+    private readonly EnvironmentControlComposer _composer;
 
     public EnvironmentController()
         : this(
@@ -38,7 +38,7 @@ public sealed class EnvironmentController : IEnvironmentController
         _decisionEngine = decisionEngine;
         _cyclePlanner = cyclePlanner;
         _planMergeService = planMergeService;
-        _planningWorkflow = new EnvironmentControlPlanningWorkflow(
+        _composer = new EnvironmentControlComposer(
             _contextResolver,
             _decisionEngine,
             _cyclePlanner,
@@ -64,11 +64,11 @@ public sealed class EnvironmentController : IEnvironmentController
         var snapshot = input.ToSnapshot();
         var planningState = ToPlanningState(state);
         var currentPlan = ToPlan(state);
-        var workflow = _planningWorkflow.Execute(configuration, snapshot, planningState, currentPlan, options);
-        var context = workflow.Context;
-        var decision = workflow.Decision;
-        var candidatePlan = workflow.CandidatePlan;
-        var publishedPlan = workflow.PublishedPlan;
+        var composition = _composer.Compose(configuration, snapshot, planningState, currentPlan, options);
+        var context = composition.Context;
+        var decision = composition.Decision;
+        var candidatePlan = composition.CandidatePlan;
+        var publishedPlan = composition.PublishedPlan;
         var publishedCycles = publishedPlan.Cycles.Select(ToRuntimeCycle).ToList();
         var currentCycle = ResolveCurrentCycle(publishedCycles, input.Timestamp);
         var nextState = BuildNextState(state, input, decision, publishedPlan, publishedCycles, currentCycle);

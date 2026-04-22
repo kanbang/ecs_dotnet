@@ -6,14 +6,18 @@ using Awing.EnvironmentControl.Domain.Runtime.Planning;
 
 namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
 
-internal sealed class EnvironmentControlPlanningWorkflow
+/// <summary>
+/// 内部组合器，不直接作为对外入口。
+/// 负责固定规划主链：ContextResolver -> StateMachineDecisionEngine -> CyclePlanner -> PlanMergeService。
+/// </summary>
+internal sealed class EnvironmentControlComposer
 {
     private readonly ContextResolver _contextResolver;
     private readonly StateMachineDecisionEngine _decisionEngine;
     private readonly CyclePlanner _cyclePlanner;
     private readonly PlanMergeService _planMergeService;
 
-    public EnvironmentControlPlanningWorkflow(
+    public EnvironmentControlComposer(
         ContextResolver contextResolver,
         StateMachineDecisionEngine decisionEngine,
         CyclePlanner cyclePlanner,
@@ -25,7 +29,11 @@ internal sealed class EnvironmentControlPlanningWorkflow
         _planMergeService = planMergeService;
     }
 
-    public EnvironmentControlPlanningWorkflowResult Execute(
+    /// <summary>
+    /// 组合一次完整规划结果。
+    /// 这里只产出规划态结果，不处理运行态投影，例如 StateAfter、TickResult、Events。
+    /// </summary>
+    public EnvironmentControlComposerResult Compose(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
         VentilationControlState currentState,
@@ -38,7 +46,7 @@ internal sealed class EnvironmentControlPlanningWorkflow
         var candidatePlan = _cyclePlanner.BuildCandidatePlan(configuration, snapshot, currentState, decision, options, nextPlanRevision);
         var publishedPlan = _planMergeService.Merge(configuration, currentPlan, candidatePlan, snapshot.Timestamp, options.FreezeLeadTime);
 
-        return new EnvironmentControlPlanningWorkflowResult(
+        return new EnvironmentControlComposerResult(
             context,
             decision,
             candidatePlan,
@@ -46,7 +54,11 @@ internal sealed class EnvironmentControlPlanningWorkflow
     }
 }
 
-internal sealed record EnvironmentControlPlanningWorkflowResult(
+/// <summary>
+/// 组合器输出。
+/// 同时暴露候选计划与最终发布计划，供上层分别做审阅或运行态投影。
+/// </summary>
+internal sealed record EnvironmentControlComposerResult(
     ResolvedVentilationContext Context,
     VentilationDecision Decision,
     VentilationPlan CandidatePlan,
