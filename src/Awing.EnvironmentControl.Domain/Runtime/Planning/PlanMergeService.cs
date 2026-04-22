@@ -87,8 +87,7 @@ public sealed class PlanMergeService
     {
         if (candidateCycle is null
             || activeCycle.Mode == VentilationMode.LongitudinalVentilation
-            || candidateCycle.Mode != activeCycle.Mode
-            || !string.Equals(candidateCycle.Level, activeCycle.Level, StringComparison.Ordinal))
+            || candidateCycle.Mode != activeCycle.Mode)
         {
             return activeCycle;
         }
@@ -112,6 +111,7 @@ public sealed class PlanMergeService
         var minimumCloseDuration = Math.Max(configuration.Ventilation.Strategy.AirVolumeChangeLimit.FanUnitMinCloseTime, 0);
         var maxOpenDuration = Math.Max(currentCycleSeconds - minimumCloseDuration, 0);
         var isRunning = elapsedSeconds < currentOpenDuration;
+        var desiredOpenDuration = ResolveDesiredOpenDuration(currentOpenDuration, activePlannedAirVolume, candidatePlannedAirVolume, maxOpenDuration);
 
         var adjustedOpenDuration = currentOpenDuration;
         var adjustedEndTime = activeCycle.EndTime;
@@ -122,16 +122,16 @@ public sealed class PlanMergeService
             {
                 var lowerBound = Math.Max(minimumOpenDuration, (int)Math.Ceiling(elapsedSeconds));
                 adjustedOpenDuration = Math.Clamp(
-                    candidateCycle.FanOpenDurationSeconds,
+                    desiredOpenDuration,
                     lowerBound,
                     Math.Max(lowerBound, maxOpenDuration));
             }
             else
             {
-                var earliestEndTime = activeCycle.StartTime.AddSeconds(currentOpenDuration + minimumCloseDuration);
-                adjustedEndTime = earliestEndTime > activeCycle.EndTime
-                    ? activeCycle.EndTime
-                    : Max(now, earliestEndTime);
+                var desiredCycleSeconds = ResolveDesiredCycleSeconds(currentCycleSeconds, activePlannedAirVolume, candidatePlannedAirVolume);
+                var minimumCycleSeconds = currentOpenDuration + minimumCloseDuration;
+                var adjustedCycleSeconds = Math.Clamp(desiredCycleSeconds, minimumCycleSeconds, currentCycleSeconds);
+                adjustedEndTime = Max(now, activeCycle.StartTime.AddSeconds(adjustedCycleSeconds));
             }
         }
         else if (isRunning)
@@ -140,7 +140,7 @@ public sealed class PlanMergeService
                 ? (int)Math.Ceiling(elapsedSeconds)
                 : minimumOpenDuration;
             adjustedOpenDuration = Math.Clamp(
-                candidateCycle.FanOpenDurationSeconds,
+                desiredOpenDuration,
                 lowerBound,
                 Math.Max(lowerBound, maxOpenDuration));
         }
@@ -162,16 +162,46 @@ public sealed class PlanMergeService
             Level = activeCycle.Level,
             TargetAirVolume = candidateCycle.TargetAirVolume,
             PlannedAirVolume = candidateCycle.PlannedAirVolume,
-            VariableFanFrequency = candidateCycle.VariableFanFrequency,
+            VariableFanFrequency = activeCycle.VariableFanFrequency,
             FanOpenDurationSeconds = adjustedOpenDuration,
-            AlternateRunCount = candidateCycle.AlternateRunCount,
-            AirInletOpeningPercent = candidateCycle.AirInletOpeningPercent,
+            AlternateRunCount = activeCycle.AlternateRunCount,
+            AirInletOpeningPercent = activeCycle.AirInletOpeningPercent,
             WasAdjustedInCycle = true,
             OriginalFanOpenDurationSeconds = activeCycle.OriginalFanOpenDurationSeconds ?? activeCycle.FanOpenDurationSeconds,
             OriginalEndTime = activeCycle.OriginalEndTime ?? activeCycle.EndTime,
             InCycleAdjustmentSummary = BuildAdjustmentSummary(activeCycle, candidateCycle, adjustedOpenDuration, adjustedEndTime),
             Commands = RewriteFixedFanCommands(activeCycle, adjustedOpenDuration)
         };
+    }
+
+    private static int ResolveDesiredOpenDuration(
+        int currentOpenDuration,
+        double activePlannedAirVolume,
+        double candidatePlannedAirVolume,
+        int maxOpenDuration)
+    {
+        if (currentOpenDuration <= 0 || activePlannedAirVolume <= 0 || candidatePlannedAirVolume <= 0)
+        {
+            return currentOpenDuration;
+        }
+
+        var ratio = candidatePlannedAirVolume / activePlannedAirVolume;
+        var desiredOpenDuration = (int)Math.Round(currentOpenDuration * ratio, MidpointRounding.AwayFromZero);
+        return Math.Clamp(desiredOpenDuration, 0, Math.Max(maxOpenDuration, 0));
+    }
+
+    private static int ResolveDesiredCycleSeconds(
+        int currentCycleSeconds,
+        double activePlannedAirVolume,
+        double candidatePlannedAirVolume)
+    {
+        if (currentCycleSeconds <= 0 || activePlannedAirVolume <= 0 || candidatePlannedAirVolume <= 0)
+        {
+            return currentCycleSeconds;
+        }
+
+        var ratio = activePlannedAirVolume / candidatePlannedAirVolume;
+        return (int)Math.Round(currentCycleSeconds * Math.Clamp(ratio, 0, 1), MidpointRounding.AwayFromZero);
     }
 
     private static string BuildAdjustmentSummary(

@@ -1,6 +1,6 @@
 ﻿using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
-using Awing.EnvironmentControl.Domain.Decisions.Legacy;
+using Awing.EnvironmentControl.Domain.Decisions.StateMachine;
 using Awing.EnvironmentControl.Domain.Runtime.Context;
 using Awing.EnvironmentControl.Domain.Runtime.Planning;
 
@@ -14,14 +14,14 @@ namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
 public sealed class EnvironmentControlPlanningService
 {
     private readonly ContextResolver _contextResolver;
-    private readonly DecisionEngine _decisionEngine;
+    private readonly StateMachineDecisionEngine _decisionEngine;
     private readonly CyclePlanner _cyclePlanner;
     private readonly PlanMergeService _planMergeService;
 
     public EnvironmentControlPlanningService()
         : this(
             new ContextResolver(),
-            new DecisionEngine(),
+            new StateMachineDecisionEngine(),
             new CyclePlanner(),
             new PlanMergeService())
     {
@@ -29,7 +29,7 @@ public sealed class EnvironmentControlPlanningService
 
     public EnvironmentControlPlanningService(
         ContextResolver contextResolver,
-        DecisionEngine decisionEngine,
+        StateMachineDecisionEngine decisionEngine,
         CyclePlanner cyclePlanner,
         PlanMergeService planMergeService)
     {
@@ -108,7 +108,7 @@ public sealed class EnvironmentControlPlanningService
                 ? firstCycle?.StartTime
                 : currentState.LastModeOrLevelChangeTimestamp,
             LastAirVolumeChangeTimestamp = currentState.PreviousFinalDemandAirVolume != decision.FinalDemandAirVolume
-                ? firstCycle?.StartTime
+                ? snapshot.Timestamp
                 : currentState.LastAirVolumeChangeTimestamp,
             MiniTrend = decision.MiniTrend,
             TranMiniAdjustmentTrend = decision.TranMiniAdjustmentTrend,

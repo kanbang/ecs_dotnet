@@ -1,6 +1,6 @@
 ﻿using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
-using Awing.EnvironmentControl.Domain.Decisions.Legacy;
+using Awing.EnvironmentControl.Domain.Decisions.StateMachine;
 using Awing.EnvironmentControl.Domain.Runtime.Context;
 using Awing.EnvironmentControl.Domain.Runtime.Planning;
 
@@ -14,14 +14,14 @@ namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
 public sealed class EnvironmentController : IEnvironmentController
 {
     private readonly ContextResolver _contextResolver;
-    private readonly DecisionEngine _decisionEngine;
+    private readonly StateMachineDecisionEngine _decisionEngine;
     private readonly CyclePlanner _cyclePlanner;
     private readonly PlanMergeService _planMergeService;
 
     public EnvironmentController()
         : this(
             new ContextResolver(),
-            new DecisionEngine(),
+            new StateMachineDecisionEngine(),
             new CyclePlanner(),
             new PlanMergeService())
     {
@@ -29,7 +29,7 @@ public sealed class EnvironmentController : IEnvironmentController
 
     public EnvironmentController(
         ContextResolver contextResolver,
-        DecisionEngine decisionEngine,
+        StateMachineDecisionEngine decisionEngine,
         CyclePlanner cyclePlanner,
         PlanMergeService planMergeService)
     {
@@ -241,7 +241,7 @@ public sealed class EnvironmentController : IEnvironmentController
                 ? currentCycle?.StartTime ?? previousState.CurrentCycleStartTime ?? DateTimeOffset.MinValue
                 : previousState.LastModeOrLevelChangeTimestamp,
             LastAirVolumeChangeTimestamp = HasDemandChanged(previousState, decision.FinalDemandAirVolume)
-                ? currentCycle?.StartTime ?? previousState.CurrentCycleStartTime ?? DateTimeOffset.MinValue
+                ? input.Timestamp
                 : previousState.LastAirVolumeChangeTimestamp,
             MiniTrend = decision.MiniTrend,
             TranMiniAdjustmentTrend = decision.TranMiniAdjustmentTrend,

@@ -113,6 +113,84 @@ public sealed class VentilationScenarioVerificationService
         };
     }
 
+    public VentilationScenarioVerificationResult VerifyInCycleAdjustment(
+        EnvironmentControlConfiguration configuration,
+        DateTimeOffset startTime,
+        int tickCount = 40)
+    {
+        var options = new EnvironmentControlPlannerOptions
+        {
+            PlanningCycleCount = 6,
+            FreezeLeadTime = TimeSpan.FromSeconds(15),
+            AirInletLeadTime = TimeSpan.FromSeconds(5)
+        };
+
+        var state = EnvironmentControlState.Empty;
+        var logs = new List<string>
+        {
+            $"Scenario start={startTime:yyyy-MM-dd HH:mm:ss zzz}",
+            "Profile: indoor=23.0 + 1.8C/min, humidity=70, CO2=500, step@100s => indoor -3.5C, humidity -7, CO2 -1050, pressure -3"
+        };
+        var findings = new List<string>();
+        var sawOpenDurationAdjustment = false;
+        var sawCycleEndAdjustment = false;
+
+        for (var step = 0; step < tickCount; step++)
+        {
+            var elapsedSeconds = step * 5d;
+            var timestamp = startTime.AddSeconds(elapsedSeconds);
+            var stepped = elapsedSeconds >= 100;
+            var input = new EnvironmentControlInputFrame
+            {
+                Timestamp = timestamp,
+                DayAge = configuration.Breeding.DayAge,
+                CurrentQuantity = 40000,
+                IndoorAvgTemp = 23 + (1.8 * (elapsedSeconds / 60d)) + (stepped ? -3.5 : 0),
+                OutdoorTemp = 22,
+                Humidity = 70 + (stepped ? -7 : 0),
+                CO2 = 500 + (stepped ? -1050 : 0),
+                NH3 = 0,
+                WindSpeed = null,
+                Pressure = 10 + (stepped ? -3 : 0),
+                IsDaytime = true,
+                HeatingActive = false,
+                AllowDehumidification = true,
+                AllowLongitudinalVentilation = false,
+                WetCurtainActive = false
+            };
+
+            var tick = _controller.Tick(configuration, input, state, options);
+            logs.Add(FormatInCycleAdjustmentTick(step, tick));
+
+            if (tick.CurrentCycle?.WasAdjustedInCycle == true)
+            {
+                if ((tick.CurrentCycle.OriginalFanOpenDurationSeconds ?? tick.CurrentCycle.FanOpenDurationSeconds) != tick.CurrentCycle.FanOpenDurationSeconds)
+                {
+                    sawOpenDurationAdjustment = true;
+                }
+
+                if ((tick.CurrentCycle.OriginalEndTime ?? tick.CurrentCycle.EndTime) != tick.CurrentCycle.EndTime)
+                {
+                    sawCycleEndAdjustment = true;
+                }
+            }
+
+            state = tick.StateAfter;
+        }
+
+        if (!sawOpenDurationAdjustment && !sawCycleEndAdjustment)
+        {
+            findings.Add("Scenario did not trigger any in-cycle adjustment.");
+        }
+
+        return new VentilationScenarioVerificationResult
+        {
+            Logs = logs,
+            Findings = findings,
+            Passed = findings.Count == 0
+        };
+    }
+
     private static void ValidateTick(
         EnvironmentControlConfiguration configuration,
         IReadOnlyList<EnvironmentControlTickResult> ticks,
@@ -395,8 +473,24 @@ public sealed class VentilationScenarioVerificationService
         return builder.ToString();
     }
 
+    private static string FormatInCycleAdjustmentTick(int step, EnvironmentControlTickResult tick)
+    {
+        var cycle = tick.CurrentCycle;
+        var adjustment = cycle?.WasAdjustedInCycle == true
+            ? cycle.InCycleAdjustmentSummary ?? "adjusted"
+            : "-";
+
+        return $"[{step:000}] {tick.Timestamp:HH:mm:ss} mode={tick.Mode} level={tick.Level ?? "-"} req={tick.RequestedLevel ?? "-"} " +
+               $"phase={tick.ExecutionPhase} demand={FormatNumber(tick.DemandAirVolume)} planned={FormatNumber(tick.PlannedAirVolume)} " +
+               $"cycle=#{cycle?.CycleSequence.ToString() ?? "-"} open={cycle?.FanOpenDurationSeconds.ToString() ?? "-"} " +
+               $"end={cycle?.EndTime.ToString("HH:mm:ss") ?? "-"} adjusted={adjustment}";
+    }
+
     private static string FormatCommand(ControlCommand command) =>
         $"{command.Timestamp:HH:mm:ss}:{command.EquipmentType}/{command.EquipmentId}/{command.CommandType}/{(command.Value?.ToString("0.##") ?? "-")}{command.Unit}";
+
+    private static string FormatNumber(double? value) =>
+        value is null ? "-" : value.Value.ToString("0.##");
 
     private static double Interpolate(double start, double end, int count, int index)
     {

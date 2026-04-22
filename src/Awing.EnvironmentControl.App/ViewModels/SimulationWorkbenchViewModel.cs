@@ -1456,54 +1456,120 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         var totalSeconds = Math.Max(1, (cycle.EndTime - cycle.StartTime).TotalSeconds);
         var elapsedSeconds = Math.Clamp((tick.Timestamp - cycle.StartTime).TotalSeconds, 0, totalSeconds);
         var remainingSeconds = Math.Max(0, totalSeconds - elapsedSeconds);
-        var fanOpenSeconds = Math.Clamp(cycle.FanOpenDurationSeconds, 0, (int)Math.Ceiling(totalSeconds));
-        var fanElapsedSeconds = Math.Clamp(elapsedSeconds, 0, Math.Max(fanOpenSeconds, 1));
-        var originalCycleSeconds = cycle.OriginalEndTime is null
-            ? totalSeconds
-            : Math.Max(1, (cycle.OriginalEndTime.Value - cycle.StartTime).TotalSeconds);
-        var originalFanOpenSeconds = cycle.OriginalFanOpenDurationSeconds ?? cycle.FanOpenDurationSeconds;
+        var baselineCycle = ResolveCycleExecutionBaseline(cycle);
+        var baselineCycleSeconds = Math.Max(1, (baselineCycle.EndTime - baselineCycle.StartTime).TotalSeconds);
+        var baselineFanOpenSeconds = baselineCycle.FanOpenDurationSeconds;
+        var showOriginal =
+            Math.Abs(baselineCycleSeconds - totalSeconds) > 0.5
+            || baselineFanOpenSeconds != cycle.FanOpenDurationSeconds
+            || Math.Abs(baselineCycle.PlannedAirVolume - cycle.PlannedAirVolume) >= 1;
 
         SelectedCycleVisualSummary =
             $"周期 #{cycle.CycleSequence}  {cycle.StartTime:HH:mm:ss} - {cycle.EndTime:HH:mm:ss}，当前时刻 {tick.Timestamp:HH:mm:ss}。";
-        SelectedCycleKeyFacts =
-            $"周期总长 {totalSeconds:0}s | 已运行 {elapsedSeconds:0}s | 剩余 {remainingSeconds:0}s | " +
-            $"开机时长 {cycle.FanOpenDurationSeconds}s | 交替 {cycle.AlternateRunCount} | 计划风量 {cycle.PlannedAirVolume:0.##}";
+        SelectedCycleKeyFacts = showOriginal
+            ? $"开始执行：{baselineCycleSeconds:0}s 周期，开机 {baselineFanOpenSeconds}s；当前实时：{totalSeconds:0}s 周期，已运行 {elapsedSeconds:0}s，开机 {cycle.FanOpenDurationSeconds}s，结束 {cycle.EndTime:HH:mm:ss}"
+            : $"当前实时：{totalSeconds:0}s 周期 | 已运行 {elapsedSeconds:0}s | 剩余 {remainingSeconds:0}s | " +
+              $"开机 {cycle.FanOpenDurationSeconds}s ({Math.Clamp(cycle.FanOpenDurationSeconds / totalSeconds, 0, 1):P0}) | " +
+              $"停机 {Math.Max(totalSeconds - cycle.FanOpenDurationSeconds, 0):0}s | 交替 {cycle.AlternateRunCount} | 风量 {cycle.PlannedAirVolume:0.##}";
         SelectedCycleBand = BuildCycleBand(
             tick,
             cycle,
             totalSeconds,
             elapsedSeconds,
-            originalCycleSeconds,
-            originalFanOpenSeconds);
+            baselineCycleSeconds,
+            baselineFanOpenSeconds);
+        var plannedAirVolumeChange = (baselineCycle.PlannedAirVolume, cycle.PlannedAirVolume);
+        var durationDeltaSeconds = (int)Math.Round(totalSeconds - baselineCycleSeconds, MidpointRounding.AwayFromZero);
+        var fanOpenDeltaSeconds = cycle.FanOpenDurationSeconds - baselineFanOpenSeconds;
 
         Replace(
             SelectedCycleMetrics,
+            BuildCycleMetrics(
+                cycle,
+                totalSeconds,
+                baselineCycleSeconds,
+                durationDeltaSeconds,
+                baselineFanOpenSeconds,
+                fanOpenDeltaSeconds,
+                plannedAirVolumeChange));
+    }
+
+    private EnvironmentControlCycle ResolveCycleExecutionBaseline(EnvironmentControlCycle cycle)
+    {
+        var baselineTick = _session.TickHistory
+            .Where(item => item.CurrentCycle is not null && item.CurrentCycle.CycleId == cycle.CycleId)
+            .OrderBy(item => item.Timestamp)
+            .FirstOrDefault();
+
+        return baselineTick?.CurrentCycle ?? cycle;
+    }
+
+    private static IReadOnlyList<SimulationCycleMetricViewModel> BuildCycleMetrics(
+        EnvironmentControlCycle cycle,
+        double totalSeconds,
+        double baselineCycleSeconds,
+        int durationDeltaSeconds,
+        int originalFanOpenSeconds,
+        int fanOpenDeltaSeconds,
+        (double Original, double Current)? plannedAirVolumeChange)
+    {
+        if (!cycle.WasAdjustedInCycle)
+        {
+            return
             [
                 new SimulationCycleMetricViewModel(
-                    "周期进度",
-                    $"{elapsedSeconds:0}s / {totalSeconds:0}s",
-                    cycle.WasAdjustedInCycle && Math.Abs(originalCycleSeconds - totalSeconds) > 0.5
-                        ? $"原周期 {originalCycleSeconds:0}s"
-                        : "当前周期的整体时间推进",
-                    elapsedSeconds / totalSeconds),
+                    "当前周期",
+                    $"{totalSeconds:0}s",
+                    $"开机 {cycle.FanOpenDurationSeconds}s | 结束 {cycle.EndTime:HH:mm:ss}",
+                    "#2E4A62",
+                    "#F5F9FC"),
                 new SimulationCycleMetricViewModel(
-                    "风机开窗段",
-                    $"{fanElapsedSeconds:0}s / {fanOpenSeconds:0}s",
-                    cycle.WasAdjustedInCycle && originalFanOpenSeconds != cycle.FanOpenDurationSeconds
-                        ? $"原开机 {originalFanOpenSeconds}s -> 当前 {cycle.FanOpenDurationSeconds}s"
-                        : "循环/交替风机计划开机时长",
-                    fanOpenSeconds <= 0 ? 0 : Math.Clamp(fanElapsedSeconds / Math.Max(fanOpenSeconds, 1d), 0, 1)),
-                new SimulationCycleMetricViewModel(
-                    "开机覆盖率",
-                    $"{cycle.FanOpenDurationSeconds:0}s / {totalSeconds:0}s",
-                    "本周期内风机开机时间占整个周期的比例",
-                    Math.Clamp(cycle.FanOpenDurationSeconds / totalSeconds, 0, 1)),
-                new SimulationCycleMetricViewModel(
-                    "剩余关机段",
-                    $"{Math.Max(totalSeconds - cycle.FanOpenDurationSeconds, 0):0}s",
-                    "当前周期剩余的关机/停机窗口",
-                    Math.Clamp((totalSeconds - cycle.FanOpenDurationSeconds) / totalSeconds, 0, 1))
-            ]);
+                    "计划风量",
+                    $"{cycle.PlannedAirVolume:0.##}",
+                    $"当前执行风量 | 交替 {cycle.AlternateRunCount}",
+                    "#1D6F42",
+                    "#F3FBF6")
+            ];
+        }
+
+        var metrics = new List<SimulationCycleMetricViewModel>
+        {
+            new(
+                "周期结束",
+                FormatDurationDelta(durationDeltaSeconds),
+                $"执行起点 {cycle.StartTime.AddSeconds(baselineCycleSeconds):HH:mm:ss} -> 当前 {cycle.EndTime:HH:mm:ss}",
+                durationDeltaSeconds <= 0 ? "#B45309" : "#1D4ED8",
+                durationDeltaSeconds <= 0 ? "#FFF7ED" : "#EFF6FF")
+        };
+
+        if (plannedAirVolumeChange is { } volumeChange)
+        {
+            var delta = volumeChange.Current - volumeChange.Original;
+            metrics.Add(new SimulationCycleMetricViewModel(
+                "计划风量",
+                FormatSignedNumber(delta),
+                $"执行起点 {volumeChange.Original:0.##} -> 当前 {volumeChange.Current:0.##}",
+                delta >= 0 ? "#B45309" : "#2563EB",
+                delta >= 0 ? "#FFF7ED" : "#EFF6FF"));
+        }
+        else
+        {
+            metrics.Add(new SimulationCycleMetricViewModel(
+                "计划风量",
+                $"{cycle.PlannedAirVolume:0.##}",
+                "当前实时计划风量",
+                "#1D6F42",
+                "#F3FBF6"));
+        }
+
+        metrics.Add(new SimulationCycleMetricViewModel(
+            "开机段",
+            fanOpenDeltaSeconds == 0 ? $"{cycle.FanOpenDurationSeconds}s" : FormatDurationDelta(fanOpenDeltaSeconds),
+            $"执行起点 {originalFanOpenSeconds}s -> 当前 {cycle.FanOpenDurationSeconds}s",
+            fanOpenDeltaSeconds > 0 ? "#B45309" : fanOpenDeltaSeconds < 0 ? "#2563EB" : "#2E4A62",
+            fanOpenDeltaSeconds > 0 ? "#FFF7ED" : fanOpenDeltaSeconds < 0 ? "#EFF6FF" : "#F5F9FC"));
+
+        return metrics;
     }
 
     private static SimulationCycleBandViewModel BuildCycleBand(
@@ -1514,32 +1580,61 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         double originalCycleSeconds,
         int originalFanOpenSeconds)
     {
-        const double bandWidth = 360;
+        const double bandWidth = 720;
         const double cursorWidth = 2;
-
-        var currentOpenWidth = Math.Clamp(cycle.FanOpenDurationSeconds / totalSeconds, 0, 1) * bandWidth;
-        var currentCursorLeft = Math.Clamp(elapsedSeconds / totalSeconds, 0, 1) * bandWidth;
         var showOriginal = cycle.WasAdjustedInCycle
             && (Math.Abs(originalCycleSeconds - totalSeconds) > 0.5 || originalFanOpenSeconds != cycle.FanOpenDurationSeconds);
+        var axisSeconds = Math.Max(totalSeconds, originalCycleSeconds);
+        var originalLaneWidth = showOriginal
+            ? Math.Clamp(originalCycleSeconds / axisSeconds, 0, 1) * bandWidth
+            : 0;
+        var currentLaneWidth = Math.Clamp(totalSeconds / axisSeconds, 0, 1) * bandWidth;
 
         var originalOpenWidth = showOriginal
-            ? Math.Clamp(originalFanOpenSeconds / Math.Max(originalCycleSeconds, 1), 0, 1) * bandWidth
+            ? Math.Clamp(originalFanOpenSeconds / axisSeconds, 0, 1) * bandWidth
             : 0;
-        var originalEndLeft = showOriginal
-            ? Math.Clamp(originalCycleSeconds / totalSeconds, 0, 1) * bandWidth
-            : 0;
+        var currentOpenWidth = Math.Clamp(cycle.FanOpenDurationSeconds / axisSeconds, 0, 1) * bandWidth;
+        var currentCursorLeft = Math.Clamp(elapsedSeconds / axisSeconds, 0, 1) * bandWidth;
+        var axisEndTime = cycle.StartTime.AddSeconds(axisSeconds);
+        var originalDuty = Math.Clamp(originalFanOpenSeconds / Math.Max(originalCycleSeconds, 1), 0, 1);
+        var currentDuty = Math.Clamp(cycle.FanOpenDurationSeconds / Math.Max(totalSeconds, 1), 0, 1);
 
         return new SimulationCycleBandViewModel(
             bandWidth,
+            showOriginal,
+            Math.Max(0, originalLaneWidth),
+            Math.Max(0, originalOpenWidth),
+            Math.Max(0, currentLaneWidth),
             Math.Max(0, currentOpenWidth),
             Math.Clamp(currentCursorLeft - (cursorWidth / 2), 0, Math.Max(0, bandWidth - cursorWidth)),
-            showOriginal,
-            Math.Max(0, originalOpenWidth),
-            Math.Clamp(originalEndLeft - 1, 0, Math.Max(0, bandWidth - cursorWidth)),
+            Math.Clamp(currentCursorLeft - 28, 0, Math.Max(0, bandWidth - 56)),
             $"{cycle.StartTime:HH:mm:ss}",
             $"{tick.Timestamp:HH:mm:ss}",
-            $"{cycle.EndTime:HH:mm:ss}",
-            showOriginal && cycle.OriginalEndTime is not null ? $"原结束 {cycle.OriginalEndTime:HH:mm:ss}" : string.Empty);
+            showOriginal
+                ? $"{cycle.StartTime:HH:mm:ss} - {cycle.StartTime.AddSeconds(originalCycleSeconds):HH:mm:ss} | 占空比 {originalDuty:P0}"
+                : string.Empty,
+            $"{cycle.StartTime:HH:mm:ss} - {cycle.EndTime:HH:mm:ss} | 占空比 {currentDuty:P0}",
+            $"{axisEndTime:HH:mm:ss}");
+    }
+
+    private static string FormatDurationDelta(int deltaSeconds)
+    {
+        if (deltaSeconds == 0)
+        {
+            return "不变";
+        }
+
+        return deltaSeconds < 0 ? $"提前 {Math.Abs(deltaSeconds)}s" : $"延后 {deltaSeconds}s";
+    }
+
+    private static string FormatSignedNumber(double delta)
+    {
+        if (Math.Abs(delta) < 0.005)
+        {
+            return "0";
+        }
+
+        return delta > 0 ? $"+{delta:0.##}" : $"{delta:0.##}";
     }
 
     private IReadOnlyList<SimulationInletCardViewModel> BuildAirInletCards(EnvironmentControlTickResult tick)
@@ -2445,7 +2540,47 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                     pressure: 20,
                     allowLongitudinalVentilation: true);
             },
-            "heat-rise")
+            "heat-rise"),
+        new SimulationQuickScenarioOption(
+            "in-cycle-upgrade",
+            "周期内调升",
+            "先以较低过渡档运行，风机停下后在同周期内突增需求，便于观察当前周期被提前结束。",
+            configuration =>
+            {
+                return CloneScenario(
+                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
+                    isDaytime: true,
+                    outdoorTemperature: 22,
+                    indoorAverageTemperature: 27.1,
+                    indoorHumidity: 74,
+                    co2: 980,
+                    nh3: 3,
+                    pressure: 10,
+                    allowLongitudinalVentilation: false,
+                    wetCurtainActive: false,
+                    heatingActive: false);
+            },
+            "in-cycle-up"),
+        new SimulationQuickScenarioOption(
+            "in-cycle-downgrade",
+            "周期内调降",
+            "已验证可触发：先缓慢升温爬升到下一周期，再在周期内突降需求，便于观察开机时长和周期结束时间被改写。",
+            configuration =>
+            {
+                return CloneScenario(
+                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
+                    isDaytime: true,
+                    outdoorTemperature: 22,
+                    indoorAverageTemperature: 23,
+                    indoorHumidity: 70,
+                    co2: 500,
+                    nh3: 0,
+                    pressure: 10,
+                    allowLongitudinalVentilation: false,
+                    wetCurtainActive: false,
+                    heatingActive: false);
+            },
+            "in-cycle-down")
     ];
 
     private static EnvironmentControlScenario CloneScenario(
@@ -2530,6 +2665,31 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 CO2RatePerMinute = 60,
                 NH3RatePerMinute = 0.6,
                 HumidityRatePerMinute = 0.1
+            })),
+        new SimulationSignalPresetOption(
+            "in-cycle-up",
+            "周期内抬升",
+            "在风机已停后的同一周期内突增温度/湿度/CO2，触发提前结束当前周期。",
+            input => input.Load(new EnvironmentSimulationSignalProfile
+            {
+                StepAfterSeconds = 65,
+                IndoorTemperatureStepDelta = 4.2,
+                HumidityStepDelta = 8,
+                CO2StepDelta = 1800,
+                PressureStepDelta = 4
+            })),
+        new SimulationSignalPresetOption(
+            "in-cycle-down",
+            "周期内回落",
+            "已验证可触发：先按 1.8°C/min 升温，100s 时再突降，第二个周期内会出现开机段和周期结束时间调整。",
+            input => input.Load(new EnvironmentSimulationSignalProfile
+            {
+                IndoorTemperatureRatePerMinute = 1.8,
+                StepAfterSeconds = 100,
+                IndoorTemperatureStepDelta = -3.5,
+                HumidityStepDelta = -7,
+                CO2StepDelta = -1050,
+                PressureStepDelta = -3
             }))
     ];
 }
@@ -2543,6 +2703,14 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
     private double _nh3RatePerMinute;
     private double _windSpeedRatePerMinute;
     private double _pressureRatePerMinute;
+    private int? _stepAfterSeconds;
+    private double _outdoorTemperatureStepDelta;
+    private double _indoorTemperatureStepDelta;
+    private double _humidityStepDelta;
+    private double _co2StepDelta;
+    private double _nh3StepDelta;
+    private double _windSpeedStepDelta;
+    private double _pressureStepDelta;
 
     public double OutdoorTemperatureRatePerMinute { get => _outdoorTemperatureRatePerMinute; set => SetProperty(ref _outdoorTemperatureRatePerMinute, value); }
     public double IndoorTemperatureRatePerMinute { get => _indoorTemperatureRatePerMinute; set => SetProperty(ref _indoorTemperatureRatePerMinute, value); }
@@ -2551,6 +2719,14 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
     public double NH3RatePerMinute { get => _nh3RatePerMinute; set => SetProperty(ref _nh3RatePerMinute, value); }
     public double WindSpeedRatePerMinute { get => _windSpeedRatePerMinute; set => SetProperty(ref _windSpeedRatePerMinute, value); }
     public double PressureRatePerMinute { get => _pressureRatePerMinute; set => SetProperty(ref _pressureRatePerMinute, value); }
+    public int? StepAfterSeconds { get => _stepAfterSeconds; set => SetProperty(ref _stepAfterSeconds, value); }
+    public double OutdoorTemperatureStepDelta { get => _outdoorTemperatureStepDelta; set => SetProperty(ref _outdoorTemperatureStepDelta, value); }
+    public double IndoorTemperatureStepDelta { get => _indoorTemperatureStepDelta; set => SetProperty(ref _indoorTemperatureStepDelta, value); }
+    public double HumidityStepDelta { get => _humidityStepDelta; set => SetProperty(ref _humidityStepDelta, value); }
+    public double CO2StepDelta { get => _co2StepDelta; set => SetProperty(ref _co2StepDelta, value); }
+    public double NH3StepDelta { get => _nh3StepDelta; set => SetProperty(ref _nh3StepDelta, value); }
+    public double WindSpeedStepDelta { get => _windSpeedStepDelta; set => SetProperty(ref _windSpeedStepDelta, value); }
+    public double PressureStepDelta { get => _pressureStepDelta; set => SetProperty(ref _pressureStepDelta, value); }
 
     public void Load(EnvironmentSimulationSignalProfile profile)
     {
@@ -2561,6 +2737,14 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
         NH3RatePerMinute = profile.NH3RatePerMinute;
         WindSpeedRatePerMinute = profile.WindSpeedRatePerMinute;
         PressureRatePerMinute = profile.PressureRatePerMinute;
+        StepAfterSeconds = profile.StepAfterSeconds;
+        OutdoorTemperatureStepDelta = profile.OutdoorTemperatureStepDelta;
+        IndoorTemperatureStepDelta = profile.IndoorTemperatureStepDelta;
+        HumidityStepDelta = profile.HumidityStepDelta;
+        CO2StepDelta = profile.CO2StepDelta;
+        NH3StepDelta = profile.NH3StepDelta;
+        WindSpeedStepDelta = profile.WindSpeedStepDelta;
+        PressureStepDelta = profile.PressureStepDelta;
     }
 
     public EnvironmentSimulationSignalProfile ToSignalProfile() =>
@@ -2572,7 +2756,15 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
             CO2RatePerMinute = CO2RatePerMinute,
             NH3RatePerMinute = NH3RatePerMinute,
             WindSpeedRatePerMinute = WindSpeedRatePerMinute,
-            PressureRatePerMinute = PressureRatePerMinute
+            PressureRatePerMinute = PressureRatePerMinute,
+            StepAfterSeconds = StepAfterSeconds,
+            OutdoorTemperatureStepDelta = OutdoorTemperatureStepDelta,
+            IndoorTemperatureStepDelta = IndoorTemperatureStepDelta,
+            HumidityStepDelta = HumidityStepDelta,
+            CO2StepDelta = CO2StepDelta,
+            NH3StepDelta = NH3StepDelta,
+            WindSpeedStepDelta = WindSpeedStepDelta,
+            PressureStepDelta = PressureStepDelta
         };
 
     public string BuildRateSummary()
@@ -2586,6 +2778,10 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
         Append(items, "NH3", NH3RatePerMinute, "ppm/min");
         Append(items, "风速", WindSpeedRatePerMinute, "m/s/min");
         Append(items, "静压", PressureRatePerMinute, "Pa/min");
+        AppendStep(items, StepAfterSeconds, "舍内温度", IndoorTemperatureStepDelta, "°C");
+        AppendStep(items, StepAfterSeconds, "湿度", HumidityStepDelta, "%");
+        AppendStep(items, StepAfterSeconds, "CO2", CO2StepDelta, "ppm");
+        AppendStep(items, StepAfterSeconds, "静压", PressureStepDelta, "Pa");
 
         return items.Count == 0 ? "无动态漂移" : string.Join(" | ", items);
     }
@@ -2598,6 +2794,16 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
         }
 
         target.Add($"{label} {value:+0.###;-0.###;0} {unit}");
+    }
+
+    private static void AppendStep(ICollection<string> target, int? stepAfterSeconds, string label, double value, string unit)
+    {
+        if (stepAfterSeconds is null || Math.Abs(value) < double.Epsilon)
+        {
+            return;
+        }
+
+        target.Add($"{stepAfterSeconds.Value}s后 {label} {value:+0.###;-0.###;0} {unit}");
     }
 }
 
@@ -2649,19 +2855,23 @@ public sealed record SimulationCycleMetricViewModel(
     string Title,
     string Value,
     string Detail,
-    double Ratio);
+    string AccentBrush,
+    string BackgroundBrush);
 
 public sealed record SimulationCycleBandViewModel(
     double TotalWidth,
+    bool ShowOriginalOverlay,
+    double OriginalLaneWidth,
+    double OriginalOpenWidth,
+    double CurrentLaneWidth,
     double CurrentOpenWidth,
     double CurrentCursorLeft,
-    bool ShowOriginalOverlay,
-    double OriginalOpenWidth,
-    double OriginalEndLeft,
+    double CurrentLabelLeft,
     string StartLabel,
     string CurrentLabel,
-    string EndLabel,
-    string OriginalEndLabel);
+    string OriginalSummary,
+    string CurrentSummary,
+    string AxisEndLabel);
 
 public abstract record SimulationInstructionLogRowViewModel;
 

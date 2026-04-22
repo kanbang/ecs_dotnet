@@ -43,6 +43,14 @@ public sealed class EnvironmentSimulationSignalProfile
     public double NH3RatePerMinute { get; init; }
     public double WindSpeedRatePerMinute { get; init; }
     public double PressureRatePerMinute { get; init; }
+    public int? StepAfterSeconds { get; init; }
+    public double OutdoorTemperatureStepDelta { get; init; }
+    public double IndoorTemperatureStepDelta { get; init; }
+    public double HumidityStepDelta { get; init; }
+    public double CO2StepDelta { get; init; }
+    public double NH3StepDelta { get; init; }
+    public double WindSpeedStepDelta { get; init; }
+    public double PressureStepDelta { get; init; }
 
     public static EnvironmentSimulationSignalProfile Empty { get; } = new();
 }
@@ -70,13 +78,13 @@ public sealed class ScenarioEnvironmentInputSource
             BatchStartTime = Scenario.BatchStartTime,
             DayAge = Scenario.OverrideDayAge,
             CurrentQuantity = Scenario.OverrideCurrentQuantity,
-            IndoorAvgTemp = ApplyLinearSignal(Scenario.IndoorAverageTemperature, SignalProfile.IndoorTemperatureRatePerMinute, timestamp),
-            OutdoorTemp = ApplyLinearSignal(Scenario.OutdoorTemperature, SignalProfile.OutdoorTemperatureRatePerMinute, timestamp),
-            Humidity = ApplyLinearSignal(Scenario.IndoorHumidity, SignalProfile.HumidityRatePerMinute, timestamp),
-            CO2 = ApplyLinearSignal(Scenario.CO2, SignalProfile.CO2RatePerMinute, timestamp),
-            NH3 = ApplyLinearSignal(Scenario.NH3, SignalProfile.NH3RatePerMinute, timestamp),
-            WindSpeed = ApplyLinearSignal(Scenario.WindSpeed, SignalProfile.WindSpeedRatePerMinute, timestamp),
-            Pressure = ApplyLinearSignal(Scenario.Pressure, SignalProfile.PressureRatePerMinute, timestamp),
+            IndoorAvgTemp = ApplySignal(Scenario.IndoorAverageTemperature, SignalProfile.IndoorTemperatureRatePerMinute, SignalProfile.IndoorTemperatureStepDelta, timestamp),
+            OutdoorTemp = ApplySignal(Scenario.OutdoorTemperature, SignalProfile.OutdoorTemperatureRatePerMinute, SignalProfile.OutdoorTemperatureStepDelta, timestamp),
+            Humidity = ApplySignal(Scenario.IndoorHumidity, SignalProfile.HumidityRatePerMinute, SignalProfile.HumidityStepDelta, timestamp),
+            CO2 = ApplySignal(Scenario.CO2, SignalProfile.CO2RatePerMinute, SignalProfile.CO2StepDelta, timestamp),
+            NH3 = ApplySignal(Scenario.NH3, SignalProfile.NH3RatePerMinute, SignalProfile.NH3StepDelta, timestamp),
+            WindSpeed = ApplySignal(Scenario.WindSpeed, SignalProfile.WindSpeedRatePerMinute, SignalProfile.WindSpeedStepDelta, timestamp),
+            Pressure = ApplySignal(Scenario.Pressure, SignalProfile.PressureRatePerMinute, SignalProfile.PressureStepDelta, timestamp),
             IsDaytime = Scenario.IsDaytime,
             HeatingActive = Scenario.HeatingActive,
             AllowDehumidification = Scenario.AllowDehumidification,
@@ -97,15 +105,27 @@ public sealed class ScenarioEnvironmentInputSource
     private double ElapsedMinutes(DateTimeOffset timestamp) =>
         (timestamp - AnchorTime).TotalMinutes;
 
-    private double? ApplyLinearSignal(double? baseValue, double ratePerMinute, DateTimeOffset timestamp) =>
+    private double? ApplySignal(double? baseValue, double ratePerMinute, double stepDelta, DateTimeOffset timestamp) =>
         baseValue is null
             ? null
-            : baseValue + (ElapsedMinutes(timestamp) * ratePerMinute);
+            : baseValue + (ElapsedMinutes(timestamp) * ratePerMinute) + ResolveStepDelta(stepDelta, timestamp);
 
-    private int? ApplyLinearSignal(int? baseValue, double ratePerMinute, DateTimeOffset timestamp) =>
+    private int? ApplySignal(int? baseValue, double ratePerMinute, double stepDelta, DateTimeOffset timestamp) =>
         baseValue is null
             ? null
-            : (int)Math.Round(baseValue.Value + (ElapsedMinutes(timestamp) * ratePerMinute), MidpointRounding.AwayFromZero);
+            : (int)Math.Round(baseValue.Value + (ElapsedMinutes(timestamp) * ratePerMinute) + ResolveStepDelta(stepDelta, timestamp), MidpointRounding.AwayFromZero);
+
+    private double ResolveStepDelta(double stepDelta, DateTimeOffset timestamp)
+    {
+        if (SignalProfile.StepAfterSeconds is null
+            || SignalProfile.StepAfterSeconds.Value < 0
+            || timestamp < AnchorTime.AddSeconds(SignalProfile.StepAfterSeconds.Value))
+        {
+            return 0;
+        }
+
+        return stepDelta;
+    }
 }
 
 public sealed class EnvironmentSimulationOptions

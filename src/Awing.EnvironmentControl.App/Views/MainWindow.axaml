@@ -514,85 +514,130 @@
                           CornerRadius="6"
                           Padding="10"
                           IsVisible="{Binding HasSelectedCycleBand}">
-                    <StackPanel Spacing="6">
-                      <TextBlock FontWeight="Bold" Foreground="#2E4A62" Text="周期时间带" />
-                      <Canvas Width="{Binding SelectedCycleBand.TotalWidth}"
-                              Height="38"
-                              HorizontalAlignment="Left">
-                        <Border Width="{Binding SelectedCycleBand.TotalWidth}"
-                                Height="18"
-                                Background="#E9EEF3"
-                                BorderBrush="#C6D1DB"
-                                BorderThickness="1"
-                                CornerRadius="6" />
-                        <Border Width="{Binding SelectedCycleBand.CurrentOpenWidth}"
-                                Height="18"
-                                Background="#5DA271"
-                                CornerRadius="6,0,0,6" />
-                        <Border Width="{Binding SelectedCycleBand.OriginalOpenWidth}"
-                                Height="8"
-                                Background="#D9A441"
-                                CornerRadius="4"
-                                Canvas.Top="24"
-                                IsVisible="{Binding SelectedCycleBand.ShowOriginalOverlay}" />
-                        <Border Width="2"
-                                Height="30"
-                                Background="#B42318"
-                                Canvas.Left="{Binding SelectedCycleBand.CurrentCursorLeft}" />
-                        <Border Width="2"
-                                Height="30"
-                                Background="#D9A441"
-                                Canvas.Left="{Binding SelectedCycleBand.OriginalEndLeft}"
-                                IsVisible="{Binding SelectedCycleBand.ShowOriginalOverlay}" />
-                      </Canvas>
-                      <Grid Width="{Binding SelectedCycleBand.TotalWidth}"
-                            ColumnDefinitions="Auto,*,Auto"
-                            ColumnSpacing="8">
-                        <TextBlock FontSize="11" Foreground="#6A7D8F" Text="{Binding SelectedCycleBand.StartLabel}" />
-                        <TextBlock Grid.Column="1"
-                                   FontSize="11"
-                                   HorizontalAlignment="Center"
-                                   Foreground="#B42318"
-                                   Text="{Binding SelectedCycleBand.CurrentLabel}" />
-                        <TextBlock Grid.Column="2"
-                                   FontSize="11"
-                                   HorizontalAlignment="Right"
-                                   Foreground="#6A7D8F"
-                                   Text="{Binding SelectedCycleBand.EndLabel}" />
-                      </Grid>
-                      <TextBlock FontSize="11"
-                                 Foreground="#D9A441"
-                                 Text="{Binding SelectedCycleBand.OriginalEndLabel}"
-                                 IsVisible="{Binding SelectedCycleBand.ShowOriginalOverlay}" />
-                    </StackPanel>
-                  </Border>
-                  <ItemsControl ItemsSource="{Binding SelectedCycleMetrics}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:SimulationCycleMetricViewModel">
-                        <Border Margin="0,0,0,8"
-                                Padding="8"
-                                Background="#FFFFFF"
-                                BorderBrush="#D7E1EA"
-                                BorderThickness="1"
-                                CornerRadius="6">
-                          <StackPanel Spacing="4">
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                              <TextBlock FontWeight="Bold" Foreground="#2E4A62" Text="{Binding Title}" />
-                              <TextBlock Grid.Column="1" FontWeight="Bold" Foreground="#2E4A62" Text="{Binding Value}" />
-                            </Grid>
-                            <ProgressBar Minimum="0"
-                                         Maximum="1"
-                                         Height="10"
-                                         Value="{Binding Ratio}" />
+                    <StackPanel Spacing="8">
+                      <TextBlock FontWeight="Bold"
+                                 Foreground="#2E4A62"
+                                 Text="周期时间带" />
+                      <StackPanel Spacing="6">
+                          <Canvas Width="{Binding SelectedCycleBand.TotalWidth}"
+                                  Height="104"
+                                  HorizontalAlignment="Left">
+                            <Border Padding="4,1"
+                                    Background="#FFF3CD"
+                                    BorderBrush="#E0B14A"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Canvas.Left="{Binding SelectedCycleBand.CurrentLabelLeft}"
+                                    Canvas.Top="0">
+                              <TextBlock FontSize="11"
+                                         Foreground="#9A3412"
+                                         Text="{Binding SelectedCycleBand.CurrentLabel}" />
+                            </Border>
+                            <TextBlock FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#A16207"
+                                       Canvas.Left="0"
+                                       Canvas.Top="20"
+                                       Text="开始执行" 
+                                       IsVisible="{Binding SelectedCycleBand.ShowOriginalOverlay}" />
+                            <TextBlock FontSize="11"
+                                       Foreground="#A16207"
+                                       Canvas.Left="74"
+                                       Canvas.Top="20"
+                                       Text="{Binding SelectedCycleBand.OriginalSummary}"
+                                       IsVisible="{Binding SelectedCycleBand.ShowOriginalOverlay}" />
+                            <Border Width="{Binding SelectedCycleBand.OriginalLaneWidth}"
+                                    Height="14"
+                                    Background="#F4EFE6"
+                                    BorderBrush="#D8CBB4"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Canvas.Top="38"
+                                    IsVisible="{Binding SelectedCycleBand.ShowOriginalOverlay}" />
+                            <Border Width="{Binding SelectedCycleBand.OriginalOpenWidth}"
+                                    Height="14"
+                                    Background="#E5B44C"
+                                    CornerRadius="6,0,0,6"
+                                    Canvas.Top="38"
+                                    IsVisible="{Binding SelectedCycleBand.ShowOriginalOverlay}" />
+
+                            <TextBlock FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#2F5D3C"
+                                       Canvas.Left="0"
+                                       Canvas.Top="60"
+                                       Text="当前实时" />
+                            <TextBlock FontSize="11"
+                                       Foreground="#2F5D3C"
+                                       Canvas.Left="74"
+                                       Canvas.Top="60"
+                                       Text="{Binding SelectedCycleBand.CurrentSummary}" />
+                            <Border Width="{Binding SelectedCycleBand.CurrentLaneWidth}"
+                                    Height="16"
+                                    Background="#E9EEF3"
+                                    BorderBrush="#C6D1DB"
+                                    BorderThickness="1"
+                                    CornerRadius="7"
+                                    Canvas.Top="78" />
+                            <Border Width="{Binding SelectedCycleBand.CurrentOpenWidth}"
+                                    Height="16"
+                                    Background="#5DA271"
+                                    CornerRadius="7,0,0,7"
+                                    Canvas.Top="78" />
+                            <Border Width="2"
+                                    Height="74"
+                                    Background="#B42318"
+                                    Canvas.Left="{Binding SelectedCycleBand.CurrentCursorLeft}"
+                                    Canvas.Top="16" />
+
                             <TextBlock FontSize="11"
                                        Foreground="#6A7D8F"
-                                       Text="{Binding Detail}"
-                                       TextWrapping="Wrap" />
-                          </StackPanel>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
+                                       Canvas.Left="0"
+                                       Canvas.Top="96"
+                                       Text="{Binding SelectedCycleBand.StartLabel}" />
+                            <TextBlock FontSize="11"
+                                       Foreground="#6A7D8F"
+                                       Canvas.Right="0"
+                                       Canvas.Top="96"
+                                       Text="{Binding SelectedCycleBand.AxisEndLabel}" />
+                          </Canvas>
+                        <ItemsControl
+                                      ItemsSource="{Binding SelectedCycleMetrics}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <UniformGrid Columns="3" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SimulationCycleMetricViewModel">
+                              <Border Margin="0,0,6,0"
+                                      Padding="8,5"
+                                      Background="{Binding BackgroundBrush}"
+                                      BorderBrush="{Binding AccentBrush}"
+                                      BorderThickness="1"
+                                      CornerRadius="6">
+                                <StackPanel Spacing="1">
+                                  <TextBlock FontSize="11"
+                                             FontWeight="SemiBold"
+                                             Foreground="{Binding AccentBrush}"
+                                             Text="{Binding Title}" />
+                                  <TextBlock FontSize="16"
+                                             FontWeight="Bold"
+                                             Foreground="{Binding AccentBrush}"
+                                             Text="{Binding Value}" />
+                                  <TextBlock FontSize="11"
+                                             Foreground="#5C6773"
+                                             Text="{Binding Detail}"
+                                             MaxLines="1"
+                                             TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
                 </StackPanel>
               </Border>
 

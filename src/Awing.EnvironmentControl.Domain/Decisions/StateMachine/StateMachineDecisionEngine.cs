@@ -6,9 +6,8 @@ using Awing.EnvironmentControl.Domain.Decisions.Shared;
 namespace Awing.EnvironmentControl.Domain.Decisions.StateMachine;
 
 /// <summary>
-/// 新的面向对象状态机版决策入口。
-/// 不修改 legacy DecisionEngine，但也不再依赖它返回数值结果。
-/// 本实现将决策拆成：模式识别 -> 风量链路 -> 执行收敛 -> 执行目标映射 -> 状态机解释。
+/// 面向对象的状态机版决策入口。
+/// 决策流程拆成：模式识别 -> 风量链路 -> 执行收敛 -> 执行目标映射 -> 状态机解释。
 /// </summary>
 public sealed class StateMachineDecisionEngine
 {
