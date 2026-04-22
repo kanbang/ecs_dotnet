@@ -8,7 +8,7 @@ namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
 
 /// <summary>
 /// 内部组合器，不直接作为对外入口。
-/// 负责固定规划主链：ContextResolver -> StateMachineDecisionEngine -> CyclePlanner -> PlanMergeService。
+/// 它负责固定规划主链，把上下文解析、状态机决策、候选计划生成和发布计划合并串成一次完整流程。
 /// </summary>
 internal sealed class EnvironmentControlComposer
 {
@@ -31,7 +31,7 @@ internal sealed class EnvironmentControlComposer
 
     /// <summary>
     /// 组合一次完整规划结果。
-    /// 这里只产出规划态结果，不处理运行态投影，例如 StateAfter、TickResult、Events。
+    /// 这里只产出规划态结果，不处理运行态投影，例如 StateAfter、TickResult 和 Events。
     /// </summary>
     public EnvironmentControlComposerResult Compose(
         EnvironmentControlConfiguration configuration,
@@ -56,7 +56,7 @@ internal sealed class EnvironmentControlComposer
 
 /// <summary>
 /// 组合器输出。
-/// 同时暴露候选计划与最终发布计划，供上层分别做审阅或运行态投影。
+/// 同时暴露候选计划与最终发布计划，供上层分别用于审阅和运行态投影。
 /// </summary>
 internal sealed record EnvironmentControlComposerResult(
     ResolvedVentilationContext Context,

@@ -17,6 +17,10 @@ public sealed class StateMachineDecisionEngine
     private readonly StateMachineExecutionTargetResolver _executionTargetResolver;
     private readonly VentilationStateMachine _stateMachine;
 
+    /// <summary>
+    /// 使用默认链路组件创建决策引擎。
+    /// 默认链路覆盖“期望模式 -> 风量 -> 执行收敛 -> 执行目标 -> 状态机解释”。
+    /// </summary>
     public StateMachineDecisionEngine()
         : this(
             new StateMachineDesiredModeResolver(),
@@ -27,6 +31,9 @@ public sealed class StateMachineDecisionEngine
     {
     }
 
+    /// <summary>
+    /// 允许测试或装配层替换决策链中的子服务。
+    /// </summary>
     internal StateMachineDecisionEngine(
         StateMachineDesiredModeResolver desiredModeResolver,
         StateMachineAirVolumePipeline airVolumePipeline,
@@ -41,6 +48,10 @@ public sealed class StateMachineDecisionEngine
         _stateMachine = stateMachine;
     }
 
+    /// <summary>
+    /// 对当前快照执行一次完整决策。
+    /// 结果同时保留期望模式、最终模式、风量中间值与执行目标，供规划层和审阅层继续消费。
+    /// </summary>
     public VentilationDecision Decide(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -111,6 +122,10 @@ public sealed class StateMachineDecisionEngine
         };
     }
 
+    /// <summary>
+    /// 根据当前模式/档位和最终需求风量变化推导执行阶段。
+    /// 该阶段只表达“增风/减风/保持/稳定”的运行语义，不单独决定模式切换是否允许。
+    /// </summary>
     private static VentilationExecutionPhase ResolveExecutionPhase(
         VentilationControlState currentState,
         VentilationMode mode,
@@ -148,6 +163,10 @@ public sealed class StateMachineDecisionEngine
     }
 }
 
+/// <summary>
+/// 状态机解释阶段使用的完整上下文。
+/// 它把配置、快照、当前状态、风量链路中间值和最终执行目标集中起来，避免状态节点重复回查。
+/// </summary>
 internal sealed record StateMachineDecisionContext(
     EnvironmentControlConfiguration Configuration,
     EnvironmentControlSnapshot Snapshot,
@@ -165,10 +184,21 @@ internal sealed record StateMachineDecisionContext(
     VentilationExecutionTarget FinalExecutionTarget,
     VentilationExecutionPhase FinalExecutionPhase)
 {
+    /// <summary>
+    /// 当前运行模式的快捷访问方式。
+    /// </summary>
     public VentilationMode? CurrentMode => CurrentState.CurrentMode;
+
+    /// <summary>
+    /// 当前执行档位的快捷访问方式。
+    /// </summary>
     public string? CurrentLevel => CurrentState.CurrentLevel;
 }
 
+/// <summary>
+/// 状态机解释结果。
+/// NodeName 表示命中的状态节点，TransitionKind 表示本轮切换类型，Explanation 面向日志和 UI 展示。
+/// </summary>
 internal sealed record StateMachineEvaluation(
     string NodeName,
     string TransitionKind,

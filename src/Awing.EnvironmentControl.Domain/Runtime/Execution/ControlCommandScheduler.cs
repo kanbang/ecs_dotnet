@@ -7,11 +7,15 @@ namespace Awing.EnvironmentControl.Domain.Runtime.Execution;
 
 /// <summary>
 /// 默认控制命令调度器。
-/// 它直接复用规划层的 ControlCommand，不再额外引入执行态命令模型，
-/// 只在调度状态中维护游标和未来替换语义。
+/// 它直接复用规划层产出的 <see cref="ControlCommand"/>，通过维护“下一条待执行命令索引”
+/// 把低频规划生成的时间线转换成高频执行循环可以持续推进的调度状态。
 /// </summary>
 public sealed class ControlCommandScheduler : IControlCommandScheduler
 {
+    /// <summary>
+    /// 用当前已发布周期初始化调度状态。
+    /// 初始化时会把周期内所有命令压平成单一时间线，并跳过时钟起点之前的历史命令。
+    /// </summary>
     public ControlCommandScheduleState Initialize(
         IReadOnlyList<EnvironmentControlCycle> publishedCycles,
         DateTimeOffset clockStartTime)
@@ -26,6 +30,11 @@ public sealed class ControlCommandScheduler : IControlCommandScheduler
         };
     }
 
+    /// <summary>
+    /// 用一轮新的已发布周期更新调度状态。
+    /// 已经过去或已经进入执行游标之前的命令保持不变，只替换 updatedAt 之后的未来命令。
+    /// 这样可以保证重规划时不会把旧命令重新插回执行时间线。
+    /// </summary>
     public ControlCommandScheduleUpdate UpdatePlan(
         ControlCommandScheduleState state,
         IReadOnlyList<EnvironmentControlCycle> publishedCycles,
@@ -65,6 +74,10 @@ public sealed class ControlCommandScheduler : IControlCommandScheduler
         };
     }
 
+    /// <summary>
+    /// 把执行时钟推进到指定时刻，返回截至该时刻所有应派发但尚未派发的命令。
+    /// 调度器本身不解释命令语义，只负责按时间顺序、且最多一次地把命令交给上层。
+    /// </summary>
     public ControlCommandDispatchResult AdvanceTo(
         ControlCommandScheduleState state,
         DateTimeOffset now)
@@ -96,6 +109,10 @@ public sealed class ControlCommandScheduler : IControlCommandScheduler
         };
     }
 
+    /// <summary>
+    /// 把所有已发布周期中的命令压平成单一时间轴。
+    /// 统一排序规则保证相同时间戳下的命令顺序稳定，便于调试、对拍和指纹计算。
+    /// </summary>
     private static IReadOnlyList<ControlCommand> FlattenCommands(IReadOnlyList<EnvironmentControlCycle> publishedCycles) =>
         publishedCycles
             .SelectMany(cycle => cycle.Commands)
@@ -107,6 +124,10 @@ public sealed class ControlCommandScheduler : IControlCommandScheduler
             .ThenBy(command => command.CycleId)
             .ToList();
 
+    /// <summary>
+    /// 找到时钟起点之后第一条可派发命令的位置。
+    /// 起点之前的命令视为历史命令，不会在执行循环启动时被重放。
+    /// </summary>
     private static int FindFirstDispatchableIndex(IReadOnlyList<ControlCommand> commands, DateTimeOffset clockStartTime)
     {
         for (var index = 0; index < commands.Count; index++)
@@ -120,6 +141,10 @@ public sealed class ControlCommandScheduler : IControlCommandScheduler
         return commands.Count;
     }
 
+    /// <summary>
+    /// 找到 updatedAt 之后第一条未来命令的位置。
+    /// 调度计划更新时，只允许从这个位置开始替换后半段时间线。
+    /// </summary>
     private static int FindFirstFutureIndex(IReadOnlyList<ControlCommand> commands, DateTimeOffset updatedAt)
     {
         for (var index = 0; index < commands.Count; index++)
@@ -133,11 +158,19 @@ public sealed class ControlCommandScheduler : IControlCommandScheduler
         return commands.Count;
     }
 
+    /// <summary>
+    /// 解析当前状态下下一条待执行命令的时间。
+    /// 如果已经没有未执行命令，则返回 null。
+    /// </summary>
     private static DateTimeOffset? ResolveNextExecuteAt(ControlCommandScheduleState state) =>
         state.NextCommandIndex >= 0 && state.NextCommandIndex < state.Commands.Count
             ? state.Commands[state.NextCommandIndex].Timestamp
             : null;
 
+    /// <summary>
+    /// 为当前命令序列计算稳定指纹。
+    /// 该值主要用于日志、调试和工作台展示，帮助判断一次重规划是否真的改变了命令时间线。
+    /// </summary>
     private static string ComputeFingerprint(IReadOnlyList<ControlCommand> commands)
     {
         if (commands.Count == 0)

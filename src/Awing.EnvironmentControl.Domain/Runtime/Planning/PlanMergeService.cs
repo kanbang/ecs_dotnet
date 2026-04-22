@@ -5,17 +5,13 @@ namespace Awing.EnvironmentControl.Domain.Runtime.Planning;
 
 /// <summary>
 /// 把“上一轮已发布计划”和“本轮候选计划”合并成新的发布计划。
-/// 关键语义：
-/// - 冻结窗口内的周期保留，不允许重规划覆盖；
-/// - 当前活动周期允许在同模式同档位下做周期内调风；
-/// - 冻结窗口后的周期整体由候选计划替换；
-/// - 替换后的周期会从 mergeStartTime 起连续重排，保证发布时间线上无重叠无空洞。
+/// 合并时需要同时满足冻结窗口约束、当前活动周期保留语义，以及未来周期连续重排语义。
 /// </summary>
 public sealed class PlanMergeService
 {
     /// <summary>
-    /// 把上一轮已发布计划与本轮候选计划合并成新的发布计划。
-    /// 合并结果仍然保证时间线上连续、无重叠，并且冻结窗口内的周期不会被覆盖。
+    /// 将上一轮已发布计划与本轮候选计划合并成新的已发布计划。
+    /// 结果保证时间线连续、无重叠，并且冻结窗口内的周期不会被候选计划覆盖。
     /// </summary>
     public VentilationPlan Merge(
         EnvironmentControlConfiguration configuration,
@@ -79,6 +75,10 @@ public sealed class PlanMergeService
         };
     }
 
+    /// <summary>
+    /// 尝试对当前正在执行的周期做“周期内调整”。
+    /// 只有在同模式、且当前周期仍具有可改写的固定风机开关结构时，才会修改开机时长或结束时间。
+    /// </summary>
     private static VentilationCyclePlan AdjustActiveCycle(
         EnvironmentControlConfiguration configuration,
         VentilationCyclePlan activeCycle,
@@ -174,6 +174,10 @@ public sealed class PlanMergeService
         };
     }
 
+    /// <summary>
+    /// 根据风量变化比例估算新的开机时长。
+    /// 用于“风机仍在运行”时，通过拉长或缩短开机段来调整当前周期产能。
+    /// </summary>
     private static int ResolveDesiredOpenDuration(
         int currentOpenDuration,
         double activePlannedAirVolume,
@@ -190,6 +194,10 @@ public sealed class PlanMergeService
         return Math.Clamp(desiredOpenDuration, 0, Math.Max(maxOpenDuration, 0));
     }
 
+    /// <summary>
+    /// 反推一个更适合新需求风量的周期总时长。
+    /// 用于“循环风机已经停止”时，通过提前结束当前周期来提升下一个周期的到来速度。
+    /// </summary>
     private static int ResolveDesiredCycleSeconds(
         int currentCycleSeconds,
         double activePlannedAirVolume,
@@ -204,6 +212,10 @@ public sealed class PlanMergeService
         return (int)Math.Round(currentCycleSeconds * Math.Clamp(ratio, 0, 1), MidpointRounding.AwayFromZero);
     }
 
+    /// <summary>
+    /// 生成周期内调整摘要文本。
+    /// 文本面向 UI 和日志，直观说明本次调整改写了哪些关键字段。
+    /// </summary>
     private static string BuildAdjustmentSummary(
         VentilationCyclePlan activeCycle,
         VentilationCyclePlan candidateCycle,
@@ -230,6 +242,10 @@ public sealed class PlanMergeService
         return items.Count == 0 ? "周期内调整" : string.Join(" | ", items);
     }
 
+    /// <summary>
+    /// 按新的开机时长重写固定风机关机命令。
+    /// 这里只改写关机时间，不改变设备集合、开启命令或其它命令类型。
+    /// </summary>
     private static IReadOnlyList<ControlCommand> RewriteFixedFanCommands(
         VentilationCyclePlan activeCycle,
         int adjustedOpenDurationSeconds)
@@ -264,6 +280,10 @@ public sealed class PlanMergeService
             .ToList();
     }
 
+    /// <summary>
+    /// 解析当前周期允许的最小开机时长。
+    /// 过渡模式优先取当前档位的 MinOpenDuration，其余模式退回全局最小开机时间约束。
+    /// </summary>
     private static int ResolveMinimumOpenDuration(
         EnvironmentControlConfiguration configuration,
         VentilationCyclePlan activeCycle)
@@ -279,12 +299,16 @@ public sealed class PlanMergeService
             ?? configuration.Ventilation.Strategy.AirVolumeChangeLimit.FanUnitMinOpenTime;
     }
 
+    /// <summary>
+    /// 返回两个时间中的较大值。
+    /// 用于保证调整后的周期结束时间不会回退到当前时刻之前。
+    /// </summary>
     private static DateTimeOffset Max(DateTimeOffset left, DateTimeOffset right) =>
         left >= right ? left : right;
 
     /// <summary>
-    /// 冻结保留的周期仍会挂到新的 plan revision 下，
-    /// 这样外部看到的是“一个新的发布版本”，但周期内容保持不变。
+    /// 克隆一个周期并挂到新的 plan revision 和 cycle sequence 下。
+    /// 冻结保留周期虽然内容不变，但在对外视角上仍属于新的发布版本。
     /// </summary>
     private static VentilationCyclePlan CloneCycle(
         VentilationCyclePlan cycle,
@@ -332,8 +356,8 @@ public sealed class PlanMergeService
     }
 
     /// <summary>
-    /// 把候选周期平移到新的起点。
-    /// 注意这里只平移时间轴，不改模式、风量和命令相对偏移。
+    /// 把候选周期整体平移到新的起点。
+    /// 这里只平移时间轴，不改变模式、风量以及命令相对起点的偏移关系。
     /// </summary>
     private static VentilationCyclePlan RebaseCycle(VentilationCyclePlan cycle, DateTimeOffset newStartTime)
     {

@@ -87,6 +87,10 @@ public sealed class EnvironmentControlPlanner : IEnvironmentControlPlanner
         return Plan(configuration, snapshot, currentState, currentPlan, options);
     }
 
+    /// <summary>
+    /// 把本轮规划结果沉淀成下一拍可复用的 planning state。
+    /// 这里记录的是规划态记忆，而不是运行态已发布周期视角。
+    /// </summary>
     private static VentilationControlState BuildNextState(
         VentilationControlState currentState,
         EnvironmentControlSnapshot snapshot,
@@ -123,6 +127,10 @@ public sealed class EnvironmentControlPlanner : IEnvironmentControlPlanner
         };
     }
 
+    /// <summary>
+    /// 计算下一拍交替风机槽位。
+    /// 只有当前执行目标真的包含交替风机且要求交替运行时，槽位才会向前推进。
+    /// </summary>
     private static int ResolveNextAlternateSlot(int currentAlternateSlot, VentilationExecutionTarget target)
     {
         var alternateFanCount = target.TransitionalLevel?.FanUnitList.Count(fan => fan.OperationMode == FanOperationMode.Alternately) ?? 0;

@@ -9,6 +9,7 @@ public static class EnvironmentControlEventBuilder
 {
     /// <summary>
     /// 根据前后状态差异、已发布周期和本拍命令生成事件列表。
+    /// 事件的定位是“解释发布后的可观察变化”，而不是替代原始命令或规则明细。
     /// </summary>
     public static IReadOnlyList<EnvironmentControlEvent> BuildEvents(
         EnvironmentControlState previousState,
@@ -79,6 +80,7 @@ public static class EnvironmentControlEventBuilder
 
     /// <summary>
     /// 把触发规则映射成更粗粒度、可展示的业务事件。
+    /// 规则原文仍保留在 TickResult.TriggeredRules 中；这里额外生成的是界面更容易消费的摘要事件。
     /// </summary>
     private static void AppendRuleEvents(
         ICollection<EnvironmentControlEvent> events,
@@ -102,6 +104,10 @@ public static class EnvironmentControlEventBuilder
         || string.Equals(rule, "CO2Low", StringComparison.Ordinal)
         || string.Equals(rule, "NH3High", StringComparison.Ordinal);
 
+    /// <summary>
+    /// 创建一个基础事件。
+    /// 如果提供了 cycle，则把周期标识一并挂到事件上，方便前端直接回跳关联周期。
+    /// </summary>
     private static EnvironmentControlEvent CreateEvent(
         DateTimeOffset timestamp,
         EnvironmentControlEventType type,
@@ -116,6 +122,9 @@ public static class EnvironmentControlEventBuilder
             CycleSequence = cycle?.CycleSequence
         };
 
+    /// <summary>
+    /// 把规划态周期临时投影成运行态周期，供事件构建阶段复用统一的周期标识。
+    /// </summary>
     private static EnvironmentControlCycle ToRuntimeCycle(VentilationCyclePlan cycle) =>
         new()
         {

@@ -14,6 +14,9 @@ internal sealed class VentilationStateMachine
     private readonly BootstrapStateNode _bootstrapNode;
     private readonly IReadOnlyDictionary<VentilationMode, IVentilationStateNode> _nodes;
 
+    /// <summary>
+    /// 注入首拍建态节点和各模式对应的状态节点。
+    /// </summary>
     public VentilationStateMachine(
         BootstrapStateNode bootstrapNode,
         IReadOnlyDictionary<VentilationMode, IVentilationStateNode> nodes)
@@ -22,6 +25,10 @@ internal sealed class VentilationStateMachine
         _nodes = nodes;
     }
 
+    /// <summary>
+    /// 创建默认状态机图。
+    /// 当前图由一个首拍节点和三个模式节点组成，并共享同一套逐步逼近规则。
+    /// </summary>
     public static VentilationStateMachine CreateDefault()
     {
         var stepRule = new IncrementalModeTransitionRule();
@@ -35,6 +42,10 @@ internal sealed class VentilationStateMachine
             });
     }
 
+    /// <summary>
+    /// 根据当前模式挑选状态节点并生成解释结果。
+    /// 如果当前模式为空或找不到节点，则退回 bootstrap 节点。
+    /// </summary>
     public StateMachineEvaluation Evaluate(StateMachineDecisionContext context)
     {
         if (context.CurrentMode is null)
@@ -48,11 +59,19 @@ internal sealed class VentilationStateMachine
     }
 }
 
+/// <summary>
+/// 单个状态节点的统一契约。
+/// 节点只解释“为什么本轮这样收敛”，不重新计算风量或执行目标。
+/// </summary>
 internal interface IVentilationStateNode
 {
     StateMachineEvaluation Evaluate(StateMachineDecisionContext context);
 }
 
+/// <summary>
+/// 首拍建态节点。
+/// 负责解释系统尚未建立历史模式时，本轮为何直接或间接落到当前模式/档位。
+/// </summary>
 internal sealed class BootstrapStateNode : IVentilationStateNode
 {
     public StateMachineEvaluation Evaluate(StateMachineDecisionContext context)
@@ -65,6 +84,10 @@ internal sealed class BootstrapStateNode : IVentilationStateNode
     }
 }
 
+/// <summary>
+/// 状态节点基类。
+/// 统一处理“同模式收敛”和“跨模式逐步逼近”两条主路径。
+/// </summary>
 internal abstract class VentilationStateNodeBase : IVentilationStateNode
 {
     private readonly IncrementalModeTransitionRule _stepRule;
@@ -89,8 +112,15 @@ internal abstract class VentilationStateNodeBase : IVentilationStateNode
         return DescribeCrossMode(context, transition);
     }
 
+    /// <summary>
+    /// 解释同模式内的档位/风量收敛。
+    /// </summary>
     protected abstract StateMachineEvaluation DescribeSameMode(StateMachineDecisionContext context);
 
+    /// <summary>
+    /// 解释跨模式逐步逼近。
+    /// 默认文案强调“按规则下一步该走哪里”和“本轮最终实际落在哪里”的差异。
+    /// </summary>
     protected virtual StateMachineEvaluation DescribeCrossMode(
         StateMachineDecisionContext context,
         IncrementalTransitionResult transition)
@@ -102,6 +132,9 @@ internal abstract class VentilationStateNodeBase : IVentilationStateNode
         return new StateMachineEvaluation(GetType().Name, "CrossModeTransition", explanation);
     }
 
+    /// <summary>
+    /// 统一描述当前档位、请求档位和最终档位三者关系。
+    /// </summary>
     protected static string DescribeLevelDelta(string? currentLevel, string? requestedLevel, string? finalLevel) =>
         $"当前档位 {currentLevel ?? "-"}，请求档位 {requestedLevel ?? "-"}，实际档位 {finalLevel ?? "-"}";
 }
@@ -156,6 +189,10 @@ internal sealed class LongitudinalVentilationStateNode : VentilationStateNodeBas
 
 internal sealed class IncrementalModeTransitionRule
 {
+    /// <summary>
+    /// 计算从当前模式向目标模式迈出的下一步。
+    /// 这里描述的是“按渐进规则应该怎么走”，不代表本轮一定能一步到位。
+    /// </summary>
     public IncrementalTransitionResult Evaluate(
         EnvironmentControlConfiguration configuration,
         VentilationMode currentMode,
@@ -166,6 +203,10 @@ internal sealed class IncrementalModeTransitionRule
         return new IncrementalTransitionResult(next.Mode, next.LevelName);
     }
 
+    /// <summary>
+    /// 按模式组合和当前档位推导下一步模式/档位。
+    /// 核心原则是跨越大模式时优先经过中间档位或中间模式，避免过猛跳变。
+    /// </summary>
     private static (VentilationMode Mode, string? LevelName) StepTowardDesiredMode(
         EnvironmentControlConfiguration configuration,
         VentilationMode currentMode,
@@ -218,6 +259,10 @@ internal sealed class IncrementalModeTransitionRule
     }
 }
 
+/// <summary>
+/// 渐进切换规则的输出。
+/// 描述下一步应走向的模式和档位。
+/// </summary>
 internal sealed record IncrementalTransitionResult(
     VentilationMode NextMode,
     string? NextLevel);

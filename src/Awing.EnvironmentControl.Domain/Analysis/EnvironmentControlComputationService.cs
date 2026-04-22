@@ -12,36 +12,56 @@ namespace Awing.EnvironmentControl.Domain.Analysis;
 /// </summary>
 public sealed class EnvironmentControlComputationService
 {
+    /// <summary>
+    /// 按日龄解析温度曲线。
+    /// 该结果更适合审阅和分析，不应直接作为运行态控制真值使用。
+    /// </summary>
     public DayAgeTemperatureCurveEntry? ResolveTemperatureCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
         DayAgeSelectionMode mode) =>
         VentilationCurveResolver.ResolveTemperatureCurve(configuration, dayAge, mode);
 
+    /// <summary>
+    /// 按日龄解析天气曲线。
+    /// </summary>
     public DayAgeWeatherCurveEntry? ResolveWeatherCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
         DayAgeSelectionMode mode) =>
         VentilationCurveResolver.ResolveWeatherCurve(configuration, dayAge, mode);
 
+    /// <summary>
+    /// 按日龄解析通风曲线。
+    /// </summary>
     public DayAgeVentilationCurveEntry? ResolveVentilationCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
         DayAgeSelectionMode mode) =>
         VentilationCurveResolver.ResolveVentilationCurve(configuration, dayAge, mode);
 
+    /// <summary>
+    /// 按日龄解析体重曲线。
+    /// </summary>
     public DayAgeWeightCurveEntry? ResolveWeightCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
         DayAgeSelectionMode mode) =>
         VentilationCurveResolver.ResolveWeightCurve(configuration, dayAge, mode);
 
+    /// <summary>
+    /// 按日龄解析呼吸量曲线。
+    /// </summary>
     public DayAgeRespiratoryCurveEntry? ResolveRespiratoryCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
         DayAgeSelectionMode mode) =>
         VentilationCurveResolver.ResolveRespiratoryCurve(configuration, dayAge, mode);
 
+    /// <summary>
+    /// 在已命中的呼吸量曲线上继续按室外温度选取具体点。
+    /// 如果输入不足，则退化为首点，方便分析界面仍能展示一份参照值。
+    /// </summary>
     public OutdoorRespiratoryPoint? ResolveRespiratoryPointByCurve(
         DayAgeRespiratoryCurveEntry? curve,
         double? outdoorTemperature,
@@ -55,6 +75,9 @@ public sealed class EnvironmentControlComputationService
         return VentilationCurveResolver.ResolveRespiratoryPoint(curve, outdoorTemperature, mode);
     }
 
+    /// <summary>
+    /// 一步完成“按日龄命中呼吸量曲线，再按室外温度选点”。
+    /// </summary>
     public OutdoorRespiratoryPoint? ResolveRespiratoryPoint(
         EnvironmentControlConfiguration configuration,
         int dayAge,
@@ -70,6 +93,10 @@ public sealed class EnvironmentControlComputationService
         return ResolveRespiratoryPointByCurve(curve, outdoorTemperature, mode);
     }
 
+    /// <summary>
+    /// 基于配置和场景生成一份可审阅的离散计算结果。
+    /// 它的目标是把公式、中间值和来源展开给人看，而不是取代 Planner/Controller 的运行真值。
+    /// </summary>
     public EnvironmentControlComputationResult Compute(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlScenario scenario)
