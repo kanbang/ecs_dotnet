@@ -20,6 +20,9 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private readonly SimulationSessionAppService _sessionService;
     private readonly SimulationCycleSnapshotService _cycleSnapshotService;
     private readonly SimulationTimelineProjectionService _timelineProjectionService;
+    private readonly SimulationWorkbenchOverviewService _overviewService;
+    private readonly SimulationInstructionLogService _instructionLogService;
+    private readonly SimulationEnvironmentStatusService _environmentStatusService;
     private readonly DateTimeAxis _sharedTimeAxis;
     private readonly Axis _airVolumeAxis;
     private readonly Axis _modeAxis;
@@ -174,6 +177,9 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             .ToList();
         _cycleSnapshotService = new SimulationCycleSnapshotService(configuration, _variableFanCatalog);
         _timelineProjectionService = new SimulationTimelineProjectionService();
+        _overviewService = new SimulationWorkbenchOverviewService();
+        _instructionLogService = new SimulationInstructionLogService();
+        _environmentStatusService = new SimulationEnvironmentStatusService();
 
         _session = CreateSession(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
         RebuildProjection(resetViewport: true);
@@ -534,7 +540,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 return;
             }
 
-            Replace(InstructionRows, BuildInstructionRows(_session.DispatchedCommands, _selectedInstructionEquipment.Key));
+            Replace(InstructionRows, _instructionLogService.BuildRows(_session.DispatchedCommands, _selectedInstructionEquipment.Key));
         }
     }
 
@@ -866,96 +872,26 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private IReadOnlyList<SimulationKeyValueRowViewModel> BuildSummaryRows(EnvironmentControlTickResult? tick, DateTimeOffset now)
     {
         var executionNow = _executionClockTime ?? tick?.Timestamp ?? now;
-        var remainingCommands = Math.Max(_session.CommandScheduleState.Commands.Count - _session.CommandScheduleState.NextCommandIndex, 0);
-        var nextCommand = _session.CommandScheduleState.NextCommandIndex >= 0
-            && _session.CommandScheduleState.NextCommandIndex < _session.CommandScheduleState.Commands.Count
-                ? _session.CommandScheduleState.Commands[_session.CommandScheduleState.NextCommandIndex]
-                : null;
-
-        if (tick is null)
-        {
-            return
-            [
-                new SimulationKeyValueRowViewModel("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
-                new SimulationKeyValueRowViewModel("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
-                new SimulationKeyValueRowViewModel("状态", _session.Status.ToString()),
-                new SimulationKeyValueRowViewModel("说明", "尚未生成 Tick，可以先单步推进或启动模拟。"),
-                new SimulationKeyValueRowViewModel("待执行命令", remainingCommands.ToString()),
-                new SimulationKeyValueRowViewModel("动态漂移", SignalInput.BuildRateSummary())
-            ];
-        }
-
-        var cycle = tick.CurrentCycle;
-
-        return
-        [
-            new SimulationKeyValueRowViewModel("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
-            new SimulationKeyValueRowViewModel("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
-            new SimulationKeyValueRowViewModel("状态", _session.Status.ToString()),
-            new SimulationKeyValueRowViewModel("目标温度", FormatNumber(tick.Context.TargetTemperature)),
-            new SimulationKeyValueRowViewModel("舒适温度", FormatNumber(tick.Context.ComfortTemperature)),
-            new SimulationKeyValueRowViewModel("纵向启动温度", FormatNumber(tick.Context.StartLongWindTemperature)),
-            new SimulationKeyValueRowViewModel("期望模式", FormatModeName(tick.DesiredMode)),
-            new SimulationKeyValueRowViewModel("实际模式", FormatModeName(tick.Mode)),
-            new SimulationKeyValueRowViewModel("请求档位", tick.RequestedLevel ?? "-"),
-            new SimulationKeyValueRowViewModel("执行档位", tick.Level ?? "-"),
-            new SimulationKeyValueRowViewModel("执行阶段", FormatExecutionPhase(tick.ExecutionPhase)),
-            new SimulationKeyValueRowViewModel("需求风量", FormatNumber(tick.DemandAirVolume)),
-            new SimulationKeyValueRowViewModel("计划风量", FormatNumber(tick.PlannedAirVolume)),
-                new SimulationKeyValueRowViewModel("当前周期", cycle is null ? "-" : $"#{cycle.CycleSequence} {cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}"),
-            new SimulationKeyValueRowViewModel("周期内调整", cycle is null ? "-" : FormatCycleAdjustment(cycle)),
-            new SimulationKeyValueRowViewModel("冻结提前量", $"{tick.StateAfter.FreezeLeadTime.TotalSeconds:0}s"),
-            new SimulationKeyValueRowViewModel("风窗开度", cycle is null ? "-" : $"{cycle.AirInletOpeningPercent:0.##}%"),
-            new SimulationKeyValueRowViewModel("变频频率", cycle is null ? "-" : $"{cycle.VariableFanFrequency} Hz"),
-            new SimulationKeyValueRowViewModel("过渡最小风量", FormatNumber(tick.Context.TransitionalMinAirVolume)),
-            new SimulationKeyValueRowViewModel("过渡最大风量", FormatNumber(tick.Context.TransitionalMaxAirVolume)),
-            new SimulationKeyValueRowViewModel("最小通风基准", FormatNumber(tick.Context.MinimumVentilationBase)),
-            new SimulationKeyValueRowViewModel("延时状态", DescribeTransitionDelay(tick)),
-            new SimulationKeyValueRowViewModel("待执行命令", remainingCommands.ToString()),
-            new SimulationKeyValueRowViewModel("下条指令", nextCommand is null ? "-" : $"{nextCommand.Timestamp:HH:mm:ss.fff} {FormatCommandLabel(nextCommand)}"),
-            new SimulationKeyValueRowViewModel("已显示指令", _session.DispatchedCommands.Count.ToString()),
-            new SimulationKeyValueRowViewModel("动态漂移", SignalInput.BuildRateSummary()),
-            new SimulationKeyValueRowViewModel("原因", tick.Reason ?? "-")
-        ];
+        return _overviewService.BuildSummaryRows(
+            tick,
+            now,
+            executionNow,
+            new SimulationSessionSummaryContext(
+                _session.Status.ToString(),
+                _session.CommandScheduleState.Commands,
+                _session.CommandScheduleState.Commands.Count,
+                _session.CommandScheduleState.NextCommandIndex,
+                _session.DispatchedCommands.Count,
+                SignalInput.BuildRateSummary()));
     }
 
-    private static IReadOnlyList<SimulationEventRowViewModel> BuildEventRows(IReadOnlyList<EnvironmentControlTickResult> history) =>
-        history
-            .SelectMany(item => item.Events)
-            .OrderByDescending(item => item.Timestamp)
-            .Take(40)
-            .Select(item => new SimulationEventRowViewModel(
-                item.Timestamp.ToString("HH:mm:ss"),
-                item.Type.ToString(),
-                item.Label ?? "-",
-                item.Details ?? "-"))
-            .ToList();
+    private IReadOnlyList<SimulationEventRowViewModel> BuildEventRows(IReadOnlyList<EnvironmentControlTickResult> history) =>
+        _overviewService.BuildEventRows(history);
 
-    private static IReadOnlyList<SimulationSampleRowViewModel> BuildSampleRows(
+    private IReadOnlyList<SimulationSampleRowViewModel> BuildSampleRows(
         IReadOnlyList<EnvironmentControlTickResult> history,
         DateTimeOffset sessionStartTime) =>
-        history
-            .OrderByDescending(item => item.Timestamp)
-            .Select(item =>
-            {
-                var cycle = item.CurrentCycle;
-                var elapsed = item.Timestamp - sessionStartTime;
-                return new SimulationSampleRowViewModel(
-                    item.Timestamp,
-                    item.Timestamp.ToString("HH:mm:ss"),
-                    $"{Math.Max(0, elapsed.TotalMinutes):0.0} min",
-                    FormatModeName(item.Mode),
-                    item.Level ?? "-",
-                    item.RequestedLevel ?? "-",
-                    FormatExecutionPhase(item.ExecutionPhase),
-                    $"{FormatNumber(item.InputFrame.IndoorAvgTemp)} °C",
-                    item.PlannedAirVolume is null ? "-" : $"{item.PlannedAirVolume.Value:0.##}",
-                    cycle is null ? "-" : FormatCycleAdjustment(cycle),
-                    cycle is null ? "-" : $"#{cycle.CycleSequence} {cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}",
-                    item.Reason ?? "-",
-                    item);
-            })
-            .ToList();
+        _overviewService.BuildSampleRows(history, sessionStartTime);
 
     private void RestoreSelectedSample()
     {
@@ -977,9 +913,10 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     {
         if (SelectedSample?.Tick is not { } tick)
         {
-            SampleSelectionSummary = "还没有采样点，先单步推进或启动模拟。";
-            SelectedSampleReason = "生成采样点后，这里会显示当前样本的控制原因。";
-            SelectedSampleAdjustmentSummary = "当前样本没有周期内调整。";
+            var emptyDetails = SimulationSelectedSampleDetails.Empty;
+            SampleSelectionSummary = emptyDetails.SelectionSummary;
+            SelectedSampleReason = emptyDetails.Reason;
+            SelectedSampleAdjustmentSummary = emptyDetails.AdjustmentSummary;
             SelectedCycleVisualSummary = "选中采样点后，这里会显示当前周期的时序快照。";
             SelectedCycleKeyFacts = string.Empty;
             SelectedCycleBand = null;
@@ -989,16 +926,10 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             return;
         }
 
-        var cycle = tick.CurrentCycle;
-        SampleSelectionSummary = cycle is null
-            ? $"采样 {tick.Timestamp:HH:mm:ss} | 模式 {FormatModeName(tick.Mode)} | 档位 {tick.Level ?? "-"}"
-            : $"采样 {tick.Timestamp:HH:mm:ss} | 模式 {FormatModeName(cycle.Mode)} | 执行档 {cycle.Level ?? "-"} | 请求档 {tick.RequestedLevel ?? "-"} | 周期 #{cycle.CycleSequence}";
-        SelectedSampleReason = tick.Reason ?? "当前样本没有额外原因说明。";
-        SelectedSampleAdjustmentSummary = cycle is null
-            ? "当前样本没有周期信息。"
-            : cycle.WasAdjustedInCycle
-                ? $"周期内调整：{cycle.InCycleAdjustmentSummary ?? "已动态改写当前周期"}"
-                : "当前样本没有周期内调整。";
+        var details = _overviewService.BuildSelectedSampleDetails(tick);
+        SampleSelectionSummary = details.SelectionSummary;
+        SelectedSampleReason = details.Reason;
+        SelectedSampleAdjustmentSummary = details.AdjustmentSummary;
         var snapshot = _cycleSnapshotService.Build(tick, _session.TickHistory);
         SelectedCycleVisualSummary = snapshot.VisualSummary;
         SelectedCycleKeyFacts = snapshot.KeyFacts;
@@ -1008,76 +939,16 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         Replace(FanZones, snapshot.FanZones);
     }
 
-    private static string FormatCycleAdjustment(EnvironmentControlCycle cycle) =>
-        cycle.WasAdjustedInCycle
-            ? cycle.InCycleAdjustmentSummary ?? "已调整"
-            : "未调整";
-
     private void RefreshInstructionLog()
     {
-        Replace(InstructionEquipmentFilters, BuildInstructionEquipmentFilters(_session.DispatchedCommands));
+        Replace(InstructionEquipmentFilters, _instructionLogService.BuildEquipmentFilters(_session.DispatchedCommands));
         if (!InstructionEquipmentFilters.Any(item => string.Equals(item.Key, _selectedInstructionEquipment.Key, StringComparison.Ordinal)))
         {
             _selectedInstructionEquipment = InstructionEquipmentFilters[0];
             OnPropertyChanged(nameof(SelectedInstructionEquipment));
         }
 
-        Replace(InstructionRows, BuildInstructionRows(_session.DispatchedCommands, _selectedInstructionEquipment.Key));
-    }
-
-    private static IReadOnlyList<SimulationInstructionEquipmentFilter> BuildInstructionEquipmentFilters(IReadOnlyList<ControlCommand> commands)
-    {
-        var filters = new List<SimulationInstructionEquipmentFilter>
-        {
-            SimulationInstructionEquipmentFilter.CreateAll()
-        };
-
-        filters.AddRange(commands
-            .Select(command => new SimulationInstructionEquipmentFilter(
-                Key: FormatEquipmentFilterKey(command),
-                Title: FormatEquipmentDisplay(command)))
-            .DistinctBy(item => item.Key)
-            .OrderBy(item => item.Title, StringComparer.OrdinalIgnoreCase));
-
-        return filters;
-    }
-
-    private static IReadOnlyList<SimulationInstructionLogRowViewModel> BuildInstructionRows(
-        IReadOnlyList<ControlCommand> commands,
-        string selectedFilter)
-    {
-        var filteredCommands = commands
-            .Where(command => MatchesInstructionFilter(command, selectedFilter))
-            .OrderByDescending(item => item.Timestamp)
-            .ThenByDescending(item => item.CycleSequence)
-            .Take(60)
-            .ToList();
-
-        var rows = new List<SimulationInstructionLogRowViewModel>(filteredCommands.Count + 8);
-        var latest = filteredCommands.FirstOrDefault();
-
-        foreach (var cycleGroup in filteredCommands.GroupBy(BuildCycleGroupKey))
-        {
-            rows.Add(new SimulationInstructionGroupRowViewModel(
-                cycleGroup.First().CycleSequence > 0 ? $"周期 #{cycleGroup.First().CycleSequence}" : "未归属周期",
-                $"{cycleGroup.Count()} 条指令"));
-
-            foreach (var command in cycleGroup)
-            {
-                var isLatest = ReferenceEquals(command, latest);
-                rows.Add(new SimulationInstructionEntryRowViewModel(
-                    command.Timestamp.ToString("HH:mm:ss.fff"),
-                    FormatEquipmentDisplay(command),
-                    FormatCommandAction(command),
-                    FormatCommandValue(command),
-                    command.CycleSequence > 0 ? $"#{command.CycleSequence}" : "-",
-                    command.Reason ?? "-",
-                    isLatest,
-                    isLatest ? "#FFF4CC" : "#FFFFFFFF"));
-            }
-        }
-
-        return rows;
+        Replace(InstructionRows, _instructionLogService.BuildRows(_session.DispatchedCommands, _selectedInstructionEquipment.Key));
     }
 
     private void DispatchInstructionsUpTo(DateTimeOffset targetTime)
@@ -1104,95 +975,11 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         _executionAnchorTime = null;
     }
 
-    private static string FormatEquipmentDisplay(ControlCommand command) =>
-        string.IsNullOrWhiteSpace(command.EquipmentId)
-            ? command.EquipmentType.ToString()
-            : $"{FormatEquipmentType(command.EquipmentType)} / {command.EquipmentId}";
-
-    private static string FormatEquipmentFilterKey(ControlCommand command) =>
-        $"{(int)command.EquipmentType}:{command.EquipmentId}";
-
-    private static bool MatchesInstructionFilter(ControlCommand command, string selectedFilter) =>
-        string.IsNullOrWhiteSpace(selectedFilter)
-        || string.Equals(selectedFilter, SimulationInstructionEquipmentFilter.AllKey, StringComparison.Ordinal)
-        || string.Equals(selectedFilter, FormatEquipmentFilterKey(command), StringComparison.Ordinal);
-
-    private static string BuildCycleGroupKey(ControlCommand command) =>
-        command.CycleSequence > 0 ? $"Cycle:{command.CycleSequence}" : $"None:{command.Timestamp:yyyyMMddHHmmssfff}";
-
-    private static string FormatEquipmentType(ControlledEquipmentType equipmentType) =>
-        equipmentType switch
-        {
-            ControlledEquipmentType.AirInlet => "进风口",
-            ControlledEquipmentType.FixedFanGroup => "定速风机",
-            ControlledEquipmentType.VariableFanGroup => "变频风机",
-            ControlledEquipmentType.StirringFanGroup => "搅拌风机",
-            _ => equipmentType.ToString()
-        };
-
-    private static string FormatCommandAction(ControlCommand command) =>
-        command.CommandType switch
-        {
-            ControlCommandType.TurnOn => "开启",
-            ControlCommandType.TurnOff => "关闭",
-            ControlCommandType.SetFrequency => "设置频率",
-            ControlCommandType.SetOpening => "设置开度",
-            _ => command.CommandType.ToString()
-        };
-
-    private static string FormatCommandValue(ControlCommand command)
-    {
-        if (command.Value is null)
-        {
-            return "-";
-        }
-
-        return string.IsNullOrWhiteSpace(command.Unit)
-            ? command.Value.Value.ToString("0.##", CultureInfo.InvariantCulture)
-            : $"{command.Value.Value.ToString("0.##", CultureInfo.InvariantCulture)} {command.Unit}";
-    }
-
-    private static string FormatCommandLabel(ControlCommand command) =>
-        $"{FormatEquipmentDisplay(command)} {FormatCommandAction(command)} {FormatCommandValue(command)}".TrimEnd();
-
     private void RaiseSessionFlags()
     {
         OnPropertyChanged(nameof(IsRunning));
         OnPropertyChanged(nameof(IsStopped));
     }
-
-    private static string FormatModeName(VentilationMode mode) =>
-        mode switch
-        {
-            VentilationMode.MiniVentilation => "最小",
-            VentilationMode.TransitionalVentilation => "过渡",
-            VentilationMode.LongitudinalVentilation => "纵向",
-            _ => mode.ToString()
-        };
-
-    private static string FormatExecutionPhase(VentilationExecutionPhase phase) =>
-        phase switch
-        {
-            VentilationExecutionPhase.Holding => "保持",
-            VentilationExecutionPhase.Upgrading => "增风",
-            VentilationExecutionPhase.Downgrading => "减风",
-            VentilationExecutionPhase.Stabilizing => "稳定",
-            _ => phase.ToString()
-        };
-
-    private static string DescribeTransitionDelay(EnvironmentControlTickResult tick)
-    {
-        if (tick.DesiredMode == tick.Mode && string.Equals(tick.RequestedLevel, tick.Level, StringComparison.Ordinal))
-        {
-            return "无";
-        }
-
-        return tick.DesiredMode != tick.Mode
-            ? $"跨模式延时：{FormatModeName(tick.DesiredMode)} -> {FormatModeName(tick.Mode)}"
-            : $"档位延时：{tick.RequestedLevel ?? "-"} -> {tick.Level ?? "-"}";
-    }
-
-    private static string FormatNumber(double? value) => value?.ToString("0.##", CultureInfo.InvariantCulture) ?? "-";
 
     private void ClampViewport(ref long minTicks, ref long maxTicks, long range)
     {
@@ -1238,63 +1025,9 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
     private void UpdateEnvironmentStatus(EnvironmentControlTickResult? tick, DateTimeOffset now)
     {
-        var input = tick?.InputFrame ?? _session.InputSource.CreateInputFrame(now);
-        EnvironmentSnapshotSummary =
-            $"当前环境：舍内 {FormatNumber(input.IndoorAvgTemp)} °C | 室外 {FormatNumber(input.OutdoorTemp)} °C | 湿度 {FormatNumber(input.Humidity)} % | 负压 {FormatNumber(input.Pressure)} Pa";
-
-        var elapsedMinutes = Math.Max(0, (now - _session.InputSource.AnchorTime).TotalMinutes);
-        var driftItems = BuildDriftEffectItems(input);
-        DriftStatusSummary = driftItems.Count == 0
-            ? $"动态漂移未生效：当前按基线输入运行，锚点时间 {_session.InputSource.AnchorTime:HH:mm:ss}。"
-            : $"动态漂移已生效：距锚点 {elapsedMinutes:0.#} 分钟，{string.Join(" | ", driftItems)}";
-    }
-
-    private IReadOnlyList<string> BuildDriftEffectItems(EnvironmentControlInputFrame input)
-    {
-        var scenario = _session.InputSource.Scenario;
-        var items = new List<string>();
-
-        AppendDrift(items, "舍内", scenario.IndoorAverageTemperature, input.IndoorAvgTemp);
-        AppendDrift(items, "室外", scenario.OutdoorTemperature, input.OutdoorTemp);
-        AppendDrift(items, "湿度", scenario.IndoorHumidity, input.Humidity);
-        AppendDrift(items, "CO2", scenario.CO2, input.CO2);
-        AppendDrift(items, "NH3", scenario.NH3, input.NH3);
-        AppendDrift(items, "风速", scenario.WindSpeed, input.WindSpeed);
-        AppendDrift(items, "负压", scenario.Pressure, input.Pressure);
-
-        return items;
-    }
-
-    private static void AppendDrift(ICollection<string> target, string label, double? baseline, double? current)
-    {
-        if (baseline is null || current is null)
-        {
-            return;
-        }
-
-        var delta = current.Value - baseline.Value;
-        if (Math.Abs(delta) < 0.01)
-        {
-            return;
-        }
-
-        target.Add($"{label} {delta:+0.##;-0.##;0}");
-    }
-
-    private static void AppendDrift(ICollection<string> target, string label, int? baseline, int? current)
-    {
-        if (baseline is null || current is null)
-        {
-            return;
-        }
-
-        var delta = current.Value - baseline.Value;
-        if (delta == 0)
-        {
-            return;
-        }
-
-        target.Add($"{label} {delta:+#;-#;0}");
+        var status = _environmentStatusService.Build(tick, now, _session.InputSource);
+        EnvironmentSnapshotSummary = status.EnvironmentSummary;
+        DriftStatusSummary = status.DriftSummary;
     }
 
     private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> values)
