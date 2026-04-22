@@ -49,20 +49,29 @@ public sealed class VentilationBusinessConfiguration
     public required IReadOnlyList<DayAgeWeatherCurveEntry> DayAgeWeatherCurves { get; init; }
     public required IReadOnlyList<DayAgeWeightCurveEntry> DayAgeWeightCurves { get; init; }
 }
-
+/// <summary>
+/// 一组固定风机设置槽位。
+/// 主要用于把现场设备组与其总风量能力整理成结构化配置，供审阅或后续映射使用。
+/// </summary>
 public sealed class FanUnitSettingsGroupConfiguration
 {
     public string? Name { get; init; }
     public int TotalAirVolume { get; init; }
     public IReadOnlyList<FanUnitSettingSlotConfiguration> FanSettings { get; init; } = Array.Empty<FanUnitSettingSlotConfiguration>();
 }
-
+/// <summary>
+/// 风机设置组中的单个槽位。
+/// 一个槽位可以挂接一个具体风机信息对象。
+/// </summary>
 public sealed class FanUnitSettingSlotConfiguration
 {
     public string? Name { get; init; }
     public FanUnitInfoConfiguration? FanInfo { get; init; }
 }
-
+/// <summary>
+/// 单个风机的基础信息。
+/// 这里描述的是设备静态能力，而不是某个周期内的运行命令。
+/// </summary>
 public sealed class FanUnitInfoConfiguration
 {
     public string? Code { get; init; }
@@ -105,7 +114,10 @@ public sealed class VentilationOperatingModeCycle
     public VentilationOperatingModePolicy? OperatingModePolicy =>
         EnumParser.TryParseVentilationOperatingModePolicy(VentOperatingMode, out var value) ? value : null;
 }
-
+/// <summary>
+/// 最小通风模式策略。
+/// 控制最小通风下的温差触发门槛与单次允许调节比例。
+/// </summary>
 public sealed class MiniVentilationStrategy
 {
     public bool AutoAdjust { get; init; }
@@ -113,7 +125,10 @@ public sealed class MiniVentilationStrategy
     public int MinVariation { get; init; }
     public int MaxVariation { get; init; }
 }
-
+/// <summary>
+/// 过渡通风模式策略。
+/// 主要约束过渡档位下的交替台数与单次变化比例。
+/// </summary>
 public sealed class TransitionalVentilationStrategy
 {
     public bool AutoAdjust { get; init; }
@@ -121,7 +136,10 @@ public sealed class TransitionalVentilationStrategy
     public int MinVariation { get; init; }
     public int MaxVariation { get; init; }
 }
-
+/// <summary>
+/// 纵向通风模式策略。
+/// 包括退出回差、室外低温补偿、舍温下限和风速下限等进入/退出门槛。
+/// </summary>
 public sealed class LongitudinalVentilationStrategy
 {
     public double ExitTempDeviation { get; init; }
@@ -129,7 +147,10 @@ public sealed class LongitudinalVentilationStrategy
     public double LowIndoorAvgTemp { get; init; }
     public double MinWindSpeedLimit { get; init; }
 }
-
+/// <summary>
+/// 风量变化约束。
+/// 用于控制风量升级/降级的最小开关机时长、延时和负压风量能力开关。
+/// </summary>
 public sealed class AirVolumeChangeLimitConfiguration
 {
     public int FanUnitMinCloseTime { get; init; }
@@ -138,7 +159,10 @@ public sealed class AirVolumeChangeLimitConfiguration
     public int DownGradeDelayTime { get; init; }
     public bool EnableNPAirVolume { get; init; }
 }
-
+/// <summary>
+/// 负压控制配置总览。
+/// 分为过渡通风和纵向通风两套目标压力策略。
+/// </summary>
 public sealed class NegativePressureConfiguration
 {
     public string? PressureUnit { get; init; }
@@ -149,7 +173,10 @@ public sealed class NegativePressureConfiguration
     [ConfigField("LVPressureInH2OConfig")]
     public required LongitudinalNegativePressureConfiguration Longitudinal { get; init; }
 }
-
+/// <summary>
+/// 过渡通风负压配置。
+/// 可按室外温度或内外温差插值得到目标负压。
+/// </summary>
 public sealed class TransitionalNegativePressureConfiguration
 {
     public bool IsActive { get; init; }
@@ -165,7 +192,10 @@ public sealed class TransitionalNegativePressureConfiguration
     public double HighTempDiff { get; init; }
     public double HighTempDiffPressure { get; init; }
 }
-
+/// <summary>
+/// 纵向通风负压配置。
+/// 纵向模式下通常采用固定目标负压而非插值曲线。
+/// </summary>
 public sealed class LongitudinalNegativePressureConfiguration
 {
     public bool IsActive { get; init; }
@@ -189,7 +219,10 @@ public sealed class VentilationRectificationConfiguration
     public int RectificationDuration { get; init; }
     public DateTimeOffset? StartTime { get; init; }
 }
-
+/// <summary>
+/// 体感温度补偿总配置。
+/// 当前按湿热补偿和空冷补偿两条业务分支组织。
+/// </summary>
 public sealed class ApparentTemperatureCompensationConfiguration
 {
     [ConfigField("HumidityHeatCompConfig")]
@@ -198,7 +231,10 @@ public sealed class ApparentTemperatureCompensationConfiguration
     [ConfigField("AirCooledCompConfig")]
     public required AirCoolingCompensationConfiguration AirCooling { get; init; }
 }
-
+/// <summary>
+/// 湿热补偿配置。
+/// 用于在高湿环境下对温控阈值做附加补偿。
+/// </summary>
 public sealed class HumidityHeatCompensationConfiguration
 {
     public bool IsActive { get; init; }
@@ -213,7 +249,10 @@ public sealed class HumidityHeatCompensationConfiguration
     public double MaxCompensationTemp { get; init; }
     public bool NormallyOpen { get; init; }
 }
-
+/// <summary>
+/// 空冷补偿配置。
+/// 控制空冷相关补偿在什么日龄、时间窗和通风模式下生效。
+/// </summary>
 public sealed class AirCoolingCompensationConfiguration
 {
     public bool IsActive { get; init; }
@@ -224,7 +263,10 @@ public sealed class AirCoolingCompensationConfiguration
     public string? StopTime { get; init; }
     public bool NormallyOpen { get; init; }
 }
-
+/// <summary>
+/// 除湿配置。
+/// 当湿度高于目标湿度一定偏差时，可按规则增加通风量进行除湿。
+/// </summary>
 public sealed class DehumidificationBusinessConfiguration
 {
     public bool EnabledStatus { get; init; }
@@ -239,7 +281,10 @@ public sealed class DehumidificationBusinessConfiguration
     public int DisposeHumidityAirVolumeAdd { get; init; }
     public bool NormallyOpen { get; init; }
 }
-
+/// <summary>
+/// 单条气体修正规则。
+/// 可对 CO2 或 NH3 在特定日龄和时间窗内触发加风/减风。
+/// </summary>
 public sealed class GasRuleConfiguration
 {
     public string? GasType { get; init; }
@@ -257,14 +302,20 @@ public sealed class GasRuleConfiguration
     public GasKind? GasKind =>
         EnumParser.TryParseGasKind(GasType, out var value) ? value : null;
 }
-
+/// <summary>
+/// 小窗业务配置。
+/// 包含小窗设备静态参数、温差调节策略以及档位到小窗开度的映射。
+/// </summary>
 public sealed class AirInletBusinessConfiguration
 {
     public required AirInletTempDiffAdjustConfiguration TempDiffAdjust { get; init; }
     public required IReadOnlyList<AirInletEquipmentConfiguration> Equipments { get; init; }
     public required IReadOnlyList<FanAirInletMappingConfiguration> LevelMappings { get; init; }
 }
-
+/// <summary>
+/// 小窗温差调节配置。
+/// 用于在目标负压之外，再根据温差附加调整小窗开度。
+/// </summary>
 public sealed class AirInletTempDiffAdjustConfiguration
 {
     public bool IsActive { get; init; }
@@ -274,7 +325,10 @@ public sealed class AirInletTempDiffAdjustConfiguration
     public int TempDiffHysteresisTime { get; init; }
     public double TempDiffMinValue { get; init; }
 }
-
+/// <summary>
+/// 单个小窗设备的静态参数。
+/// 这些参数描述结构尺寸、动作时间与机械补偿等，不直接表示当前命令。
+/// </summary>
 public sealed class AirInletEquipmentConfiguration
 {
     public string? Name { get; init; }
@@ -293,7 +347,10 @@ public sealed class AirInletEquipmentConfiguration
     public double MaxOpeningAngleArea { get; init; }
     public bool IsActive { get; init; }
 }
-
+/// <summary>
+/// 档位与小窗开度的映射关系。
+/// 用于把模式/档位转换成可执行的小窗目标列表。
+/// </summary>
 public sealed class FanAirInletMappingConfiguration
 {
     public int VentId { get; init; }
@@ -307,7 +364,9 @@ public sealed class FanAirInletMappingConfiguration
     public VentilationMode? ParsedVentilationMode =>
         EnumParser.TryParseVentilationMode(VentilationMode, out var value) ? value : null;
 }
-
+/// <summary>
+/// 单个小窗在某条映射中的开度项。
+/// </summary>
 public sealed class AirInletOpeningItemConfiguration
 {
     public string? Name { get; init; }
@@ -352,7 +411,10 @@ public sealed class LongitudinalVentilationLevelConfiguration
     public IReadOnlyList<FanUnitConfiguration> VenFanUnitList { get; init; } = Array.Empty<FanUnitConfiguration>();
     public IReadOnlyList<VariableFanUnitConfiguration> VariableFanUnitList { get; init; } = Array.Empty<VariableFanUnitConfiguration>();
 }
-
+/// <summary>
+/// 固定风机组配置。
+/// 运行时会依据 OperatingMode 把它识别为常开、循环、交替或关闭区风机组。
+/// </summary>
 public sealed class FanUnitConfiguration
 {
     public string? Name { get; init; }
@@ -363,14 +425,20 @@ public sealed class FanUnitConfiguration
     public FanOperationMode? OperationMode =>
         EnumParser.TryParseFanOperationMode(OperatingMode, out var value) ? value : null;
 }
-
+/// <summary>
+/// 变频风机组配置。
+/// OpenFrequency 表示该组在档位配置中的基础开启频率参考值。
+/// </summary>
 public sealed class VariableFanUnitConfiguration
 {
     public string? Name { get; init; }
     public string? ModelName { get; init; }
     public int OpenFrequency { get; init; }
 }
-
+/// <summary>
+/// 变频风机型号设置。
+/// 主要提供型号对应的最小/最大允许频率。
+/// </summary>
 public sealed class VariableFanSettingsConfiguration
 {
     public string? Name { get; init; }
@@ -378,7 +446,10 @@ public sealed class VariableFanSettingsConfiguration
     public int MaxOpenFrequency { get; init; }
     public string? ModelName { get; init; }
 }
-
+/// <summary>
+/// 定频风机型号风量对照表。
+/// 可按型号、负压查询风量能力。
+/// </summary>
 public sealed class FanModelAirVolumeContrastConfiguration
 {
     public string? ModelName { get; init; }
@@ -386,7 +457,10 @@ public sealed class FanModelAirVolumeContrastConfiguration
     public int AirVolume { get; init; }
     public int NPAirVolume { get; init; }
 }
-
+/// <summary>
+/// 变频风机型号风量对照表。
+/// 相比定频风机，它额外受频率影响。
+/// </summary>
 public sealed class VariableFanModelAirVolumeContrastConfiguration
 {
     public string? ModelName { get; init; }
@@ -395,7 +469,10 @@ public sealed class VariableFanModelAirVolumeContrastConfiguration
     public int AirVolume { get; init; }
     public int NPAirVolume { get; init; }
 }
-
+/// <summary>
+/// 风量区间对象。
+/// 常用于把档位的离散风量列表压平成最小/最大范围。
+/// </summary>
 public sealed class AirVolumeRangeConfiguration
 {
     public int Minimum { get; init; }
@@ -413,7 +490,10 @@ public sealed class DayAgeVentilationCurveEntry
     public int MaxValueLimit { get; init; }
     public int LongVentLevelLimit { get; init; }
 }
-
+/// <summary>
+/// 按日龄定义的呼吸量曲线。
+/// 同一日龄下还需要继续按室外温度选点，才能得到目标呼吸量。
+/// </summary>
 public sealed class DayAgeRespiratoryCurveEntry
 {
     public int DayAge { get; init; }
@@ -421,7 +501,10 @@ public sealed class DayAgeRespiratoryCurveEntry
     [ConfigField("List")]
     public IReadOnlyList<OutdoorRespiratoryPoint> Points { get; init; } = Array.Empty<OutdoorRespiratoryPoint>();
 }
-
+/// <summary>
+/// 呼吸量曲线中的单个室外温度点。
+/// 表示在该室外温度下的单位体重目标呼吸量。
+/// </summary>
 public sealed class OutdoorRespiratoryPoint
 {
     public int OutdoorTemp { get; init; }
@@ -561,13 +644,19 @@ public sealed class DayAgeWeatherCurveEntry
     public double HeatStressIndex { get; init; }
     public double TargetHumidity { get; init; }
 }
-
+/// <summary>
+/// 按日龄定义的单只体重曲线点。
+/// 用于把存栏数量换算成总活体重量。
+/// </summary>
 public sealed class DayAgeWeightCurveEntry
 {
     public int DayAge { get; init; }
     public double Weight { get; init; }
 }
-
+/// <summary>
+/// 解析后的通风画像。
+/// 这是分析服务输出给 UI 的摘要对象，不直接参与运行时闭环控制。
+/// </summary>
 public sealed class ResolvedVentilationProfile
 {
     public int CurrentDayAge { get; init; }
@@ -587,14 +676,20 @@ public sealed class ResolvedVentilationProfile
     public int? ResolvedNH3UpperLimit { get; init; }
     public double? ResolvedTargetHumidity { get; init; }
 }
-
+/// <summary>
+/// 一次离线/工作台计算的完整结果。
+/// 包括输入场景、解析画像以及按类别展开的值表。
+/// </summary>
 public sealed class EnvironmentControlComputationResult
 {
     public required ResolvedVentilationProfile VentilationProfile { get; init; }
     public required EnvironmentControlScenario Scenario { get; init; }
     public required IReadOnlyList<ResolvedValueDescriptor> Values { get; init; }
 }
-
+/// <summary>
+/// 单个解析值描述项。
+/// 供 UI 按“名称/值/公式/来源/函数/说明”维度展示。
+/// </summary>
 public sealed class ResolvedValueDescriptor
 {
     public required string Key { get; init; }
@@ -608,13 +703,19 @@ public sealed class ResolvedValueDescriptor
     public required string FunctionName { get; init; }
     public string? Notes { get; init; }
 }
-
+/// <summary>
+/// 复杂值的子项描述。
+/// 当某个值本身是对象或集合时，UI 可按键值对展开显示。
+/// </summary>
 public sealed class ResolvedValueItemDescriptor
 {
     public required string Name { get; init; }
     public required string Value { get; init; }
 }
-
+/// <summary>
+/// 搅拌风机业务配置。
+/// 当前 Domain 主通风链路很少直接消费，但需要完整保留配置结构。
+/// </summary>
 public sealed class StirringFanBusinessConfiguration
 {
     public int MinRunTime { get; init; }
@@ -622,7 +723,10 @@ public sealed class StirringFanBusinessConfiguration
     [ConfigField("StirringFanConfigList")]
     public IReadOnlyList<StirringFanItemConfiguration> Fans { get; init; } = Array.Empty<StirringFanItemConfiguration>();
 }
-
+/// <summary>
+/// 单个搅拌风机配置项。
+/// 描述它在时控、温控、联动与转速区间下的运行规则。
+/// </summary>
 public sealed class StirringFanItemConfiguration
 {
     public string? Equipment { get; init; }
@@ -646,21 +750,28 @@ public sealed class StirringFanItemConfiguration
     public int StopAirVolume { get; init; }
     public bool NormallyOpen { get; init; }
 }
-
+/// <summary>
+/// 通风运行方式策略枚举。
+/// 用于把原始字符串配置归一化成 Domain 可识别的模式。
+/// </summary>
 public enum VentilationOperatingModePolicy
 {
     Unknown = 0,
     Cycle = 1,
     Continuous = 2
 }
-
+/// <summary>
+/// 气体类型枚举。
+/// </summary>
 public enum GasKind
 {
     Unknown = 0,
     CO2 = 1,
     NH3 = 2
 }
-
+/// <summary>
+/// 固定风机组运行方式枚举。
+/// </summary>
 public enum FanOperationMode
 {
     Unknown = 0,
@@ -669,7 +780,10 @@ public enum FanOperationMode
     Alternately = 3,
     Closed = 4
 }
-
+/// <summary>
+/// 配置字符串到 Domain 枚举的统一解析器。
+/// 用于兼容不同来源配置中的英文/中文别名。
+/// </summary>
 internal static class EnumParser
 {
     public static bool TryParseVentilationOperatingModePolicy(string? value, out VentilationOperatingModePolicy policy)

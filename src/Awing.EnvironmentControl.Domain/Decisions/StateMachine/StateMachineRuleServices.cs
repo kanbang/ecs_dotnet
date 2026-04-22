@@ -10,6 +10,10 @@ namespace Awing.EnvironmentControl.Domain.Decisions.StateMachine;
 /// </summary>
 internal sealed class StateMachineDesiredModeResolver
 {
+    /// <summary>
+    /// 根据当前快照和已解析上下文判断“业务上希望趋向的模式”。
+    /// 这里只回答目标模式，不处理延时、渐进切换或执行层是否允许立即到位。
+    /// </summary>
     public VentilationMode Resolve(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -88,6 +92,10 @@ internal sealed class StateMachineDesiredModeResolver
 /// </summary>
 internal sealed class StateMachineAirVolumePipeline
 {
+    /// <summary>
+    /// 执行完整风量链路计算。
+    /// 顺序为：基础目标风量 -> 气体/除湿修正 -> 变化率与延时约束，输出真正参与闭环的需求风量。
+    /// </summary>
     public StateMachineAirVolumeResult Calculate(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -107,6 +115,10 @@ internal sealed class StateMachineAirVolumePipeline
             miniTrend);
     }
 
+    /// <summary>
+    /// 按目标模式选择对应的基础风量求解路径。
+    /// 同时在最小通风路径下输出趋势跟踪结果，供后续状态延续使用。
+    /// </summary>
     private static double ResolveRequestedBaseAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -126,6 +138,10 @@ internal sealed class StateMachineAirVolumePipeline
         };
     }
 
+    /// <summary>
+    /// 计算最小通风模式下的基础风量。
+    /// 先尝试按温差变化比例调节；若变化不足以触发比例调整，则退回到趋势累积逻辑。
+    /// </summary>
     private static double ResolveMiniVentilationAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -194,6 +210,9 @@ internal sealed class StateMachineAirVolumePipeline
         return currentState.PreviousFinalDemandAirVolume.Value;
     }
 
+    /// <summary>
+    /// 按舒适温度到纵向启动温度之间的区间比例，插值得到过渡通风目标风量。
+    /// </summary>
     private static double ResolveTransitionalAirVolume(
         ResolvedVentilationContext context,
         EnvironmentControlSnapshot snapshot)
@@ -221,6 +240,10 @@ internal sealed class StateMachineAirVolumePipeline
         return context.MaxAirVolumeLimit is null ? value : Math.Min(value, context.MaxAirVolumeLimit.Value);
     }
 
+    /// <summary>
+    /// 根据舍内温度命中纵向档位，再取该档位的目标风量。
+    /// 若存在总风量上限，则在这里做最终裁剪。
+    /// </summary>
     private static double ResolveLongitudinalAirVolume(
         EnvironmentControlConfiguration configuration,
         ResolvedVentilationContext context,
@@ -237,6 +260,10 @@ internal sealed class StateMachineAirVolumePipeline
             : Math.Min(selectedLevel.LevelAirVolume, context.MaxAirVolumeLimit.Value);
     }
 
+    /// <summary>
+    /// 在基础风量上依次尝试气体修正和除湿修正。
+    /// 气体修正优先级更高，只要命中气体规则就不再继续评估除湿加风。
+    /// </summary>
     private static double ResolveCorrectedAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -260,6 +287,10 @@ internal sealed class StateMachineAirVolumePipeline
         return requestedBaseAirVolume;
     }
 
+    /// <summary>
+    /// 根据 CO2 / NH3 规则对基础风量做增减修正。
+    /// 返回 null 表示本轮没有命中任何气体修正规则。
+    /// </summary>
     private static double? ResolveGasAdjustedAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -318,6 +349,10 @@ internal sealed class StateMachineAirVolumePipeline
         return null;
     }
 
+    /// <summary>
+    /// 根据湿度偏差和除湿配置决定是否额外加风。
+    /// 若命中停止条件、时间窗或日龄窗，则直接返回 null。
+    /// </summary>
     private static double? ResolveDehumidifiedAirVolume(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -360,6 +395,10 @@ internal sealed class StateMachineAirVolumePipeline
         return baseAirVolume * (1 + (dehumidification.DisposeHumidityAirVolumeAdd / 100.0));
     }
 
+    /// <summary>
+    /// 对修正后的风量施加升级/降级延时和最大变化率约束。
+    /// 这是从“理论需求风量”收敛到“这一拍允许实际采用的风量”的最后一道闸门。
+    /// </summary>
     private static double ApplyAirVolumeChangeConstraint(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -412,6 +451,10 @@ internal sealed class StateMachineAirVolumePipeline
             : previous * (1 - effectiveRatio);
     }
 
+    /// <summary>
+    /// 更新最小通风模式下的温度趋势缓存。
+    /// 仅保留同方向的最近三个样本，用于判断是否需要在微小温差下也做一步最小调节。
+    /// </summary>
     internal static MiniVentilationTrendState? UpdateMiniTrend(
         MiniVentilationTrendState? existing,
         int direction,
@@ -453,11 +496,19 @@ internal sealed class StateMachineSelectionResolver
 {
     private readonly IncrementalModeTransitionRule _stepRule;
 
+    /// <summary>
+    /// 创建一个模式/档位收敛器。
+    /// stepRule 用于在跨模式切换时给出“按渐进规则下一步应走向哪里”。
+    /// </summary>
     public StateMachineSelectionResolver(IncrementalModeTransitionRule stepRule)
     {
         _stepRule = stepRule;
     }
 
+    /// <summary>
+    /// 根据期望模式、当前运行状态和请求执行目标，决定这一拍最终允许落到的模式/档位。
+    /// 同模式时走档位收敛逻辑，跨模式时走渐进切换逻辑。
+    /// </summary>
     public StateMachineSelectionResult Resolve(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -501,6 +552,10 @@ internal sealed class StateMachineSelectionResolver
         return ResolveCrossModeSelection(configuration, snapshot, currentState, desiredMode, actualDemandAirVolume, miniTrend);
     }
 
+    /// <summary>
+    /// 处理最小/过渡模式下的同模式档位收敛。
+    /// 通过延时和趋势样本控制升降档节奏，避免请求档位直接跳变到位。
+    /// </summary>
     private static StateMachineSelectionResult ResolveSameModeTranMiniSelection(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -559,6 +614,10 @@ internal sealed class StateMachineSelectionResolver
             null);
     }
 
+    /// <summary>
+    /// 处理纵向模式下的同模式档位收敛。
+    /// 与过渡模式不同，这里利用舍温样本均值重新解释目标档位，避免瞬时温度噪声导致抖动。
+    /// </summary>
     private static StateMachineSelectionResult ResolveSameModeLongitudinalSelection(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -621,6 +680,10 @@ internal sealed class StateMachineSelectionResolver
             null);
     }
 
+    /// <summary>
+    /// 处理跨模式切换。
+    /// 先依据升级/降级延时判断是否允许动作，再通过逐步逼近规则决定这一拍的下一步模式/档位。
+    /// </summary>
     private StateMachineSelectionResult ResolveCrossModeSelection(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlSnapshot snapshot,
@@ -683,6 +746,10 @@ internal sealed class StateMachineSelectionResolver
             null);
     }
 
+    /// <summary>
+    /// 统一创建一份收敛结果对象。
+    /// 这个工厂方法把构造参数顺序固定下来，避免各条分支手工 new 时漏字段。
+    /// </summary>
     internal static StateMachineSelectionResult CreateSelection(
         VentilationMode mode,
         string? levelName,
@@ -702,6 +769,10 @@ internal sealed class StateMachineSelectionResolver
             longitudinalAdjustmentTrend,
             crossModeTransition);
 
+    /// <summary>
+    /// 更新档位调整趋势缓存。
+    /// 同方向的样本会持续累积，方向改变时会从当前样本重新起算。
+    /// </summary>
     internal static VentilationAdjustmentTrendState? UpdateAdjustmentTrend(
         VentilationAdjustmentTrendState? existing,
         int direction,
@@ -726,6 +797,10 @@ internal sealed class StateMachineSelectionResolver
         };
     }
 
+    /// <summary>
+    /// 计算去极值平均值。
+    /// 样本数至少为 3 时会去掉一个最小值和一个最大值，降低尖峰噪声影响。
+    /// </summary>
     private static double AverageWithoutExtremes(IReadOnlyList<double> values)
     {
         if (values.Count == 0)
@@ -743,6 +818,10 @@ internal sealed class StateMachineSelectionResolver
         return ordered.Average();
     }
 
+    /// <summary>
+    /// 为模式定义一个从低到高的顺序等级。
+    /// 用于判断跨模式切换属于“升级”还是“降级”，从而选择不同的延时时间。
+    /// </summary>
     private static int GetModeRank(VentilationMode mode) =>
         mode switch
         {
@@ -768,6 +847,10 @@ internal sealed record StateMachineSelectionResult(
 /// </summary>
 internal sealed class StateMachineExecutionTargetResolver
 {
+    /// <summary>
+    /// 把最终模式、档位和需求风量映射成一份可执行目标。
+    /// 输出包含周期时长、风窗、变频频率、固定风机开机时长和交替台数等设备侧参数。
+    /// </summary>
     public VentilationExecutionTarget Resolve(
         EnvironmentControlConfiguration configuration,
         VentilationMode mode,
@@ -870,6 +953,10 @@ internal sealed class StateMachineExecutionTargetResolver
         };
     }
 
+    /// <summary>
+    /// 根据模式和档位解析风窗目标列表。
+    /// 如果配置中没有显式映射，则返回空列表，后续由聚合开度回退逻辑兜底。
+    /// </summary>
     private static IReadOnlyList<AirInletTarget> ResolveAirInletTargets(
         EnvironmentControlConfiguration configuration,
         VentilationMode mode,
@@ -900,6 +987,10 @@ internal sealed class StateMachineExecutionTargetResolver
             .ToList();
     }
 
+    /// <summary>
+    /// 计算风窗整体开度。
+    /// 若有显式风窗目标，则取平均值；否则退回调用方提供的开度估算值。
+    /// </summary>
     private static double ResolveAggregateAirInletOpening(
         EnvironmentControlConfiguration configuration,
         VentilationMode mode,
@@ -910,6 +1001,10 @@ internal sealed class StateMachineExecutionTargetResolver
         return targets.Count == 0 ? fallbackOpeningPercent : targets.Average(target => target.OpeningPercent);
     }
 
+    /// <summary>
+    /// 将变频风机承担的目标风量折算成频率。
+    /// 频率会在模型允许的最小/最大频率之间按容量比例线性插值。
+    /// </summary>
     private static int ResolveVariableFanFrequency(
         IReadOnlyList<VariableFanUnitConfiguration>? variableFans,
         double demandedAirVolume,
@@ -939,6 +1034,10 @@ internal sealed class StateMachineExecutionTargetResolver
         return (int)Math.Round(frequency, MidpointRounding.AwayFromZero);
     }
 
+    /// <summary>
+    /// 估算过渡档位下变频风机可承担的最大风量。
+    /// 这里把“档位最大风量 - 固定风机总能力”视为变频部分的理论容量。
+    /// </summary>
     private static double ResolveVariableCapacity(TransitionalVentilationLevelConfiguration? level)
     {
         if (level is null || level.VariableFanUnitList.Count == 0 || level.AirVolume.Count == 0)
@@ -951,6 +1050,10 @@ internal sealed class StateMachineExecutionTargetResolver
         return Math.Max(maxLevelCapacity - fixedCapacity, 0);
     }
 
+    /// <summary>
+    /// 根据目标风量占固定风机可用能力的比例，折算出本周期固定风机开机时长。
+    /// 结果会同时受最小开机时长和最大允许开机时长约束。
+    /// </summary>
     private static int ResolveFanOpenDuration(
         int cycleTimeSeconds,
         int minimumOpenDurationSeconds,
@@ -968,6 +1071,10 @@ internal sealed class StateMachineExecutionTargetResolver
         return Math.Min(maximumOpenDurationSeconds, Math.Max(lowerBound, targetDuration));
     }
 
+    /// <summary>
+    /// 根据剩余风量需求估算本周期应投入的交替风机台数。
+    /// 结果会被限制在最小/最大允许台数之间。
+    /// </summary>
     private static int ResolveAlternateRunCount(
         int minimumRunCount,
         int maximumRunCount,
@@ -991,6 +1098,10 @@ internal sealed class StateMachineExecutionTargetResolver
         return Math.Min(Math.Max(requestedCount, minimumRunCount), maximumRunCount);
     }
 
+    /// <summary>
+    /// 计算周期内固定风机允许的最大开机时长。
+    /// 该值需要同时满足周期总长和最小关机时长要求。
+    /// </summary>
     private static int ResolveMaxOpenDuration(int cycleTimeSeconds, int minimumOpenDurationSeconds, int minimumCloseDurationSeconds)
     {
         if (cycleTimeSeconds <= 0)
@@ -1007,6 +1118,10 @@ internal sealed class StateMachineExecutionTargetResolver
         return cappedByCloseTime;
     }
 
+    /// <summary>
+    /// 解析交替风机的最小投运台数。
+    /// 一方面受配置值影响，另一方面不能超过“交替风机总数减一”的自然上限。
+    /// </summary>
     private static int ResolveAlternateMinimumRunCount(EnvironmentControlConfiguration configuration, int alternateFanCount)
     {
         if (alternateFanCount <= 0)
@@ -1023,9 +1138,17 @@ internal sealed class StateMachineExecutionTargetResolver
         return Math.Min(Math.Max(configured, 1), alternateFanCount - 1);
     }
 
+    /// <summary>
+    /// 解析交替风机允许投入的最大台数。
+    /// 约束为：若存在多台交替风机，最多保留一台不参与交替。
+    /// </summary>
     private static int ResolveAlternateMaxRunCount(int alternateFanCount) =>
         alternateFanCount <= 0 ? 0 : alternateFanCount == 1 ? 1 : alternateFanCount - 1;
 
+    /// <summary>
+    /// 将规划风量在线性区间内折算为风窗开度百分比。
+    /// 当区间无效时，退化为“有风量即全开、无风量即关闭”。
+    /// </summary>
     private static double ResolveAirInletOpening(double plannedAirVolume, double minAirVolume, double maxAirVolume)
     {
         if (maxAirVolume <= minAirVolume)
@@ -1037,13 +1160,26 @@ internal sealed class StateMachineExecutionTargetResolver
         return Math.Round(ratio * 100, 2);
     }
 
+    /// <summary>
+    /// 计算过渡档位风量区间的中点。
+    /// 主要用于变频频率和开度类推导中的参考值。
+    /// </summary>
     private static double CalculateTransitionalMidpoint(TransitionalVentilationLevelConfiguration level) =>
         level.AirVolume.Count == 0 ? 0 : (level.AirVolume.Min() + level.AirVolume.Max()) / 2.0;
 
+    /// <summary>
+    /// 判断某台固定风机是否属于常开区。
+    /// </summary>
     private static bool IsSustainFan(FanUnitConfiguration fan) => fan.OperationMode == FanOperationMode.Sustain;
 
+    /// <summary>
+    /// 判断某台固定风机是否属于循环区。
+    /// </summary>
     private static bool IsCirculateFan(FanUnitConfiguration fan) => fan.OperationMode == FanOperationMode.Circulate;
 
+    /// <summary>
+    /// 判断某台固定风机是否属于交替区。
+    /// </summary>
     private static bool IsAlternateFan(FanUnitConfiguration fan) => fan.OperationMode == FanOperationMode.Alternately;
 }
 /// <summary>
@@ -1052,6 +1188,10 @@ internal sealed class StateMachineExecutionTargetResolver
 /// </summary>
 internal static class StateMachineReasonBuilder
 {
+    /// <summary>
+    /// 把状态机上下文和解释结果整理成最终的 reason 文本。
+    /// 文本会同时包含目标模式判断依据、实际落地结果、触发规则和状态机节点解释。
+    /// </summary>
     public static string Build(StateMachineDecisionContext context, StateMachineEvaluation evaluation)
     {
         var baseReason = context.DesiredMode switch
@@ -1079,5 +1219,8 @@ internal static class StateMachineReasonBuilder
         return baseReason;
     }
 
+    /// <summary>
+    /// 统一格式化可空数值，方便 reason 文本在缺少传感器值时仍保持可读。
+    /// </summary>
     private static string Format(double? value) => value?.ToString("0.###") ?? "null";
 }
