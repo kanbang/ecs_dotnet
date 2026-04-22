@@ -435,7 +435,7 @@
               <Border Grid.Row="2" Classes="table-frame">
                 <Grid RowDefinitions="Auto,*">
                   <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
-                    <Grid ColumnDefinitions="70,72,96,72,72,80,78,92,*"
+                    <Grid ColumnDefinitions="70,72,90,64,64,70,70,84,150,*"
                           ColumnSpacing="8"
                           Margin="8,4">
                       <TextBlock Classes="compact-cell" FontWeight="Bold" Text="时间" />
@@ -446,7 +446,8 @@
                       <TextBlock Grid.Column="5" Classes="compact-cell" FontWeight="Bold" Text="阶段" />
                       <TextBlock Grid.Column="6" Classes="compact-cell" FontWeight="Bold" Text="舍温" />
                       <TextBlock Grid.Column="7" Classes="compact-cell" FontWeight="Bold" Text="计划风量" />
-                      <TextBlock Grid.Column="8" Classes="compact-cell" FontWeight="Bold" Text="周期" />
+                      <TextBlock Grid.Column="8" Classes="compact-cell" FontWeight="Bold" Text="周期调整" />
+                      <TextBlock Grid.Column="9" Classes="compact-cell" FontWeight="Bold" Text="周期" />
                     </Grid>
                   </Border>
                   <ListBox Grid.Row="1"
@@ -457,7 +458,7 @@
                     <ListBox.ItemTemplate>
                       <DataTemplate x:DataType="vm:SimulationSampleRowViewModel">
                         <Border Classes="table-row" Padding="8,6">
-                          <Grid ColumnDefinitions="70,72,96,72,72,80,78,92,*"
+                          <Grid ColumnDefinitions="70,72,90,64,64,70,70,84,150,*"
                                 ColumnSpacing="8">
                             <TextBlock Classes="compact-cell" Text="{Binding Time}" />
                             <TextBlock Grid.Column="1" Classes="compact-cell" Text="{Binding Elapsed}" />
@@ -467,7 +468,8 @@
                             <TextBlock Grid.Column="5" Classes="compact-cell" Text="{Binding Action}" />
                             <TextBlock Grid.Column="6" Classes="compact-cell" Text="{Binding IndoorTemperature}" />
                             <TextBlock Grid.Column="7" Classes="compact-cell" Text="{Binding PlannedAirVolume}" />
-                            <TextBlock Grid.Column="8" Classes="compact-cell" Text="{Binding Cycle}" />
+                            <TextBlock Grid.Column="8" Classes="compact-cell" Text="{Binding CycleAdjustment}" />
+                            <TextBlock Grid.Column="9" Classes="compact-cell" Text="{Binding Cycle}" />
                           </Grid>
                         </Border>
                       </DataTemplate>
@@ -496,7 +498,101 @@
                 <StackPanel Spacing="6">
                   <TextBlock Classes="section-title" Text="当前采样摘要" />
                   <TextBlock Foreground="#394B5A" Text="{Binding SampleSelectionSummary}" TextWrapping="Wrap" />
+                  <TextBlock Foreground="#8A5A2B" FontWeight="SemiBold" Text="{Binding SelectedSampleAdjustmentSummary}" TextWrapping="Wrap" />
                   <TextBlock Foreground="#6A5A45" Text="{Binding SelectedSampleReason}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+
+              <Border Classes="section-card" Background="#F7FAFD" Padding="8">
+                <StackPanel Spacing="8">
+                  <TextBlock Classes="section-title" Text="当前周期快照" />
+                  <TextBlock Foreground="#394B5A" Text="{Binding SelectedCycleVisualSummary}" TextWrapping="Wrap" />
+                  <TextBlock Foreground="#5C6773" Text="{Binding SelectedCycleKeyFacts}" TextWrapping="Wrap" />
+                  <Border Background="#FFFFFF"
+                          BorderBrush="#D7E1EA"
+                          BorderThickness="1"
+                          CornerRadius="6"
+                          Padding="10"
+                          IsVisible="{Binding HasSelectedCycleBand}">
+                    <StackPanel Spacing="6">
+                      <TextBlock FontWeight="Bold" Foreground="#2E4A62" Text="周期时间带" />
+                      <Canvas Width="{Binding SelectedCycleBand.TotalWidth}"
+                              Height="38"
+                              HorizontalAlignment="Left">
+                        <Border Width="{Binding SelectedCycleBand.TotalWidth}"
+                                Height="18"
+                                Background="#E9EEF3"
+                                BorderBrush="#C6D1DB"
+                                BorderThickness="1"
+                                CornerRadius="6" />
+                        <Border Width="{Binding SelectedCycleBand.CurrentOpenWidth}"
+                                Height="18"
+                                Background="#5DA271"
+                                CornerRadius="6,0,0,6" />
+                        <Border Width="{Binding SelectedCycleBand.OriginalOpenWidth}"
+                                Height="8"
+                                Background="#D9A441"
+                                CornerRadius="4"
+                                Canvas.Top="24"
+                                IsVisible="{Binding SelectedCycleBand.ShowOriginalOverlay}" />
+                        <Border Width="2"
+                                Height="30"
+                                Background="#B42318"
+                                Canvas.Left="{Binding SelectedCycleBand.CurrentCursorLeft}" />
+                        <Border Width="2"
+                                Height="30"
+                                Background="#D9A441"
+                                Canvas.Left="{Binding SelectedCycleBand.OriginalEndLeft}"
+                                IsVisible="{Binding SelectedCycleBand.ShowOriginalOverlay}" />
+                      </Canvas>
+                      <Grid Width="{Binding SelectedCycleBand.TotalWidth}"
+                            ColumnDefinitions="Auto,*,Auto"
+                            ColumnSpacing="8">
+                        <TextBlock FontSize="11" Foreground="#6A7D8F" Text="{Binding SelectedCycleBand.StartLabel}" />
+                        <TextBlock Grid.Column="1"
+                                   FontSize="11"
+                                   HorizontalAlignment="Center"
+                                   Foreground="#B42318"
+                                   Text="{Binding SelectedCycleBand.CurrentLabel}" />
+                        <TextBlock Grid.Column="2"
+                                   FontSize="11"
+                                   HorizontalAlignment="Right"
+                                   Foreground="#6A7D8F"
+                                   Text="{Binding SelectedCycleBand.EndLabel}" />
+                      </Grid>
+                      <TextBlock FontSize="11"
+                                 Foreground="#D9A441"
+                                 Text="{Binding SelectedCycleBand.OriginalEndLabel}"
+                                 IsVisible="{Binding SelectedCycleBand.ShowOriginalOverlay}" />
+                    </StackPanel>
+                  </Border>
+                  <ItemsControl ItemsSource="{Binding SelectedCycleMetrics}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SimulationCycleMetricViewModel">
+                        <Border Margin="0,0,0,8"
+                                Padding="8"
+                                Background="#FFFFFF"
+                                BorderBrush="#D7E1EA"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                          <StackPanel Spacing="4">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                              <TextBlock FontWeight="Bold" Foreground="#2E4A62" Text="{Binding Title}" />
+                              <TextBlock Grid.Column="1" FontWeight="Bold" Foreground="#2E4A62" Text="{Binding Value}" />
+                            </Grid>
+                            <ProgressBar Minimum="0"
+                                         Maximum="1"
+                                         Height="10"
+                                         Value="{Binding Ratio}" />
+                            <TextBlock FontSize="11"
+                                       Foreground="#6A7D8F"
+                                       Text="{Binding Detail}"
+                                       TextWrapping="Wrap" />
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
                 </StackPanel>
               </Border>
 

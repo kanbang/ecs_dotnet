@@ -54,7 +54,7 @@ public sealed class StateMachineEnvironmentController : IEnvironmentController
         var decision = _decisionEngine.Decide(configuration, snapshot, planningState, context);
         var nextRevision = Math.Max(state.CurrentPlanRevision, currentPlan?.PlanRevision ?? 0) + 1;
         var candidatePlan = _cyclePlanner.BuildCandidatePlan(configuration, snapshot, planningState, decision, options, nextRevision);
-        var publishedPlan = _planMergeService.Merge(currentPlan, candidatePlan, input.Timestamp, options.FreezeLeadTime);
+        var publishedPlan = _planMergeService.Merge(configuration, currentPlan, candidatePlan, input.Timestamp, options.FreezeLeadTime);
         var publishedCycles = publishedPlan.Cycles.Select(ToRuntimeCycle).ToList();
         var currentCycle = ResolveCurrentCycle(publishedCycles, input.Timestamp);
         var nextState = BuildNextState(state, input, decision, publishedPlan, publishedCycles, currentCycle);
@@ -145,6 +145,10 @@ public sealed class StateMachineEnvironmentController : IEnvironmentController
             FanOpenDurationSeconds = cycle.FanOpenDurationSeconds,
             AlternateRunCount = cycle.AlternateRunCount,
             AirInletOpeningPercent = cycle.AirInletOpeningPercent,
+            WasAdjustedInCycle = cycle.WasAdjustedInCycle,
+            OriginalFanOpenDurationSeconds = cycle.OriginalFanOpenDurationSeconds,
+            OriginalEndTime = cycle.OriginalEndTime,
+            InCycleAdjustmentSummary = cycle.InCycleAdjustmentSummary,
             Commands = cycle.Commands
         };
 
@@ -164,6 +168,10 @@ public sealed class StateMachineEnvironmentController : IEnvironmentController
             FanOpenDurationSeconds = cycle.FanOpenDurationSeconds,
             AlternateRunCount = cycle.AlternateRunCount,
             AirInletOpeningPercent = cycle.AirInletOpeningPercent,
+            WasAdjustedInCycle = cycle.WasAdjustedInCycle,
+            OriginalFanOpenDurationSeconds = cycle.OriginalFanOpenDurationSeconds,
+            OriginalEndTime = cycle.OriginalEndTime,
+            InCycleAdjustmentSummary = cycle.InCycleAdjustmentSummary,
             Commands = cycle.Commands
         };
 

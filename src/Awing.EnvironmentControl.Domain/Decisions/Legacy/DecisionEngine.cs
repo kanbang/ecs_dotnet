@@ -480,14 +480,18 @@ public sealed class DecisionEngine
             return previous;
         }
 
-        if (desiredMode == VentilationMode.MiniVentilation)
-        {
-            return requestedAirVolume;
-        }
-
-        var strategy = configuration.Ventilation.Strategy.TransitionalVentilation;
-        var minVariation = (strategy.AutoAdjust ? 1 : strategy.MinVariation) / 100.0;
-        var maxVariation = (strategy.AutoAdjust ? 25 : strategy.MaxVariation) / 100.0;
+        var isMiniVentilation = desiredMode == VentilationMode.MiniVentilation;
+        var autoAdjust = isMiniVentilation
+            ? configuration.Ventilation.Strategy.MiniVentilation.AutoAdjust
+            : configuration.Ventilation.Strategy.TransitionalVentilation.AutoAdjust;
+        var configuredMinVariation = isMiniVentilation
+            ? configuration.Ventilation.Strategy.MiniVentilation.MinVariation
+            : configuration.Ventilation.Strategy.TransitionalVentilation.MinVariation;
+        var configuredMaxVariation = isMiniVentilation
+            ? configuration.Ventilation.Strategy.MiniVentilation.MaxVariation
+            : configuration.Ventilation.Strategy.TransitionalVentilation.MaxVariation;
+        var minVariation = (autoAdjust ? 1 : configuredMinVariation) / 100.0;
+        var maxVariation = (autoAdjust ? (isMiniVentilation ? 15 : 25) : configuredMaxVariation) / 100.0;
         var requestedRatio = Math.Abs(requestedAirVolume - previous) / previous;
         if (requestedRatio < minVariation)
         {

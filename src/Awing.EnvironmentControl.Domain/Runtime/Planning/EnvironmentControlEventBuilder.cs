@@ -132,6 +132,10 @@ public static class EnvironmentControlEventBuilder
             FanOpenDurationSeconds = cycle.FanOpenDurationSeconds,
             AlternateRunCount = cycle.AlternateRunCount,
             AirInletOpeningPercent = cycle.AirInletOpeningPercent,
+            WasAdjustedInCycle = cycle.WasAdjustedInCycle,
+            OriginalFanOpenDurationSeconds = cycle.OriginalFanOpenDurationSeconds,
+            OriginalEndTime = cycle.OriginalEndTime,
+            InCycleAdjustmentSummary = cycle.InCycleAdjustmentSummary,
             Commands = cycle.Commands
         };
 }

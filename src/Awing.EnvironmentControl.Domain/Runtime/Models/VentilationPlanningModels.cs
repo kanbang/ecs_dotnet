@@ -275,6 +275,10 @@ public sealed class VentilationCyclePlan
     public int FanOpenDurationSeconds { get; init; }
     public int AlternateRunCount { get; init; }
     public double AirInletOpeningPercent { get; init; }
+    public bool WasAdjustedInCycle { get; init; }
+    public int? OriginalFanOpenDurationSeconds { get; init; }
+    public DateTimeOffset? OriginalEndTime { get; init; }
+    public string? InCycleAdjustmentSummary { get; init; }
     public IReadOnlyList<ControlCommand> Commands { get; init; } = Array.Empty<ControlCommand>();
 }
 

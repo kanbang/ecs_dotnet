@@ -44,6 +44,10 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private string _driftStatusSummary = string.Empty;
     private string _sampleSelectionSummary = "还没有采样点，先单步推进或启动模拟。";
     private string _selectedSampleReason = "生成采样点后，这里会显示当前样本的控制原因。";
+    private string _selectedSampleAdjustmentSummary = "当前样本没有周期内调整。";
+    private string _selectedCycleVisualSummary = "选中采样点后，这里会显示当前周期的时序快照。";
+    private string _selectedCycleKeyFacts = string.Empty;
+    private SimulationCycleBandViewModel? _selectedCycleBand;
     private DateTimeOffset? _lastCenteredTime;
     private long? _timelineDataMinTicks;
     private long? _timelineDataMaxTicks;
@@ -339,6 +343,38 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         private set => SetProperty(ref _selectedSampleReason, value);
     }
 
+    public string SelectedSampleAdjustmentSummary
+    {
+        get => _selectedSampleAdjustmentSummary;
+        private set => SetProperty(ref _selectedSampleAdjustmentSummary, value);
+    }
+
+    public string SelectedCycleVisualSummary
+    {
+        get => _selectedCycleVisualSummary;
+        private set => SetProperty(ref _selectedCycleVisualSummary, value);
+    }
+
+    public string SelectedCycleKeyFacts
+    {
+        get => _selectedCycleKeyFacts;
+        private set => SetProperty(ref _selectedCycleKeyFacts, value);
+    }
+
+    public SimulationCycleBandViewModel? SelectedCycleBand
+    {
+        get => _selectedCycleBand;
+        private set
+        {
+            if (SetProperty(ref _selectedCycleBand, value))
+            {
+                OnPropertyChanged(nameof(HasSelectedCycleBand));
+            }
+        }
+    }
+
+    public bool HasSelectedCycleBand => SelectedCycleBand is not null;
+
     public IReadOnlyList<string> TimelineTickLabels
     {
         get => _timelineTickLabels;
@@ -469,6 +505,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     public ObservableCollection<SimulationSampleRowViewModel> SampleRows { get; } = [];
     public ObservableCollection<SimulationFanZoneViewModel> FanZones { get; } = [];
     public ObservableCollection<SimulationInletCardViewModel> AirInletCards { get; } = [];
+    public ObservableCollection<SimulationCycleMetricViewModel> SelectedCycleMetrics { get; } = [];
     public ObservableCollection<SimulationInstructionEquipmentFilter> InstructionEquipmentFilters { get; } =
     [
         SimulationInstructionEquipmentFilter.CreateAll()
@@ -1303,7 +1340,8 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             new SimulationKeyValueRowViewModel("执行阶段", FormatExecutionPhase(tick.ExecutionPhase)),
             new SimulationKeyValueRowViewModel("需求风量", FormatNumber(tick.DemandAirVolume)),
             new SimulationKeyValueRowViewModel("计划风量", FormatNumber(tick.PlannedAirVolume)),
-            new SimulationKeyValueRowViewModel("当前周期", cycle is null ? "-" : $"#{cycle.CycleSequence} {cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}"),
+                new SimulationKeyValueRowViewModel("当前周期", cycle is null ? "-" : $"#{cycle.CycleSequence} {cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}"),
+            new SimulationKeyValueRowViewModel("周期内调整", cycle is null ? "-" : FormatCycleAdjustment(cycle)),
             new SimulationKeyValueRowViewModel("冻结提前量", $"{tick.StateAfter.FreezeLeadTime.TotalSeconds:0}s"),
             new SimulationKeyValueRowViewModel("风窗开度", cycle is null ? "-" : $"{cycle.AirInletOpeningPercent:0.##}%"),
             new SimulationKeyValueRowViewModel("变频频率", cycle is null ? "-" : $"{cycle.VariableFanFrequency} Hz"),
@@ -1350,6 +1388,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                     FormatExecutionPhase(item.ExecutionPhase),
                     $"{FormatNumber(item.InputFrame.IndoorAvgTemp)} °C",
                     item.PlannedAirVolume is null ? "-" : $"{item.PlannedAirVolume.Value:0.##}",
+                    cycle is null ? "-" : FormatCycleAdjustment(cycle),
                     cycle is null ? "-" : $"#{cycle.CycleSequence} {cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}",
                     item.Reason ?? "-",
                     item);
@@ -1378,8 +1417,13 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         {
             SampleSelectionSummary = "还没有采样点，先单步推进或启动模拟。";
             SelectedSampleReason = "生成采样点后，这里会显示当前样本的控制原因。";
+            SelectedSampleAdjustmentSummary = "当前样本没有周期内调整。";
+            SelectedCycleVisualSummary = "选中采样点后，这里会显示当前周期的时序快照。";
+            SelectedCycleKeyFacts = string.Empty;
+            SelectedCycleBand = null;
             Replace(FanZones, []);
             Replace(AirInletCards, []);
+            Replace(SelectedCycleMetrics, []);
             return;
         }
 
@@ -1388,8 +1432,114 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             ? $"采样 {tick.Timestamp:HH:mm:ss} | 模式 {FormatModeName(tick.Mode)} | 档位 {tick.Level ?? "-"}"
             : $"采样 {tick.Timestamp:HH:mm:ss} | 模式 {FormatModeName(cycle.Mode)} | 执行档 {cycle.Level ?? "-"} | 请求档 {tick.RequestedLevel ?? "-"} | 周期 #{cycle.CycleSequence}";
         SelectedSampleReason = tick.Reason ?? "当前样本没有额外原因说明。";
+        SelectedSampleAdjustmentSummary = cycle is null
+            ? "当前样本没有周期信息。"
+            : cycle.WasAdjustedInCycle
+                ? $"周期内调整：{cycle.InCycleAdjustmentSummary ?? "已动态改写当前周期"}"
+                : "当前样本没有周期内调整。";
+        RefreshSelectedCycleMetrics(tick, cycle);
         Replace(AirInletCards, BuildAirInletCards(tick));
         Replace(FanZones, BuildFanZones(tick));
+    }
+
+    private void RefreshSelectedCycleMetrics(EnvironmentControlTickResult tick, EnvironmentControlCycle? cycle)
+    {
+        if (cycle is null)
+        {
+            SelectedCycleVisualSummary = "当前样本没有命中周期。";
+            SelectedCycleKeyFacts = string.Empty;
+            SelectedCycleBand = null;
+            Replace(SelectedCycleMetrics, []);
+            return;
+        }
+
+        var totalSeconds = Math.Max(1, (cycle.EndTime - cycle.StartTime).TotalSeconds);
+        var elapsedSeconds = Math.Clamp((tick.Timestamp - cycle.StartTime).TotalSeconds, 0, totalSeconds);
+        var remainingSeconds = Math.Max(0, totalSeconds - elapsedSeconds);
+        var fanOpenSeconds = Math.Clamp(cycle.FanOpenDurationSeconds, 0, (int)Math.Ceiling(totalSeconds));
+        var fanElapsedSeconds = Math.Clamp(elapsedSeconds, 0, Math.Max(fanOpenSeconds, 1));
+        var originalCycleSeconds = cycle.OriginalEndTime is null
+            ? totalSeconds
+            : Math.Max(1, (cycle.OriginalEndTime.Value - cycle.StartTime).TotalSeconds);
+        var originalFanOpenSeconds = cycle.OriginalFanOpenDurationSeconds ?? cycle.FanOpenDurationSeconds;
+
+        SelectedCycleVisualSummary =
+            $"周期 #{cycle.CycleSequence}  {cycle.StartTime:HH:mm:ss} - {cycle.EndTime:HH:mm:ss}，当前时刻 {tick.Timestamp:HH:mm:ss}。";
+        SelectedCycleKeyFacts =
+            $"周期总长 {totalSeconds:0}s | 已运行 {elapsedSeconds:0}s | 剩余 {remainingSeconds:0}s | " +
+            $"开机时长 {cycle.FanOpenDurationSeconds}s | 交替 {cycle.AlternateRunCount} | 计划风量 {cycle.PlannedAirVolume:0.##}";
+        SelectedCycleBand = BuildCycleBand(
+            tick,
+            cycle,
+            totalSeconds,
+            elapsedSeconds,
+            originalCycleSeconds,
+            originalFanOpenSeconds);
+
+        Replace(
+            SelectedCycleMetrics,
+            [
+                new SimulationCycleMetricViewModel(
+                    "周期进度",
+                    $"{elapsedSeconds:0}s / {totalSeconds:0}s",
+                    cycle.WasAdjustedInCycle && Math.Abs(originalCycleSeconds - totalSeconds) > 0.5
+                        ? $"原周期 {originalCycleSeconds:0}s"
+                        : "当前周期的整体时间推进",
+                    elapsedSeconds / totalSeconds),
+                new SimulationCycleMetricViewModel(
+                    "风机开窗段",
+                    $"{fanElapsedSeconds:0}s / {fanOpenSeconds:0}s",
+                    cycle.WasAdjustedInCycle && originalFanOpenSeconds != cycle.FanOpenDurationSeconds
+                        ? $"原开机 {originalFanOpenSeconds}s -> 当前 {cycle.FanOpenDurationSeconds}s"
+                        : "循环/交替风机计划开机时长",
+                    fanOpenSeconds <= 0 ? 0 : Math.Clamp(fanElapsedSeconds / Math.Max(fanOpenSeconds, 1d), 0, 1)),
+                new SimulationCycleMetricViewModel(
+                    "开机覆盖率",
+                    $"{cycle.FanOpenDurationSeconds:0}s / {totalSeconds:0}s",
+                    "本周期内风机开机时间占整个周期的比例",
+                    Math.Clamp(cycle.FanOpenDurationSeconds / totalSeconds, 0, 1)),
+                new SimulationCycleMetricViewModel(
+                    "剩余关机段",
+                    $"{Math.Max(totalSeconds - cycle.FanOpenDurationSeconds, 0):0}s",
+                    "当前周期剩余的关机/停机窗口",
+                    Math.Clamp((totalSeconds - cycle.FanOpenDurationSeconds) / totalSeconds, 0, 1))
+            ]);
+    }
+
+    private static SimulationCycleBandViewModel BuildCycleBand(
+        EnvironmentControlTickResult tick,
+        EnvironmentControlCycle cycle,
+        double totalSeconds,
+        double elapsedSeconds,
+        double originalCycleSeconds,
+        int originalFanOpenSeconds)
+    {
+        const double bandWidth = 360;
+        const double cursorWidth = 2;
+
+        var currentOpenWidth = Math.Clamp(cycle.FanOpenDurationSeconds / totalSeconds, 0, 1) * bandWidth;
+        var currentCursorLeft = Math.Clamp(elapsedSeconds / totalSeconds, 0, 1) * bandWidth;
+        var showOriginal = cycle.WasAdjustedInCycle
+            && (Math.Abs(originalCycleSeconds - totalSeconds) > 0.5 || originalFanOpenSeconds != cycle.FanOpenDurationSeconds);
+
+        var originalOpenWidth = showOriginal
+            ? Math.Clamp(originalFanOpenSeconds / Math.Max(originalCycleSeconds, 1), 0, 1) * bandWidth
+            : 0;
+        var originalEndLeft = showOriginal
+            ? Math.Clamp(originalCycleSeconds / totalSeconds, 0, 1) * bandWidth
+            : 0;
+
+        return new SimulationCycleBandViewModel(
+            bandWidth,
+            Math.Max(0, currentOpenWidth),
+            Math.Clamp(currentCursorLeft - (cursorWidth / 2), 0, Math.Max(0, bandWidth - cursorWidth)),
+            showOriginal,
+            Math.Max(0, originalOpenWidth),
+            Math.Clamp(originalEndLeft - 1, 0, Math.Max(0, bandWidth - cursorWidth)),
+            $"{cycle.StartTime:HH:mm:ss}",
+            $"{tick.Timestamp:HH:mm:ss}",
+            $"{cycle.EndTime:HH:mm:ss}",
+            showOriginal && cycle.OriginalEndTime is not null ? $"原结束 {cycle.OriginalEndTime:HH:mm:ss}" : string.Empty);
     }
 
     private IReadOnlyList<SimulationInletCardViewModel> BuildAirInletCards(EnvironmentControlTickResult tick)
@@ -1625,6 +1775,11 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
     private static string NormalizeEquipmentName(string? name) =>
         string.IsNullOrWhiteSpace(name) ? string.Empty : name.Trim();
+
+    private static string FormatCycleAdjustment(EnvironmentControlCycle cycle) =>
+        cycle.WasAdjustedInCycle
+            ? cycle.InCycleAdjustmentSummary ?? "已调整"
+            : "未调整";
 
     private int ResolveMinimumOpenDuration(EnvironmentControlCycle cycle)
     {
@@ -2464,6 +2619,7 @@ public sealed record SimulationSampleRowViewModel(
     string Action,
     string IndoorTemperature,
     string PlannedAirVolume,
+    string CycleAdjustment,
     string Cycle,
     string Reason,
     EnvironmentControlTickResult Tick);
@@ -2488,6 +2644,24 @@ public sealed record SimulationInletCardViewModel(
     string Detail,
     string Background,
     string Border);
+
+public sealed record SimulationCycleMetricViewModel(
+    string Title,
+    string Value,
+    string Detail,
+    double Ratio);
+
+public sealed record SimulationCycleBandViewModel(
+    double TotalWidth,
+    double CurrentOpenWidth,
+    double CurrentCursorLeft,
+    bool ShowOriginalOverlay,
+    double OriginalOpenWidth,
+    double OriginalEndLeft,
+    string StartLabel,
+    string CurrentLabel,
+    string EndLabel,
+    string OriginalEndLabel);
 
 public abstract record SimulationInstructionLogRowViewModel;
 

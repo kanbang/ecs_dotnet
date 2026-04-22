@@ -52,7 +52,7 @@ public sealed class StateMachineEnvironmentControlPlanningService
         var decision = _decisionEngine.Decide(configuration, snapshot, currentState, context);
         var nextPlanRevision = Math.Max(currentState.CurrentPlanRevision, currentPlan?.PlanRevision ?? 0) + 1;
         var candidatePlan = _cyclePlanner.BuildCandidatePlan(configuration, snapshot, currentState, decision, options, nextPlanRevision);
-        var publishedPlan = _planMergeService.Merge(currentPlan, candidatePlan, snapshot.Timestamp, options.FreezeLeadTime);
+        var publishedPlan = _planMergeService.Merge(configuration, currentPlan, candidatePlan, snapshot.Timestamp, options.FreezeLeadTime);
         var nextState = BuildNextState(currentState, snapshot, decision, publishedPlan);
 
         return new VentilationPlanningResult

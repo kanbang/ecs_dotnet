@@ -61,6 +61,10 @@ public sealed class CyclePlanner
                 FanOpenDurationSeconds = decision.ExecutionTarget.FanOpenDurationSeconds,
                 AlternateRunCount = decision.ExecutionTarget.AlternateRunCount,
                 AirInletOpeningPercent = decision.ExecutionTarget.AirInletOpeningPercent,
+                WasAdjustedInCycle = false,
+                OriginalFanOpenDurationSeconds = decision.ExecutionTarget.FanOpenDurationSeconds,
+                OriginalEndTime = cycleEnd,
+                InCycleAdjustmentSummary = null,
                 Commands = commands
             });
 
