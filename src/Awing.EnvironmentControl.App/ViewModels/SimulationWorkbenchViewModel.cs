@@ -18,12 +18,13 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 {
     private readonly EnvironmentControlConfiguration _configuration;
     private readonly SimulationSessionAppService _sessionService;
+    private readonly SimulationCycleSnapshotService _cycleSnapshotService;
+    private readonly SimulationTimelineProjectionService _timelineProjectionService;
     private readonly DateTimeAxis _sharedTimeAxis;
     private readonly Axis _airVolumeAxis;
     private readonly Axis _modeAxis;
     private readonly Axis _levelAxis;
     private readonly Axis _actionAxis;
-    private readonly IReadOnlyList<string> _fixedFanCatalog;
     private readonly IReadOnlyList<string> _variableFanCatalog;
 
     private EnvironmentSimulationSession _session;
@@ -162,13 +163,6 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         _modeYAxes = [_modeAxis];
         _levelYAxes = [_levelAxis];
         _actionYAxes = [_actionAxis];
-        _fixedFanCatalog = configuration.FanUnitSettings
-            .Select(item => item.Name)
-            .Where(name => !string.IsNullOrWhiteSpace(name))
-            .Select(name => name!.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
         _variableFanCatalog = configuration.Ventilation.TransitionalLevels
             .SelectMany(level => level.VariableFanUnitList)
             .Concat(configuration.Ventilation.LongitudinalLevels.SelectMany(level => level.VariableFanUnitList))
@@ -178,6 +172,8 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        _cycleSnapshotService = new SimulationCycleSnapshotService(configuration, _variableFanCatalog);
+        _timelineProjectionService = new SimulationTimelineProjectionService();
 
         _session = CreateSession(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
         RebuildProjection(resetViewport: true);
@@ -784,30 +780,33 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         var history = _session.TickHistory.OrderBy(item => item.Timestamp).ToList();
         var tick = _session.LastTickResult;
         var now = _session.TimeSource.CurrentTime;
-        var committedCycles = tick is null ? [] : CollectCommittedCycles(history, tick);
-        var futureCycles = tick is null ? [] : CollectFuturePlannedCycles(tick);
-        var cycles = tick is null ? [] : MergeTimelineCycles(committedCycles, futureCycles);
-        var commands = cycles.SelectMany(item => item.Commands).OrderBy(item => item.Timestamp).ToList();
+        var projection = _timelineProjectionService.Build(history, tick, now);
 
-        RebuildLevelCodeMap(history, cycles);
-        TimelineRangeLabel = BuildTimelineRangeLabel(history, cycles, commands, now);
-        UpdateTimelineBounds(history, cycles, commands, now);
+        _levelCodeMap.Clear();
+        foreach (var item in projection.LevelCodeMap)
+        {
+            _levelCodeMap[item.Key] = item.Value;
+        }
 
-        AirVolumeSeries = tick is null ? [] : BuildAirVolumeSeries(history, cycles);
-        EnvironmentSeries = tick is null ? [] : BuildEnvironmentSeries(history);
-        ModeSeries = tick is null ? [] : BuildModeSeries(history, cycles);
-        LevelSeries = tick is null ? [] : BuildLevelSeries(history, cycles);
-        ActionSeries = tick is null ? [] : BuildDetailedActionSeries(commands);
-        AirVolumeDemandPoints = BuildAirVolumeDemandPoints(history);
-        AirVolumeExecutedPoints = BuildAirVolumeExecutedPoints(committedCycles);
-        AirVolumePlannedPoints = BuildAirVolumePlannedPoints(futureCycles);
-        TimelineCycleBoundaries = BuildCycleBoundaries(cycles);
-
-        var sections = BuildSections(cycles, now, tick is not null);
-        AirVolumeSections = sections.WithCycles;
-        ModeSections = sections.CurrentOnly;
-        LevelSections = sections.CurrentOnly;
-        ActionSections = sections.CurrentOnly;
+        TimelineRangeLabel = projection.TimelineRangeLabel;
+        _timelineDataMinTicks = projection.TimelineBounds.MinTicks;
+        _timelineDataMaxTicks = projection.TimelineBounds.MaxTicks;
+        _airVolumeAxis.MaxLimit = projection.AirVolumeAxisMax;
+        _levelAxis.MaxLimit = projection.LevelAxisMax;
+        _actionAxis.MaxLimit = projection.ActionAxisMax;
+        AirVolumeSeries = projection.AirVolumeSeries;
+        EnvironmentSeries = projection.EnvironmentSeries;
+        ModeSeries = projection.ModeSeries;
+        LevelSeries = projection.LevelSeries;
+        ActionSeries = projection.ActionSeries;
+        AirVolumeDemandPoints = projection.AirVolumeDemandPoints;
+        AirVolumeExecutedPoints = projection.AirVolumeExecutedPoints;
+        AirVolumePlannedPoints = projection.AirVolumePlannedPoints;
+        TimelineCycleBoundaries = projection.TimelineCycleBoundaries;
+        AirVolumeSections = projection.Sections.WithCycles;
+        ModeSections = projection.Sections.CurrentOnly;
+        LevelSections = projection.Sections.CurrentOnly;
+        ActionSections = projection.Sections.CurrentOnly;
 
         Replace(SummaryRows, BuildSummaryRows(tick, now));
         Replace(EventRows, BuildEventRows(history));
@@ -828,79 +827,6 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         RefreshViewportMetadata();
     }
 
-    private static List<EnvironmentControlCycle> CollectCommittedCycles(
-        IReadOnlyList<EnvironmentControlTickResult> history,
-        EnvironmentControlTickResult? lastTick)
-    {
-        if (lastTick is null)
-        {
-            return [];
-        }
-
-        var map = new Dictionary<long, EnvironmentControlCycle>();
-
-        void AddCycle(EnvironmentControlCycle? cycle)
-        {
-            if (cycle is null)
-            {
-                return;
-            }
-
-            map[cycle.StartTime.UtcTicks] = cycle;
-        }
-
-        // Historical ticks keep only the cycle actually being executed at that moment.
-        foreach (var tick in history)
-        {
-            if (tick.CurrentCycle is { } cycle && cycle.StartTime <= lastTick.Timestamp)
-            {
-                AddCycle(cycle);
-            }
-        }
-
-        AddCycle(lastTick.CurrentCycle);
-
-        // Frozen cycles are immutable and can be appended to the committed curve.
-        foreach (var cycle in lastTick.PlannedCycles.Where(cycle => cycle.IsFrozen && cycle.EndTime > lastTick.Timestamp))
-        {
-            AddCycle(cycle);
-        }
-
-        return map.Values
-            .OrderBy(item => item.StartTime)
-            .ThenBy(item => item.CycleSequence)
-            .ToList();
-    }
-
-    private static List<EnvironmentControlCycle> CollectFuturePlannedCycles(EnvironmentControlTickResult lastTick) =>
-        lastTick.PlannedCycles
-            .Where(cycle => !cycle.IsFrozen && cycle.EndTime > lastTick.Timestamp)
-            .OrderBy(cycle => cycle.StartTime)
-            .ThenBy(cycle => cycle.CycleSequence)
-            .ToList();
-
-    private static List<EnvironmentControlCycle> MergeTimelineCycles(
-        IReadOnlyList<EnvironmentControlCycle> committedCycles,
-        IReadOnlyList<EnvironmentControlCycle> futureCycles)
-    {
-        var map = new Dictionary<long, EnvironmentControlCycle>();
-
-        foreach (var cycle in committedCycles)
-        {
-            map[cycle.StartTime.UtcTicks] = cycle;
-        }
-
-        foreach (var cycle in futureCycles)
-        {
-            map[cycle.StartTime.UtcTicks] = cycle;
-        }
-
-        return map.Values
-            .OrderBy(item => item.StartTime)
-            .ThenBy(item => item.CycleSequence)
-            .ToList();
-    }
-
     private void ApplyViewport(DateTimeOffset centerTime)
     {
         _lastCenteredTime = centerTime;
@@ -917,341 +843,6 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         AutoScrollEnabled
             ? _session.TimeSource.CurrentTime
             : _lastCenteredTime ?? _session.TimeSource.CurrentTime;
-
-    private void UpdateViewportSummary()
-    {
-        var visibleMinTicks = _sharedTimeAxis.MinLimit ?? 0;
-        var visibleMaxTicks = _sharedTimeAxis.MaxLimit ?? 0;
-
-        if (visibleMinTicks <= 0 || visibleMaxTicks <= visibleMinTicks)
-        {
-            ViewportSummary = "滚轮缩放，按住左键拖动平移，点击“回到当前”可重置视窗。";
-            return;
-        }
-
-        var visibleStart = new DateTime((long)visibleMinTicks);
-        var visibleEnd = new DateTime((long)visibleMaxTicks);
-        ViewportSummary =
-            $"视窗 {visibleStart:HH:mm:ss} - {visibleEnd:HH:mm:ss}，跨度 {(visibleEnd - visibleStart).TotalMinutes:0.##} 分钟；滚轮缩放，左键拖动平移。";
-        return;
-    }
-
-    private IReadOnlyList<ISeries> BuildAirVolumeSeries(
-        IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles)
-    {
-        var demandHistory = history
-            .Where(item => item.DemandAirVolume is not null)
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.DemandAirVolume!.Value))
-            .ToArray();
-
-        var plannedHistory = history
-            .Where(item => item.PlannedAirVolume is not null)
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.PlannedAirVolume!.Value))
-            .ToArray();
-
-        var futurePlan = BuildStepPoints(
-            cycles,
-            cycle => cycle.PlannedAirVolume);
-
-        var cycleTargets = cycles
-            .Select(cycle => new DateTimePoint(cycle.StartTime.LocalDateTime, cycle.TargetAirVolume))
-            .ToArray();
-
-        var maxAirVolume = demandHistory.Select(item => item.Value is null ? 0d : (double)item.Value.Value)
-            .Concat(plannedHistory.Select(item => item.Value is null ? 0d : (double)item.Value.Value))
-            .Concat(futurePlan.Select(item => item.Value is null ? 0d : (double)item.Value.Value))
-            .DefaultIfEmpty(1d)
-            .Max();
-
-        _airVolumeAxis.MaxLimit = Math.Max(10, Math.Ceiling(maxAirVolume * 1.15));
-
-        return
-        [
-            new LineSeries<DateTimePoint>
-            {
-                Name = "需求曲线",
-                Values = demandHistory,
-                GeometrySize = 0,
-                GeometryFill = null,
-                Fill = null,
-                Stroke = new SolidColorPaint(new SKColor(0xD9, 0x6C, 0x06), 2.5f),
-                LineSmoothness = 0,
-                XToolTipLabelFormatter = point => FormatTooltipTime(point),
-                YToolTipLabelFormatter = point => $"风量 {point.Coordinate.PrimaryValue:0.##}",
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<DateTimePoint>
-            {
-                Name = "执行曲线",
-                Values = plannedHistory,
-                GeometrySize = 0,
-                GeometryFill = null,
-                Fill = null,
-                Stroke = new SolidColorPaint(new SKColor(0x11, 0x7A, 0x65), 2.5f),
-                LineSmoothness = 0,
-                XToolTipLabelFormatter = point => FormatTooltipTime(point),
-                YToolTipLabelFormatter = point => $"风量 {point.Coordinate.PrimaryValue:0.##}",
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new StepLineSeries<DateTimePoint>
-            {
-                Name = "未来规划",
-                Values = futurePlan,
-                GeometrySize = 0,
-                GeometryFill = null,
-                Fill = null,
-                Stroke = new SolidColorPaint(new SKColor(0x34, 0x98, 0xDB), 3f),
-                XToolTipLabelFormatter = point => FormatTooltipTime(point),
-                YToolTipLabelFormatter = point => $"风量 {point.Coordinate.PrimaryValue:0.##}",
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new ScatterSeries<DateTimePoint>
-            {
-                Name = "周期目标",
-                Values = cycleTargets,
-                GeometrySize = 10,
-                Fill = new SolidColorPaint(new SKColor(0x8E, 0x44, 0xAD)),
-                Stroke = null,
-                XToolTipLabelFormatter = point => FormatTooltipTime(point),
-                YToolTipLabelFormatter = point => $"目标 {point.Coordinate.PrimaryValue:0.##}",
-                AnimationsSpeed = TimeSpan.Zero
-            }
-        ];
-    }
-
-    private static IReadOnlyList<SimulationTimelinePoint> BuildAirVolumeDemandPoints(
-        IReadOnlyList<EnvironmentControlTickResult> history) =>
-        history
-            .Where(item => item.DemandAirVolume is not null)
-            .Select(item => new SimulationTimelinePoint(item.Timestamp.LocalDateTime, item.DemandAirVolume!.Value))
-            .ToList();
-
-    private static IReadOnlyList<SimulationTimelinePoint> BuildAirVolumeExecutedPoints(
-        IReadOnlyList<EnvironmentControlCycle> cycles) =>
-        BuildStepPoints(cycles, cycle => cycle.PlannedAirVolume)
-            .Where(item => item.Value is not null)
-            .Select(item => new SimulationTimelinePoint(item.DateTime, item.Value!.Value))
-            .ToList();
-
-    private static IReadOnlyList<SimulationTimelinePoint> BuildAirVolumePlannedPoints(
-        IReadOnlyList<EnvironmentControlCycle> cycles) =>
-        BuildStepPoints(cycles, cycle => cycle.PlannedAirVolume)
-            .Where(item => item.Value is not null)
-            .Select(item => new SimulationTimelinePoint(item.DateTime, item.Value!.Value))
-            .ToList();
-
-    private static IReadOnlyList<SimulationCycleBoundaryViewModel> BuildCycleBoundaries(
-        IReadOnlyList<EnvironmentControlCycle> cycles) =>
-        cycles
-            .OrderBy(item => item.StartTime)
-            .Select(item => new SimulationCycleBoundaryViewModel(
-                item.CycleSequence,
-                item.StartTime.LocalDateTime,
-                item.EndTime.LocalDateTime,
-                item.IsFrozen))
-            .ToList();
-
-    private IReadOnlyList<ISeries> BuildModeSeries(
-        IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles)
-    {
-        var desiredHistory = history
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, ModeToCode(item.DesiredMode)))
-            .ToArray();
-        var actualHistory = history
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, ModeToCode(item.Mode)))
-            .ToArray();
-        var futurePlan = BuildStepPoints(cycles, cycle => ModeToCode(cycle.Mode));
-
-        return
-        [
-            BuildStepSeries("期望模式", desiredHistory, new SKColor(0xF5, 0xA6, 0x23)),
-            BuildStepSeries("实际模式", actualHistory, new SKColor(0xE6, 0x7E, 0x22)),
-            BuildStepSeries("规划模式", futurePlan, new SKColor(0x34, 0x98, 0xDB))
-        ];
-    }
-
-    private IReadOnlyList<ISeries> BuildEnvironmentSeries(IReadOnlyList<EnvironmentControlTickResult> history)
-    {
-        var indoorTemperature = history
-            .Where(item => item.InputFrame.IndoorAvgTemp is not null)
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.InputFrame.IndoorAvgTemp!.Value))
-            .ToArray();
-        var outdoorTemperature = history
-            .Where(item => item.InputFrame.OutdoorTemp is not null)
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.InputFrame.OutdoorTemp!.Value))
-            .ToArray();
-        var humidity = history
-            .Where(item => item.InputFrame.Humidity is not null)
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.InputFrame.Humidity!.Value))
-            .ToArray();
-        var pressure = history
-            .Where(item => item.InputFrame.Pressure is not null)
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.InputFrame.Pressure!.Value))
-            .ToArray();
-
-        return
-        [
-            new LineSeries<DateTimePoint>
-            {
-                Name = "舍内温度",
-                Values = indoorTemperature,
-                GeometrySize = 0,
-                GeometryFill = null,
-                Fill = null,
-                Stroke = new SolidColorPaint(new SKColor(0xC0, 0x39, 0x2B), 2.4f),
-                LineSmoothness = 0,
-                XToolTipLabelFormatter = point => FormatTooltipTime(point),
-                YToolTipLabelFormatter = point => $"温度 {point.Coordinate.PrimaryValue:0.##}",
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<DateTimePoint>
-            {
-                Name = "室外温度",
-                Values = outdoorTemperature,
-                GeometrySize = 0,
-                GeometryFill = null,
-                Fill = null,
-                Stroke = new SolidColorPaint(new SKColor(0x2E, 0x86, 0xC1), 2.4f),
-                LineSmoothness = 0,
-                XToolTipLabelFormatter = point => FormatTooltipTime(point),
-                YToolTipLabelFormatter = point => $"温度 {point.Coordinate.PrimaryValue:0.##}",
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<DateTimePoint>
-            {
-                Name = "湿度",
-                Values = humidity,
-                GeometrySize = 0,
-                GeometryFill = null,
-                Fill = null,
-                Stroke = new SolidColorPaint(new SKColor(0x16, 0xA0, 0x85), 2.4f),
-                LineSmoothness = 0,
-                XToolTipLabelFormatter = point => FormatTooltipTime(point),
-                YToolTipLabelFormatter = point => $"湿度 {point.Coordinate.PrimaryValue:0.##}",
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<DateTimePoint>
-            {
-                Name = "负压",
-                Values = pressure,
-                GeometrySize = 0,
-                GeometryFill = null,
-                Fill = null,
-                Stroke = new SolidColorPaint(new SKColor(0x8E, 0x44, 0xAD), 2.4f),
-                LineSmoothness = 0,
-                XToolTipLabelFormatter = point => FormatTooltipTime(point),
-                YToolTipLabelFormatter = point => $"负压 {point.Coordinate.PrimaryValue:0.##}",
-                AnimationsSpeed = TimeSpan.Zero
-            }
-        ];
-    }
-
-    private IReadOnlyList<ISeries> BuildLevelSeries(
-        IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles)
-    {
-        var requested = history
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, LevelToCode(item.RequestedLevel)))
-            .ToArray();
-        var executed = history
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, LevelToCode(item.Level)))
-            .ToArray();
-        var future = BuildStepPoints(cycles, cycle => LevelToCode(cycle.Level));
-
-        var maxLevelCode = Math.Max(1, _levelCodeMap.Values.DefaultIfEmpty(1).Max());
-        _levelAxis.MaxLimit = maxLevelCode + 0.5;
-
-        return
-        [
-            BuildStepSeries("请求档位", requested, new SKColor(0x8E, 0x44, 0xAD)),
-            BuildStepSeries("执行档位", executed, new SKColor(0x24, 0x71, 0xA3)),
-            BuildStepSeries("规划档位", future, new SKColor(0x16, 0xA0, 0x85))
-        ];
-    }
-
-    private IReadOnlyList<ISeries> BuildActionSeries(IReadOnlyList<ControlCommand> commands)
-    {
-        var airInlet = commands
-            .Where(item => item.EquipmentType == ControlledEquipmentType.AirInlet)
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, 3))
-            .ToArray();
-        var fixedFan = commands
-            .Where(item => item.EquipmentType == ControlledEquipmentType.FixedFanGroup)
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, 2))
-            .ToArray();
-        var variableFan = commands
-            .Where(item => item.EquipmentType == ControlledEquipmentType.VariableFanGroup)
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, 1))
-            .ToArray();
-
-        return
-        [
-            BuildScatterSeries("风窗动作", airInlet, new SKColor(0x1F, 0x61, 0x8D)),
-            BuildScatterSeries("定速风机动作", fixedFan, new SKColor(0x11, 0x78, 0x64)),
-            BuildScatterSeries("变频风机动作", variableFan, new SKColor(0x7D, 0x3C, 0x98))
-        ];
-    }
-
-    private SimulationSections BuildSections(
-        IReadOnlyList<EnvironmentControlCycle> cycles,
-        DateTimeOffset now,
-        bool hasTick)
-    {
-        if (!hasTick)
-        {
-            return new SimulationSections([], []);
-        }
-
-        var currentLine = new RectangularSection
-        {
-            Xi = now.Ticks,
-            Xj = now.AddSeconds(1).Ticks,
-            Fill = new SolidColorPaint(new SKColor(0xC0, 0x39, 0x2B, 180)),
-            Stroke = null
-        };
-
-        var withCycles = new RectangularSection[] { currentLine };
-        var currentOnly = new RectangularSection[] { currentLine };
-        return new SimulationSections(withCycles, currentOnly);
-    }
-
-    private void RebuildLevelCodeMap(
-        IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles)
-    {
-        var levels = history
-            .SelectMany(item => new[] { item.RequestedLevel, item.Level })
-            .Concat(cycles.Select(item => item.Level))
-            .Where(item => !string.IsNullOrWhiteSpace(item))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(SortLevelToken)
-            .ToList();
-
-        _levelCodeMap.Clear();
-        for (var index = 0; index < levels.Count; index++)
-        {
-            _levelCodeMap[levels[index]!] = index + 1;
-        }
-    }
-
-    private static string BuildTimelineRangeLabel(
-        IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles,
-        IReadOnlyList<ControlCommand> commands,
-        DateTimeOffset now)
-    {
-        var allTimes = history.Select(item => item.Timestamp)
-            .Concat(cycles.Select(item => item.StartTime))
-            .Concat(cycles.Select(item => item.EndTime))
-            .Concat(commands.Select(item => item.Timestamp))
-            .DefaultIfEmpty(now)
-            .OrderBy(item => item)
-            .ToList();
-
-        return $"全时段 {allTimes[0]:HH:mm:ss} - {allTimes[^1]:HH:mm:ss}";
-    }
 
     private void RefreshViewportMetadata()
     {
@@ -1408,456 +999,19 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             : cycle.WasAdjustedInCycle
                 ? $"周期内调整：{cycle.InCycleAdjustmentSummary ?? "已动态改写当前周期"}"
                 : "当前样本没有周期内调整。";
-        RefreshSelectedCycleMetrics(tick, cycle);
-        Replace(AirInletCards, BuildAirInletCards(tick));
-        Replace(FanZones, BuildFanZones(tick));
+        var snapshot = _cycleSnapshotService.Build(tick, _session.TickHistory);
+        SelectedCycleVisualSummary = snapshot.VisualSummary;
+        SelectedCycleKeyFacts = snapshot.KeyFacts;
+        SelectedCycleBand = snapshot.Band;
+        Replace(SelectedCycleMetrics, snapshot.Metrics);
+        Replace(AirInletCards, snapshot.AirInletCards);
+        Replace(FanZones, snapshot.FanZones);
     }
-
-    private void RefreshSelectedCycleMetrics(EnvironmentControlTickResult tick, EnvironmentControlCycle? cycle)
-    {
-        if (cycle is null)
-        {
-            SelectedCycleVisualSummary = "当前样本没有命中周期。";
-            SelectedCycleKeyFacts = string.Empty;
-            SelectedCycleBand = null;
-            Replace(SelectedCycleMetrics, []);
-            return;
-        }
-
-        var totalSeconds = Math.Max(1, (cycle.EndTime - cycle.StartTime).TotalSeconds);
-        var elapsedSeconds = Math.Clamp((tick.Timestamp - cycle.StartTime).TotalSeconds, 0, totalSeconds);
-        var remainingSeconds = Math.Max(0, totalSeconds - elapsedSeconds);
-        var baselineCycle = ResolveCycleExecutionBaseline(cycle);
-        var baselineCycleSeconds = Math.Max(1, (baselineCycle.EndTime - baselineCycle.StartTime).TotalSeconds);
-        var baselineFanOpenSeconds = baselineCycle.FanOpenDurationSeconds;
-        var showOriginal =
-            Math.Abs(baselineCycleSeconds - totalSeconds) > 0.5
-            || baselineFanOpenSeconds != cycle.FanOpenDurationSeconds
-            || Math.Abs(baselineCycle.PlannedAirVolume - cycle.PlannedAirVolume) >= 1;
-
-        SelectedCycleVisualSummary =
-            $"周期 #{cycle.CycleSequence}  {cycle.StartTime:HH:mm:ss} - {cycle.EndTime:HH:mm:ss}，当前时刻 {tick.Timestamp:HH:mm:ss}。";
-        SelectedCycleKeyFacts = showOriginal
-            ? $"开始执行：{baselineCycleSeconds:0}s 周期，开机 {baselineFanOpenSeconds}s；当前实时：{totalSeconds:0}s 周期，已运行 {elapsedSeconds:0}s，开机 {cycle.FanOpenDurationSeconds}s，结束 {cycle.EndTime:HH:mm:ss}"
-            : $"当前实时：{totalSeconds:0}s 周期 | 已运行 {elapsedSeconds:0}s | 剩余 {remainingSeconds:0}s | " +
-              $"开机 {cycle.FanOpenDurationSeconds}s ({Math.Clamp(cycle.FanOpenDurationSeconds / totalSeconds, 0, 1):P0}) | " +
-              $"停机 {Math.Max(totalSeconds - cycle.FanOpenDurationSeconds, 0):0}s | 交替 {cycle.AlternateRunCount} | 风量 {cycle.PlannedAirVolume:0.##}";
-        SelectedCycleBand = BuildCycleBand(
-            tick,
-            cycle,
-            totalSeconds,
-            elapsedSeconds,
-            baselineCycleSeconds,
-            baselineFanOpenSeconds);
-        var plannedAirVolumeChange = (baselineCycle.PlannedAirVolume, cycle.PlannedAirVolume);
-        var durationDeltaSeconds = (int)Math.Round(totalSeconds - baselineCycleSeconds, MidpointRounding.AwayFromZero);
-        var fanOpenDeltaSeconds = cycle.FanOpenDurationSeconds - baselineFanOpenSeconds;
-
-        Replace(
-            SelectedCycleMetrics,
-            BuildCycleMetrics(
-                cycle,
-                totalSeconds,
-                baselineCycleSeconds,
-                durationDeltaSeconds,
-                baselineFanOpenSeconds,
-                fanOpenDeltaSeconds,
-                plannedAirVolumeChange));
-    }
-
-    private EnvironmentControlCycle ResolveCycleExecutionBaseline(EnvironmentControlCycle cycle)
-    {
-        var baselineTick = _session.TickHistory
-            .Where(item => item.CurrentCycle is not null && item.CurrentCycle.CycleId == cycle.CycleId)
-            .OrderBy(item => item.Timestamp)
-            .FirstOrDefault();
-
-        return baselineTick?.CurrentCycle ?? cycle;
-    }
-
-    private static IReadOnlyList<SimulationCycleMetricViewModel> BuildCycleMetrics(
-        EnvironmentControlCycle cycle,
-        double totalSeconds,
-        double baselineCycleSeconds,
-        int durationDeltaSeconds,
-        int originalFanOpenSeconds,
-        int fanOpenDeltaSeconds,
-        (double Original, double Current)? plannedAirVolumeChange)
-    {
-        if (!cycle.WasAdjustedInCycle)
-        {
-            return
-            [
-                new SimulationCycleMetricViewModel(
-                    "当前周期",
-                    $"{totalSeconds:0}s",
-                    $"开机 {cycle.FanOpenDurationSeconds}s | 结束 {cycle.EndTime:HH:mm:ss}",
-                    "#2E4A62",
-                    "#F5F9FC"),
-                new SimulationCycleMetricViewModel(
-                    "计划风量",
-                    $"{cycle.PlannedAirVolume:0.##}",
-                    $"当前执行风量 | 交替 {cycle.AlternateRunCount}",
-                    "#1D6F42",
-                    "#F3FBF6")
-            ];
-        }
-
-        var metrics = new List<SimulationCycleMetricViewModel>
-        {
-            new(
-                "周期结束",
-                FormatDurationDelta(durationDeltaSeconds),
-                $"执行起点 {cycle.StartTime.AddSeconds(baselineCycleSeconds):HH:mm:ss} -> 当前 {cycle.EndTime:HH:mm:ss}",
-                durationDeltaSeconds <= 0 ? "#B45309" : "#1D4ED8",
-                durationDeltaSeconds <= 0 ? "#FFF7ED" : "#EFF6FF")
-        };
-
-        if (plannedAirVolumeChange is { } volumeChange)
-        {
-            var delta = volumeChange.Current - volumeChange.Original;
-            metrics.Add(new SimulationCycleMetricViewModel(
-                "计划风量",
-                FormatSignedNumber(delta),
-                $"执行起点 {volumeChange.Original:0.##} -> 当前 {volumeChange.Current:0.##}",
-                delta >= 0 ? "#B45309" : "#2563EB",
-                delta >= 0 ? "#FFF7ED" : "#EFF6FF"));
-        }
-        else
-        {
-            metrics.Add(new SimulationCycleMetricViewModel(
-                "计划风量",
-                $"{cycle.PlannedAirVolume:0.##}",
-                "当前实时计划风量",
-                "#1D6F42",
-                "#F3FBF6"));
-        }
-
-        metrics.Add(new SimulationCycleMetricViewModel(
-            "开机段",
-            fanOpenDeltaSeconds == 0 ? $"{cycle.FanOpenDurationSeconds}s" : FormatDurationDelta(fanOpenDeltaSeconds),
-            $"执行起点 {originalFanOpenSeconds}s -> 当前 {cycle.FanOpenDurationSeconds}s",
-            fanOpenDeltaSeconds > 0 ? "#B45309" : fanOpenDeltaSeconds < 0 ? "#2563EB" : "#2E4A62",
-            fanOpenDeltaSeconds > 0 ? "#FFF7ED" : fanOpenDeltaSeconds < 0 ? "#EFF6FF" : "#F5F9FC"));
-
-        return metrics;
-    }
-
-    private static SimulationCycleBandViewModel BuildCycleBand(
-        EnvironmentControlTickResult tick,
-        EnvironmentControlCycle cycle,
-        double totalSeconds,
-        double elapsedSeconds,
-        double originalCycleSeconds,
-        int originalFanOpenSeconds)
-    {
-        const double bandWidth = 720;
-        const double cursorWidth = 2;
-        var showOriginal = cycle.WasAdjustedInCycle
-            && (Math.Abs(originalCycleSeconds - totalSeconds) > 0.5 || originalFanOpenSeconds != cycle.FanOpenDurationSeconds);
-        var axisSeconds = Math.Max(totalSeconds, originalCycleSeconds);
-        var originalLaneWidth = showOriginal
-            ? Math.Clamp(originalCycleSeconds / axisSeconds, 0, 1) * bandWidth
-            : 0;
-        var currentLaneWidth = Math.Clamp(totalSeconds / axisSeconds, 0, 1) * bandWidth;
-
-        var originalOpenWidth = showOriginal
-            ? Math.Clamp(originalFanOpenSeconds / axisSeconds, 0, 1) * bandWidth
-            : 0;
-        var currentOpenWidth = Math.Clamp(cycle.FanOpenDurationSeconds / axisSeconds, 0, 1) * bandWidth;
-        var currentCursorLeft = Math.Clamp(elapsedSeconds / axisSeconds, 0, 1) * bandWidth;
-        var axisEndTime = cycle.StartTime.AddSeconds(axisSeconds);
-        var originalDuty = Math.Clamp(originalFanOpenSeconds / Math.Max(originalCycleSeconds, 1), 0, 1);
-        var currentDuty = Math.Clamp(cycle.FanOpenDurationSeconds / Math.Max(totalSeconds, 1), 0, 1);
-
-        return new SimulationCycleBandViewModel(
-            bandWidth,
-            showOriginal,
-            Math.Max(0, originalLaneWidth),
-            Math.Max(0, originalOpenWidth),
-            Math.Max(0, currentLaneWidth),
-            Math.Max(0, currentOpenWidth),
-            Math.Clamp(currentCursorLeft - (cursorWidth / 2), 0, Math.Max(0, bandWidth - cursorWidth)),
-            Math.Clamp(currentCursorLeft - 28, 0, Math.Max(0, bandWidth - 56)),
-            $"{cycle.StartTime:HH:mm:ss}",
-            $"{tick.Timestamp:HH:mm:ss}",
-            showOriginal
-                ? $"{cycle.StartTime:HH:mm:ss} - {cycle.StartTime.AddSeconds(originalCycleSeconds):HH:mm:ss} | 占空比 {originalDuty:P0}"
-                : string.Empty,
-            $"{cycle.StartTime:HH:mm:ss} - {cycle.EndTime:HH:mm:ss} | 占空比 {currentDuty:P0}",
-            $"{axisEndTime:HH:mm:ss}");
-    }
-
-    private static string FormatDurationDelta(int deltaSeconds)
-    {
-        if (deltaSeconds == 0)
-        {
-            return "不变";
-        }
-
-        return deltaSeconds < 0 ? $"提前 {Math.Abs(deltaSeconds)}s" : $"延后 {deltaSeconds}s";
-    }
-
-    private static string FormatSignedNumber(double delta)
-    {
-        if (Math.Abs(delta) < 0.005)
-        {
-            return "0";
-        }
-
-        return delta > 0 ? $"+{delta:0.##}" : $"{delta:0.##}";
-    }
-
-    private IReadOnlyList<SimulationInletCardViewModel> BuildAirInletCards(EnvironmentControlTickResult tick)
-    {
-        var cycle = tick.CurrentCycle;
-        if (cycle is null)
-        {
-            return [];
-        }
-
-        var inletCommands = cycle.Commands
-            .Where(item => item.EquipmentType == ControlledEquipmentType.AirInlet)
-            .GroupBy(item => item.EquipmentId, StringComparer.OrdinalIgnoreCase)
-            .Select(group => group.OrderBy(item => item.Timestamp).Last())
-            .OrderBy(item => item.EquipmentId, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        if (inletCommands.Count == 0)
-        {
-            return
-            [
-                new SimulationInletCardViewModel(
-                    "AirInlet.Main",
-                    cycle.AirInletOpeningPercent > 0 ? "开启" : "关闭",
-                    $"{cycle.AirInletOpeningPercent:0.##}%",
-                    $"{cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}",
-                    cycle.AirInletOpeningPercent > 0 ? "#E5F4F8" : "#F3F0EA",
-                    cycle.AirInletOpeningPercent > 0 ? "#5BA7C2" : "#C9C0B3")
-            ];
-        }
-
-        return inletCommands
-            .Select(command =>
-            {
-                var opening = command.Value ?? cycle.AirInletOpeningPercent;
-                var isOpen = opening > 0;
-                return new SimulationInletCardViewModel(
-                    command.EquipmentId,
-                    isOpen ? "开启" : "关闭",
-                    $"{opening:0.##}%",
-                    $"{command.Timestamp:HH:mm:ss.fff} 调整",
-                    isOpen ? "#E5F4F8" : "#F3F0EA",
-                    isOpen ? "#5BA7C2" : "#C9C0B3");
-            })
-            .ToList();
-    }
-
-    private IReadOnlyList<SimulationFanZoneViewModel> BuildFanZones(EnvironmentControlTickResult tick)
-    {
-        var cycle = tick.CurrentCycle;
-        if (cycle is null)
-        {
-            return [];
-        }
-
-        var selectedFixed = ResolveSelectedFixedFans(cycle);
-        var selectedVariable = ResolveSelectedVariableFans(cycle);
-        var activeFixed = ResolveActiveEquipmentIds(cycle.Commands, tick.Timestamp, ControlledEquipmentType.FixedFanGroup);
-        var activeVariable = ResolveActiveEquipmentIds(cycle.Commands, tick.Timestamp, ControlledEquipmentType.VariableFanGroup);
-
-        var sustainFans = CreateFixedFanCards(
-            selectedFixed.TryGetValue(FanOperationMode.Sustain, out var sustain) ? sustain : [],
-            activeFixed,
-            "整周期常开");
-        var alternateFans = CreateFixedFanCards(
-            selectedFixed.TryGetValue(FanOperationMode.Alternately, out var alternate) ? alternate : [],
-            activeFixed,
-            $"交替运行 {cycle.AlternateRunCount} 台");
-        var circulateFans = CreateFixedFanCards(
-            selectedFixed.TryGetValue(FanOperationMode.Circulate, out var circulate) ? circulate : [],
-            activeFixed,
-            $"按开窗周期参与，当前档最短开机 {ResolveMinimumOpenDuration(cycle)}s");
-        var variableFans = CreateVariableFanCards(selectedVariable, activeVariable, cycle);
-
-        var closedFans = CreateClosedFanCards(
-            selectedFixed.TryGetValue(FanOperationMode.Closed, out var closed) ? closed : []);
-
-        return
-        [
-            new SimulationFanZoneViewModel("常开区", "定频风机整周期持续运行", sustainFans),
-            new SimulationFanZoneViewModel("交替区", "按交替槽位轮换投入", alternateFans),
-            new SimulationFanZoneViewModel("循环区", "按当前周期开机时长参与", circulateFans),
-            new SimulationFanZoneViewModel("变频区", "展示变频风机实时频率", variableFans),
-            new SimulationFanZoneViewModel("关闭区", "档位配置里标记为 Closed 的风机组", closedFans)
-        ];
-    }
-
-    private Dictionary<FanOperationMode, IReadOnlyList<string>> ResolveSelectedFixedFans(EnvironmentControlCycle cycle)
-    {
-        if (cycle.Mode == VentilationMode.TransitionalVentilation)
-        {
-            var level = _configuration.Ventilation.TransitionalLevels.FirstOrDefault(item =>
-                string.Equals(item.LevelName, cycle.Level, StringComparison.OrdinalIgnoreCase));
-            if (level is null)
-            {
-                return [];
-            }
-
-            return level.FanUnitList
-                .Where(item => !string.IsNullOrWhiteSpace(item.Name))
-                .GroupBy(item => item.OperationMode ?? FanOperationMode.Unknown)
-                .ToDictionary(
-                    group => group.Key,
-                    group => (IReadOnlyList<string>)group
-                        .Select(item => NormalizeEquipmentName(item.Name))
-                        .Where(name => !string.IsNullOrWhiteSpace(name))
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-                        .OrderBy(item => item, StringComparer.OrdinalIgnoreCase)
-                        .ToList());
-        }
-
-        var longitudinalLevel = _configuration.Ventilation.LongitudinalLevels.FirstOrDefault(item =>
-            string.Equals(item.LevelName, cycle.Level, StringComparison.OrdinalIgnoreCase));
-        if (longitudinalLevel is null)
-        {
-            return [];
-        }
-
-        return new Dictionary<FanOperationMode, IReadOnlyList<string>>
-        {
-            [FanOperationMode.Sustain] = longitudinalLevel.VenFanUnitList
-                .Select(item => item.Name)
-                .Where(name => !string.IsNullOrWhiteSpace(name))
-                .Select(NormalizeEquipmentName)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-                .ToList()
-        };
-    }
-
-    private IReadOnlyList<string> ResolveSelectedVariableFans(EnvironmentControlCycle cycle)
-    {
-        IEnumerable<string?> names = cycle.Mode == VentilationMode.TransitionalVentilation
-            ? _configuration.Ventilation.TransitionalLevels
-                .FirstOrDefault(item => string.Equals(item.LevelName, cycle.Level, StringComparison.OrdinalIgnoreCase))
-                ?.VariableFanUnitList
-                .Select(item => item.Name ?? item.ModelName)
-                ?? []
-            : _configuration.Ventilation.LongitudinalLevels
-                .FirstOrDefault(item => string.Equals(item.LevelName, cycle.Level, StringComparison.OrdinalIgnoreCase))
-                ?.VariableFanUnitList
-                .Select(item => item.Name ?? item.ModelName)
-                ?? [];
-
-        var resolved = names
-            .Where(name => !string.IsNullOrWhiteSpace(name))
-            .Select(name => name!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        return resolved.Count == 0
-            ? _variableFanCatalog
-            : resolved;
-    }
-
-    private IReadOnlyList<SimulationEquipmentCardViewModel> CreateFixedFanCards(
-        IReadOnlyList<string> equipmentIds,
-        IReadOnlySet<string> activeEquipmentIds,
-        string detail)
-    {
-        return equipmentIds
-            .Select(name =>
-            {
-                var isActive = activeEquipmentIds.Contains(name);
-                return new SimulationEquipmentCardViewModel(
-                    name,
-                    isActive ? "运行" : "待命",
-                    isActive ? "100%" : "0%",
-                    detail,
-                    isActive ? "#E7F4EC" : "#F4F1EB",
-                    isActive ? "#4D8F64" : "#C9C0B3");
-            })
-            .ToList();
-    }
-
-    private static IReadOnlyList<SimulationEquipmentCardViewModel> CreateClosedFanCards(
-        IReadOnlyList<string> equipmentIds)
-    {
-        return equipmentIds
-            .Select(name => new SimulationEquipmentCardViewModel(
-                name,
-                "关闭",
-                "Closed",
-                "档位配置标记为 Closed",
-                "#F2EFEB",
-                "#C9C0B3"))
-            .ToList();
-    }
-
-    private static IReadOnlyList<SimulationEquipmentCardViewModel> CreateVariableFanCards(
-        IReadOnlyList<string> equipmentIds,
-        IReadOnlySet<string> activeEquipmentIds,
-        EnvironmentControlCycle cycle)
-    {
-        return equipmentIds
-            .Select(name =>
-            {
-                var isActive = activeEquipmentIds.Contains(name) || cycle.VariableFanFrequency > 0;
-                return new SimulationEquipmentCardViewModel(
-                    name,
-                    isActive ? "运行" : "待机",
-                    isActive ? $"{cycle.VariableFanFrequency} Hz" : "0 Hz",
-                    $"计划风量 {cycle.PlannedAirVolume:0.##}",
-                    isActive ? "#F9E9E2" : "#F4F1EB",
-                    isActive ? "#C66D43" : "#C9C0B3");
-            })
-            .ToList();
-    }
-
-    private static HashSet<string> ResolveActiveEquipmentIds(
-        IReadOnlyList<ControlCommand> commands,
-        DateTimeOffset timestamp,
-        ControlledEquipmentType equipmentType)
-    {
-        return commands
-            .Where(item => item.EquipmentType == equipmentType && item.Timestamp <= timestamp)
-            .GroupBy(item => NormalizeEquipmentName(item.EquipmentId), StringComparer.OrdinalIgnoreCase)
-            .Where(group =>
-            {
-                var latest = group.OrderBy(item => item.Timestamp).Last();
-                return latest.CommandType switch
-                {
-                    ControlCommandType.TurnOn => true,
-                    ControlCommandType.SetFrequency => (latest.Value ?? 0d) > 0,
-                    ControlCommandType.SetOpening => (latest.Value ?? 0d) > 0,
-                    _ => false
-                };
-            })
-            .Select(group => group.Key)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-    }
-
-    private static string NormalizeEquipmentName(string? name) =>
-        string.IsNullOrWhiteSpace(name) ? string.Empty : name.Trim();
 
     private static string FormatCycleAdjustment(EnvironmentControlCycle cycle) =>
         cycle.WasAdjustedInCycle
             ? cycle.InCycleAdjustmentSummary ?? "已调整"
             : "未调整";
-
-    private int ResolveMinimumOpenDuration(EnvironmentControlCycle cycle)
-    {
-        if (cycle.Mode != VentilationMode.TransitionalVentilation)
-        {
-            return cycle.FanOpenDurationSeconds;
-        }
-
-        return _configuration.Ventilation.TransitionalLevels
-            .FirstOrDefault(item => string.Equals(item.LevelName, cycle.Level, StringComparison.OrdinalIgnoreCase))
-            ?.MinOpenDuration ?? cycle.FanOpenDurationSeconds;
-    }
 
     private void RefreshInstructionLog()
     {
@@ -1925,32 +1079,6 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
         return rows;
     }
-
-    private static StepLineSeries<DateTimePoint> BuildStepSeries(string name, IReadOnlyList<DateTimePoint> values, SKColor color) =>
-        new()
-        {
-            Name = name,
-            Values = values,
-            GeometrySize = 0,
-            Fill = null,
-            Stroke = new SolidColorPaint(color, 3f),
-            XToolTipLabelFormatter = point => FormatTooltipTime(point),
-            YToolTipLabelFormatter = point => $"{name} {point.Coordinate.PrimaryValue:0.##}",
-            AnimationsSpeed = TimeSpan.Zero
-        };
-
-    private static ScatterSeries<DateTimePoint> BuildScatterSeries(string name, IReadOnlyList<DateTimePoint> values, SKColor color) =>
-        new()
-        {
-            Name = name,
-            Values = values,
-            GeometrySize = 12,
-            Fill = new SolidColorPaint(color),
-            Stroke = null,
-            XToolTipLabelFormatter = point => FormatTooltipTime(point),
-            YToolTipLabelFormatter = point => $"{name} {point.Coordinate.PrimaryValue:0.##}",
-            AnimationsSpeed = TimeSpan.Zero
-        };
 
     private void DispatchInstructionsUpTo(DateTimeOffset targetTime)
     {
@@ -2027,168 +1155,6 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private static string FormatCommandLabel(ControlCommand command) =>
         $"{FormatEquipmentDisplay(command)} {FormatCommandAction(command)} {FormatCommandValue(command)}".TrimEnd();
 
-    private IReadOnlyList<ISeries> BuildDetailedActionSeries(IReadOnlyList<ControlCommand> commands)
-    {
-        _actionAxis.MaxLimit = 5.5;
-
-        var sortedCommands = commands
-            .OrderBy(item => item.Timestamp)
-            .ThenBy(item => item.EquipmentType)
-            .ThenBy(item => item.EquipmentId, StringComparer.Ordinal)
-            .ToList();
-        var openingState = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-
-        var variableFrequency = new List<DateTimePoint>();
-        var fixedFanOn = new List<DateTimePoint>();
-        var fixedFanOff = new List<DateTimePoint>();
-        var airInletOpening = new List<DateTimePoint>();
-        var airInletClosing = new List<DateTimePoint>();
-
-        foreach (var command in sortedCommands)
-        {
-            switch (command.EquipmentType)
-            {
-                case ControlledEquipmentType.VariableFanGroup:
-                    variableFrequency.Add(new DateTimePoint(command.Timestamp.LocalDateTime, 1));
-                    break;
-
-                case ControlledEquipmentType.FixedFanGroup when command.CommandType == ControlCommandType.TurnOn:
-                    fixedFanOn.Add(new DateTimePoint(command.Timestamp.LocalDateTime, 2));
-                    break;
-
-                case ControlledEquipmentType.FixedFanGroup when command.CommandType == ControlCommandType.TurnOff:
-                    fixedFanOff.Add(new DateTimePoint(command.Timestamp.LocalDateTime, 3));
-                    break;
-
-                case ControlledEquipmentType.AirInlet when command.CommandType == ControlCommandType.SetOpening:
-                {
-                    var targetOpening = command.Value ?? 0;
-                    var previousOpening = openingState.TryGetValue(command.EquipmentId, out var knownOpening)
-                        ? knownOpening
-                        : 0;
-
-                    if (targetOpening >= previousOpening)
-                    {
-                        airInletOpening.Add(new DateTimePoint(command.Timestamp.LocalDateTime, 4));
-                    }
-                    else
-                    {
-                        airInletClosing.Add(new DateTimePoint(command.Timestamp.LocalDateTime, 5));
-                    }
-
-                    openingState[command.EquipmentId] = targetOpening;
-                    break;
-                }
-            }
-        }
-
-        return
-        [
-            BuildScatterSeries("变频调频", variableFrequency, new SKColor(0x7D, 0x3C, 0x98)),
-            BuildScatterSeries("定速风机开", fixedFanOn, new SKColor(0x1F, 0x7A, 0x5A)),
-            BuildScatterSeries("定速风机关", fixedFanOff, new SKColor(0xC0, 0x39, 0x2B)),
-            BuildScatterSeries("风窗开大", airInletOpening, new SKColor(0x2E, 0x86, 0xC1)),
-            BuildScatterSeries("风窗关小", airInletClosing, new SKColor(0xD6, 0x89, 0x10))
-        ];
-    }
-
-    private static string FormatActionDisplay(double value) =>
-        value switch
-        {
-            >= 0.5 and < 1.5 => "变频调频",
-            >= 1.5 and < 2.5 => "定速开",
-            >= 2.5 and < 3.5 => "定速关",
-            >= 3.5 and < 4.5 => "风窗开大",
-            >= 4.5 and < 5.5 => "风窗关小",
-            _ => string.Empty
-        };
-
-    private static List<DateTimePoint> BuildStepPoints<T>(
-        IReadOnlyList<T> segments,
-        Func<T, DateTimeOffset> startSelector,
-        Func<T, DateTimeOffset> endSelector,
-        Func<T, double> valueSelector)
-    {
-        var result = new List<DateTimePoint>();
-        foreach (var segment in segments)
-        {
-            var start = startSelector(segment).LocalDateTime;
-            var end = endSelector(segment).LocalDateTime;
-            var value = valueSelector(segment);
-
-            result.Add(new DateTimePoint(start, value));
-            result.Add(new DateTimePoint(end, value));
-        }
-
-        return result;
-    }
-
-    private static List<DateTimePoint> BuildStepPoints(
-        IReadOnlyList<EnvironmentControlCycle> cycles,
-        Func<EnvironmentControlCycle, double> valueSelector) =>
-        BuildStepPoints(cycles, item => item.StartTime, item => item.EndTime, valueSelector);
-
-    private static double ModeToCode(VentilationMode mode) =>
-        mode switch
-        {
-            VentilationMode.MiniVentilation => 1,
-            VentilationMode.TransitionalVentilation => 2,
-            VentilationMode.LongitudinalVentilation => 3,
-            _ => 0
-        };
-
-    private int LevelToCode(string? level)
-    {
-        if (string.IsNullOrWhiteSpace(level))
-        {
-            return 0;
-        }
-
-        return _levelCodeMap.TryGetValue(level, out var code) ? code : 0;
-    }
-
-    private static double SortLevelToken(string? level)
-    {
-        if (string.IsNullOrWhiteSpace(level))
-        {
-            return double.MaxValue;
-        }
-
-        var digits = new string(level.Where(char.IsDigit).ToArray());
-        return double.TryParse(digits, out var number)
-            ? number
-            : double.MaxValue - 1;
-    }
-
-    private static string FormatModeCode(double value) =>
-        value switch
-        {
-            >= 0.5 and < 1.5 => "最小",
-            >= 1.5 and < 2.5 => "过渡",
-            >= 2.5 and < 3.5 => "纵向",
-            _ => string.Empty
-        };
-
-    private string FormatLevelCode(double value)
-    {
-        var rounded = (int)Math.Round(value, MidpointRounding.AwayFromZero);
-        if (rounded <= 0)
-        {
-            return string.Empty;
-        }
-
-        return _levelCodeMap.FirstOrDefault(item => item.Value == rounded).Key ?? string.Empty;
-    }
-
-    private static string FormatActionCode(double value) =>
-        value switch
-        {
-            >= 0.5 and < 1.5 => "变频风机",
-            >= 1.5 and < 2.5 => "定速风机",
-            >= 2.5 and < 3.5 => "风窗",
-            _ => string.Empty
-        };
-
     private void RaiseSessionFlags()
     {
         OnPropertyChanged(nameof(IsRunning));
@@ -2227,24 +1193,6 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     }
 
     private static string FormatNumber(double? value) => value?.ToString("0.##", CultureInfo.InvariantCulture) ?? "-";
-
-    private void UpdateTimelineBounds(
-        IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles,
-        IReadOnlyList<ControlCommand> commands,
-        DateTimeOffset now)
-    {
-        var allTicks = history.Select(item => item.Timestamp.Ticks)
-            .Concat(cycles.Select(item => item.StartTime.Ticks))
-            .Concat(cycles.Select(item => item.EndTime.Ticks))
-            .Concat(commands.Select(item => item.Timestamp.Ticks))
-            .DefaultIfEmpty(now.Ticks)
-            .OrderBy(item => item)
-            .ToList();
-
-        _timelineDataMinTicks = allTicks[0];
-        _timelineDataMaxTicks = allTicks[^1];
-    }
 
     private void ClampViewport(ref long minTicks, ref long maxTicks, long range)
     {
@@ -2286,12 +1234,6 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 return new DateTime(tick).ToString("HH:mm:ss", CultureInfo.InvariantCulture);
             })
             .ToArray();
-    }
-
-    private static string FormatTooltipTime(ChartPoint point)
-    {
-        var ticks = (long)point.Coordinate.SecondaryValue;
-        return new DateTime(ticks).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
     }
 
     private void UpdateEnvironmentStatus(EnvironmentControlTickResult? tick, DateTimeOffset now)
@@ -2369,10 +1311,6 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         OnPropertyChanged(nameof(TimelineViewStartLocal));
         OnPropertyChanged(nameof(TimelineViewEndLocal));
     }
-
-    private sealed record SimulationSections(
-        IReadOnlyList<RectangularSection> WithCycles,
-        IReadOnlyList<RectangularSection> CurrentOnly);
 
     private static IReadOnlyList<SimulationQuickScenarioOption> BuildQuickScenarios() =>
     [
