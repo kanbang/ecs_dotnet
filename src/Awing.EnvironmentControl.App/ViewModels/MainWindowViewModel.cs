@@ -3,7 +3,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Reflection;
 using Awing.EnvironmentControl.App.Services;
-using Awing.EnvironmentControl.Domain.Analysis;
 using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 using Awing.EnvironmentControl.Infrastructure;
@@ -13,7 +12,7 @@ namespace Awing.EnvironmentControl.App.ViewModels;
 public sealed class MainWindowViewModel : ViewModelBase
 {
     private readonly EnvironmentControlConfiguration _configuration;
-    private readonly EnvironmentControlComputationService _computationService;
+    private readonly ConfigurationComputationAppService _computationService;
     private readonly ResolvedResultReviewStore _reviewStore;
     private readonly ResolvedResultReviewDocument _reviewDocument;
     private readonly FeedbackNoteStore _feedbackStore;
@@ -27,7 +26,7 @@ public sealed class MainWindowViewModel : ViewModelBase
     public MainWindowViewModel(EnvironmentControlConfiguration configuration, string databasePath, string reviewFilePath, string feedbackFilePath)
     {
         _configuration = configuration;
-        _computationService = new EnvironmentControlComputationService();
+        _computationService = new ConfigurationComputationAppService();
         _reviewStore = new ResolvedResultReviewStore(reviewFilePath);
         _reviewDocument = _reviewStore.Load();
         _feedbackStore = new FeedbackNoteStore(feedbackFilePath);
@@ -528,65 +527,6 @@ public sealed class MainWindowViewModel : ViewModelBase
                 $"Fans[{index}]"))
             .ToList();
 
-    #if false
-    private static string BuildPlanningSummary(VentilationPlanningResult result) =>
-        $"当前模式 {result.Decision.Mode}，目标档位 {result.Decision.TargetLevel ?? "null"}，最终需求风量 {FormatNullableScalar(result.Decision.FinalDemandAirVolume)}，" +
-        $"发布计划版本 {result.PublishedPlan.PlanRevision}，周期数 {result.PublishedPlan.Cycles.Count}，冻结提前量 {result.PublishedPlan.FreezeLeadTime.TotalSeconds:0}s";
-
-    private static IReadOnlyList<PlanningRowViewModel> BuildPlanningDecisionRows(VentilationPlanningResult result) =>
-    [
-        new("当前时间", FormatScalar(result.Snapshot.Timestamp)),
-        new("当前日龄", result.Context.DayAge.ToString()),
-        new("当前存栏", result.Context.CurrentQuantity.ToString()),
-        new("通风模式", result.Decision.Mode.ToString()),
-        new("执行阶段", result.Decision.ExecutionPhase.ToString()),
-        new("目标档位", result.Decision.TargetLevel ?? string.Empty),
-        new("基础风量", FormatNullableScalar(result.Decision.BaseAirVolume)),
-        new("修正后风量", FormatNullableScalar(result.Decision.CorrectedAirVolume)),
-        new("最终需求风量", FormatNullableScalar(result.Decision.FinalDemandAirVolume)),
-        new("计划风量", FormatNullableScalar(result.Decision.ExecutionTarget.PlannedAirVolume)),
-        new("变频频率", result.Decision.ExecutionTarget.VariableFanFrequency.ToString()),
-        new("风机开启时长(秒)", result.Decision.ExecutionTarget.FanOpenDurationSeconds.ToString()),
-        new("交替数量", result.Decision.ExecutionTarget.AlternateRunCount.ToString()),
-        new("小窗开度", $"{result.Decision.ExecutionTarget.AirInletOpeningPercent:0.##}%"),
-        new("触发规则", result.Decision.TriggeredRules.Count == 0 ? "(none)" : string.Join(", ", result.Decision.TriggeredRules)),
-        new("决策说明", result.Decision.Reason)
-    ];
-
-    private static IReadOnlyList<CyclePlanRowViewModel> BuildCyclePlanRows(VentilationPlan plan) =>
-        plan.Cycles
-            .OrderBy(item => item.CycleSequence)
-            .Select(item => new CyclePlanRowViewModel(
-                item.CycleSequence.ToString(),
-                item.IsFrozen ? "true" : "false",
-                FormatScalar(item.StartTime),
-                FormatScalar(item.EndTime),
-                item.Mode.ToString(),
-                item.Level ?? string.Empty,
-                FormatNullableScalar(item.TargetAirVolume),
-                FormatNullableScalar(item.PlannedAirVolume),
-                item.VariableFanFrequency.ToString(),
-                item.FanOpenDurationSeconds.ToString(),
-                item.AlternateRunCount.ToString(),
-                $"{item.AirInletOpeningPercent:0.##}%"))
-            .ToList();
-
-    private static IReadOnlyList<CommandTimelineRowViewModel> BuildCommandTimelineRows(VentilationPlan plan) =>
-        plan.Cycles
-            .SelectMany(cycle => cycle.Commands.Select(command => new CommandTimelineRowViewModel(
-                cycle.CycleSequence.ToString(),
-                FormatScalar(command.Timestamp),
-                command.EquipmentType.ToString(),
-                command.EquipmentId,
-                command.CommandType.ToString(),
-                command.Value is null ? string.Empty : FormatScalar(command.Value),
-                command.Unit ?? string.Empty,
-                command.Reason ?? string.Empty)))
-            .OrderBy(item => item.Timestamp)
-            .ThenBy(item => item.CycleSequence)
-            .ToList();
-
-    #endif
     private IReadOnlyList<ResolvedGroupViewModel> BuildResolvedGroups(EnvironmentControlComputationResult computation)
     {
         var scenarioKey = BuildScenarioKey(computation.Scenario, _configuration);

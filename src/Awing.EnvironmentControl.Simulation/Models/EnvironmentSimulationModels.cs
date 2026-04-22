@@ -2,7 +2,7 @@
 using Awing.EnvironmentControl.Domain.Runtime.Execution;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 
-namespace Awing.EnvironmentControl.Validation.Models;
+namespace Awing.EnvironmentControl.Simulation.Models;
 
 public enum EnvironmentSimulationStatus
 {

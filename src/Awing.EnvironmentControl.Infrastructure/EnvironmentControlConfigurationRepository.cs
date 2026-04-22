@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using System.Linq.Expressions;
+using System.Reflection;
 using Awing.EnvironmentControl.Domain.Configurations;
 using LiteDB;
 
@@ -6,6 +7,8 @@ namespace Awing.EnvironmentControl.Infrastructure;
 
 public sealed class EnvironmentControlConfigurationRepository
 {
+    private static readonly BsonMapper Mapper = CreateMapper();
+
     public EnvironmentControlConfiguration Load(string databasePath)
     {
         using var database = new LiteDatabase(new ConnectionString
@@ -13,7 +16,7 @@ public sealed class EnvironmentControlConfigurationRepository
             Filename = databasePath,
             ReadOnly = true,
             Connection = ConnectionType.Shared
-        });
+        }, Mapper);
 
         var breeding = ReadSingle<BreedingInformationConfiguration>(database, "BreedingInformationConfig");
         var strategy = ReadSingle<VentilationStrategyConfiguration>(database, "VentilationStrategyConfig");
@@ -175,7 +178,7 @@ public sealed class EnvironmentControlConfigurationRepository
     {
         foreach (var property in targetType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
-            var fieldName = property.GetCustomAttribute<BsonFieldAttribute>()?.Name ?? property.Name;
+            var fieldName = property.GetCustomAttribute<ConfigFieldAttribute>()?.Name ?? property.Name;
             if (!document.TryGetValue(fieldName, out var value) || value.IsNull)
             {
                 continue;
@@ -283,4 +286,61 @@ public sealed class EnvironmentControlConfigurationRepository
         var digits = new string(levelName.Where(char.IsDigit).ToArray());
         return int.TryParse(digits, out var value) ? value : int.MaxValue;
     }
+
+    private static BsonMapper CreateMapper()
+    {
+        var mapper = new BsonMapper();
+        var configTypes = typeof(EnvironmentControlConfiguration).Assembly
+            .GetTypes()
+            .Where(type =>
+                type.IsClass
+                && !type.IsAbstract
+                && type.Namespace == typeof(EnvironmentControlConfiguration).Namespace)
+            .ToList();
+
+        foreach (var type in configTypes)
+        {
+            RegisterTypeMapping(mapper, type);
+        }
+
+        return mapper;
+    }
+
+    private static void RegisterTypeMapping(BsonMapper mapper, Type type)
+    {
+        var entityMethod = typeof(BsonMapper)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .Single(method => method.Name == nameof(BsonMapper.Entity) && method.IsGenericMethod && method.GetParameters().Length == 0)
+            .MakeGenericMethod(type);
+        var entityBuilder = entityMethod.Invoke(mapper, null)!;
+        var builderType = entityBuilder.GetType();
+
+        foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            var parameter = Expression.Parameter(type, "x");
+            var propertyAccess = Expression.Property(parameter, property);
+            var delegateType = typeof(Func<,>).MakeGenericType(type, property.PropertyType);
+            var lambda = Expression.Lambda(delegateType, propertyAccess, parameter);
+
+            if (property.GetCustomAttribute<ConfigIgnoreAttribute>() is not null)
+            {
+                var ignoreMethod = builderType
+                    .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                    .Single(method => method.Name == "Ignore" && method.IsGenericMethod)
+                    .MakeGenericMethod(property.PropertyType);
+                ignoreMethod.Invoke(entityBuilder, [lambda]);
+                continue;
+            }
+
+            if (property.GetCustomAttribute<ConfigFieldAttribute>() is { } fieldAttribute)
+            {
+                var fieldMethod = builderType
+                    .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                    .Single(method => method.Name == "Field" && method.IsGenericMethod)
+                    .MakeGenericMethod(property.PropertyType);
+                fieldMethod.Invoke(entityBuilder, [lambda, fieldAttribute.Name]);
+            }
+        }
+    }
 }
+

@@ -17,6 +17,7 @@ public sealed class EnvironmentController : IEnvironmentController
     private readonly StateMachineDecisionEngine _decisionEngine;
     private readonly CyclePlanner _cyclePlanner;
     private readonly PlanMergeService _planMergeService;
+    private readonly EnvironmentControlPlanningWorkflow _planningWorkflow;
 
     public EnvironmentController()
         : this(
@@ -37,6 +38,11 @@ public sealed class EnvironmentController : IEnvironmentController
         _decisionEngine = decisionEngine;
         _cyclePlanner = cyclePlanner;
         _planMergeService = planMergeService;
+        _planningWorkflow = new EnvironmentControlPlanningWorkflow(
+            _contextResolver,
+            _decisionEngine,
+            _cyclePlanner,
+            _planMergeService);
     }
 
     /// <summary>
@@ -58,11 +64,11 @@ public sealed class EnvironmentController : IEnvironmentController
         var snapshot = input.ToSnapshot();
         var planningState = ToPlanningState(state);
         var currentPlan = ToPlan(state);
-        var context = _contextResolver.Resolve(configuration, snapshot, options);
-        var decision = _decisionEngine.Decide(configuration, snapshot, planningState, context);
-        var nextRevision = Math.Max(state.CurrentPlanRevision, currentPlan?.PlanRevision ?? 0) + 1;
-        var candidatePlan = _cyclePlanner.BuildCandidatePlan(configuration, snapshot, planningState, decision, options, nextRevision);
-        var publishedPlan = _planMergeService.Merge(configuration, currentPlan, candidatePlan, input.Timestamp, options.FreezeLeadTime);
+        var workflow = _planningWorkflow.Execute(configuration, snapshot, planningState, currentPlan, options);
+        var context = workflow.Context;
+        var decision = workflow.Decision;
+        var candidatePlan = workflow.CandidatePlan;
+        var publishedPlan = workflow.PublishedPlan;
         var publishedCycles = publishedPlan.Cycles.Select(ToRuntimeCycle).ToList();
         var currentCycle = ResolveCurrentCycle(publishedCycles, input.Timestamp);
         var nextState = BuildNextState(state, input, decision, publishedPlan, publishedCycles, currentCycle);

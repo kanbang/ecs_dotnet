@@ -7,6 +7,5 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Awing.EnvironmentControl.Domain\Awing.EnvironmentControl.Domain.csproj" />
-    <ProjectReference Include="..\Awing.EnvironmentControl.Infrastructure\Awing.EnvironmentControl.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

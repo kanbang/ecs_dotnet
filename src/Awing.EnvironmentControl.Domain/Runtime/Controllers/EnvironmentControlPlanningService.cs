@@ -17,6 +17,7 @@ public sealed class EnvironmentControlPlanningService
     private readonly StateMachineDecisionEngine _decisionEngine;
     private readonly CyclePlanner _cyclePlanner;
     private readonly PlanMergeService _planMergeService;
+    private readonly EnvironmentControlPlanningWorkflow _planningWorkflow;
 
     public EnvironmentControlPlanningService()
         : this(
@@ -37,6 +38,11 @@ public sealed class EnvironmentControlPlanningService
         _decisionEngine = decisionEngine;
         _cyclePlanner = cyclePlanner;
         _planMergeService = planMergeService;
+        _planningWorkflow = new EnvironmentControlPlanningWorkflow(
+            _contextResolver,
+            _decisionEngine,
+            _cyclePlanner,
+            _planMergeService);
     }
 
     /// <summary>
@@ -53,11 +59,11 @@ public sealed class EnvironmentControlPlanningService
         currentState ??= VentilationControlState.Empty;
         options ??= new EnvironmentControlPlannerOptions();
 
-        var context = _contextResolver.Resolve(configuration, snapshot, options);
-        var decision = _decisionEngine.Decide(configuration, snapshot, currentState, context);
-        var nextPlanRevision = Math.Max(currentState.CurrentPlanRevision, currentPlan?.PlanRevision ?? 0) + 1;
-        var candidatePlan = _cyclePlanner.BuildCandidatePlan(configuration, snapshot, currentState, decision, options, nextPlanRevision);
-        var publishedPlan = _planMergeService.Merge(configuration, currentPlan, candidatePlan, snapshot.Timestamp, options.FreezeLeadTime);
+        var workflow = _planningWorkflow.Execute(configuration, snapshot, currentState, currentPlan, options);
+        var context = workflow.Context;
+        var decision = workflow.Decision;
+        var candidatePlan = workflow.CandidatePlan;
+        var publishedPlan = workflow.PublishedPlan;
         var nextState = BuildNextState(currentState, snapshot, decision, publishedPlan);
 
         return new VentilationPlanningResult

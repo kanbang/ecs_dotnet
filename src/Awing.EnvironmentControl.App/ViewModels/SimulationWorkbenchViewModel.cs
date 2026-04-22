@@ -1,9 +1,9 @@
 ﻿using System.Collections.ObjectModel;
 using System.Globalization;
+using Awing.EnvironmentControl.App.Services;
 using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
-using Awing.EnvironmentControl.Validation.Models;
-using Awing.EnvironmentControl.Validation.Services;
+using Awing.EnvironmentControl.Simulation.Models;
 using LiveChartsCore;
 using LiveChartsCore.Defaults;
 using LiveChartsCore.Kernel;
@@ -17,7 +17,7 @@ namespace Awing.EnvironmentControl.App.ViewModels;
 public sealed class SimulationWorkbenchViewModel : ViewModelBase
 {
     private readonly EnvironmentControlConfiguration _configuration;
-    private readonly EnvironmentSimulationEngine _engine;
+    private readonly SimulationSessionAppService _sessionService;
     private readonly DateTimeAxis _sharedTimeAxis;
     private readonly Axis _airVolumeAxis;
     private readonly Axis _modeAxis;
@@ -80,7 +80,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     public SimulationWorkbenchViewModel(EnvironmentControlConfiguration configuration)
     {
         _configuration = configuration;
-        _engine = new EnvironmentSimulationEngine();
+        _sessionService = new SimulationSessionAppService();
         SimulationInput = ScenarioInputViewModel.FromScenario(EnvironmentControlScenarioFactory.CreateDefault(configuration));
         ApplyDefaultTestOverrides();
         SignalInput = new SimulationSignalInputViewModel();
@@ -621,7 +621,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     public void StepOnce()
     {
         EnsureSessionOptions();
-        _engine.Step(_session);
+        _sessionService.Step(_session);
         if (_executionClockTime is null && _session.LastTickResult is not null)
         {
             _executionClockTime = _session.LastTickResult.Timestamp;
@@ -655,10 +655,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
         _carryOverSteps -= steps;
 
-        for (var index = 0; index < steps; index++)
-        {
-            _engine.Step(_session);
-        }
+        _sessionService.Advance(_session, steps);
 
         RebuildProjection();
     }
@@ -770,38 +767,12 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         EnvironmentSimulationSignalProfile signalProfile)
     {
         var startTime = DateTimeOffset.Now;
-        var session = _engine.CreateSession(
-            _configuration,
-            scenario,
-            signalProfile,
-            new EnvironmentSimulationOptions
-            {
-                StartTime = startTime,
-                SimulationStep = TimeSpan.FromSeconds(SimulationStepSeconds),
-                PlaybackSpeed = PlaybackSpeed,
-                PlanningCycleCount = PlanningCycleCount,
-                FreezeLeadTime = TimeSpan.FromSeconds(15),
-                AirInletLeadTime = TimeSpan.FromSeconds(5),
-                MaxHistoryEntries = 720
-            });
-
-        session.Status = EnvironmentSimulationStatus.Stopped;
-        return session;
+        return _sessionService.CreateSession(_configuration, scenario, signalProfile, SimulationStepSeconds, PlaybackSpeed, PlanningCycleCount, startTime);
     }
 
     private void EnsureSessionOptions()
     {
-        _session.InputSource.Update(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
-        _session.Options = new EnvironmentSimulationOptions
-        {
-            StartTime = _session.Options.StartTime,
-            SimulationStep = TimeSpan.FromSeconds(SimulationStepSeconds),
-            PlaybackSpeed = PlaybackSpeed,
-            PlanningCycleCount = PlanningCycleCount,
-            FreezeLeadTime = _session.Options.FreezeLeadTime,
-            AirInletLeadTime = _session.Options.AirInletLeadTime,
-            MaxHistoryEntries = _session.Options.MaxHistoryEntries
-        };
+        _sessionService.UpdateSessionOptions(_session, SimulationInput.ToScenario(), SignalInput.ToSignalProfile(), SimulationStepSeconds, PlaybackSpeed, PlanningCycleCount);
 
         OnPropertyChanged(nameof(SimulationStepSecondsSlider));
         OnPropertyChanged(nameof(PlaybackSpeedSlider));
@@ -1983,7 +1954,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
     private void DispatchInstructionsUpTo(DateTimeOffset targetTime)
     {
-        var dueCommands = _engine.AdvanceExecution(_session, targetTime);
+        var dueCommands = _sessionService.AdvanceExecution(_session, targetTime);
         if (dueCommands.Count == 0)
         {
             return;
@@ -2916,3 +2887,4 @@ public sealed record SimulationSignalPresetOption(
     string Title,
     string Description,
     Action<SimulationSignalInputViewModel> Apply);
+

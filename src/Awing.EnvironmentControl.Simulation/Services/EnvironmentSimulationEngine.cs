@@ -2,9 +2,9 @@ using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Controllers;
 using Awing.EnvironmentControl.Domain.Runtime.Execution;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
-using Awing.EnvironmentControl.Validation.Models;
+using Awing.EnvironmentControl.Simulation.Models;
 
-namespace Awing.EnvironmentControl.Validation.Services;
+namespace Awing.EnvironmentControl.Simulation.Services;
 
 public sealed class EnvironmentSimulationEngine
 {
