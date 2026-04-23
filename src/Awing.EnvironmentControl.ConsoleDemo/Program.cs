@@ -1,7 +1,6 @@
 using System.Text;
 using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Controllers;
-using Awing.EnvironmentControl.Domain.Runtime.Execution;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 using Awing.EnvironmentControl.Infrastructure;
 using Awing.EnvironmentControl.Simulation.Models;
@@ -40,17 +39,10 @@ internal static class Program
 
     private static void RunRealtimeDemo(EnvironmentControlConfiguration configuration)
     {
-        var runtime = new DemoRuntimeState();
-        var controller = new EnvironmentController();
-        var scheduler = new ControlCommandScheduler();
-        var startTime = DateTimeOffset.Now;
-        var runDuration = TimeSpan.FromMinutes(2);
-        var tickInterval = TimeSpan.FromSeconds(5);
-        var dispatchInterval = TimeSpan.FromMilliseconds(100);
-        var endTime = startTime.Add(runDuration);
+        using var runner = new EnvironmentControlRunner();
         var inputSource = new ScenarioEnvironmentInputSource(
             CreateBaseScenario(configuration),
-            startTime,
+            DateTimeOffset.Now,
             new EnvironmentSimulationSignalProfile
             {
                 OutdoorTemperatureRatePerMinute = 0.8,
@@ -65,132 +57,60 @@ internal static class Program
                 CO2StepDelta = 280,
                 WindSpeedStepDelta = 0.8
             });
+        var completed = new ManualResetEventSlim(false);
+        var faulted = false;
 
-        using var cancellation = new CancellationTokenSource(runDuration);
+        runner.TickCompleted += tick => PrintRealtimeSnapshot(tick);
+        runner.CommandsDispatched += commands => PrintDispatchedCommands(DateTimeOffset.Now, commands);
+        runner.Faulted += ex =>
+        {
+            faulted = true;
+            WriteError("Runner faulted.");
+            WriteError(ex.ToString());
+            completed.Set();
+        };
+
         Console.CancelKeyPress += OnCancelKeyPress;
 
         try
         {
             WriteLine("Realtime demo started.");
-            WriteLine("Tick thread: every 5s");
-            WriteLine("Dispatch thread: every 100ms");
+            WriteLine("Runner internally uses 2 threads:");
+            WriteLine("  Tick loop: every 5s");
+            WriteLine("  Dispatch loop: every 100ms");
             WriteLine("Press Ctrl+C to stop earlier.");
             WriteLine(string.Empty);
 
-            var tickThread = new Thread(() => RunTickLoop(configuration, controller, scheduler, inputSource, runtime, tickInterval, endTime, cancellation.Token))
-            {
-                IsBackground = true,
-                Name = "EnvControl-Tick"
-            };
-            var dispatchThread = new Thread(() => RunDispatchLoop(scheduler, runtime, dispatchInterval, endTime, cancellation.Token))
-            {
-                IsBackground = true,
-                Name = "EnvControl-Dispatch"
-            };
+            runner.Start(
+                configuration,
+                inputSource,
+                new EnvironmentControlRunnerOptions
+                {
+                    TickInterval = TimeSpan.FromSeconds(5),
+                    DispatchInterval = TimeSpan.FromMilliseconds(100),
+                    PlanningCycleCount = 6,
+                    FreezeLeadTime = TimeSpan.FromSeconds(15),
+                    AirInletLeadTime = TimeSpan.FromSeconds(5)
+                });
 
-            tickThread.Start();
-            dispatchThread.Start();
-            tickThread.Join();
-            cancellation.Cancel();
-            dispatchThread.Join();
-
-            WriteLine(string.Empty);
-            WriteLine("Realtime demo finished.");
+            completed.Wait(TimeSpan.FromMinutes(2));
         }
         finally
         {
+            runner.Stop();
             Console.CancelKeyPress -= OnCancelKeyPress;
+        }
+
+        if (!faulted)
+        {
+            WriteLine(string.Empty);
+            WriteLine("Realtime demo finished.");
         }
 
         void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs eventArgs)
         {
             eventArgs.Cancel = true;
-            cancellation.Cancel();
-        }
-    }
-
-    private static void RunTickLoop(
-        EnvironmentControlConfiguration configuration,
-        EnvironmentController controller,
-        ControlCommandScheduler scheduler,
-        ScenarioEnvironmentInputSource inputSource,
-        DemoRuntimeState runtime,
-        TimeSpan tickInterval,
-        DateTimeOffset endTime,
-        CancellationToken cancellationToken)
-    {
-        var nextSampleAt = DateTimeOffset.Now;
-
-        while (!cancellationToken.IsCancellationRequested && DateTimeOffset.Now < endTime)
-        {
-            var now = DateTimeOffset.Now;
-            if (now < nextSampleAt)
-            {
-                Thread.Sleep(TimeSpan.FromMilliseconds(50));
-                continue;
-            }
-
-            var input = inputSource.CreateInputFrame(now);
-            EnvironmentControlState currentState;
-            ControlCommandScheduleState currentScheduleState;
-
-            lock (runtime.SyncRoot)
-            {
-                currentState = runtime.ControllerState;
-                currentScheduleState = runtime.ScheduleState;
-            }
-
-            var tick = controller.Tick(configuration, input, currentState);
-            var nextScheduleState = currentScheduleState.Commands.Count == 0
-                ? scheduler.Initialize(tick.PlannedCycles, now)
-                : scheduler.UpdatePlan(currentScheduleState, tick.PlannedCycles, now).NextState;
-
-            lock (runtime.SyncRoot)
-            {
-                runtime.ControllerState = tick.StateAfter;
-                runtime.ScheduleState = nextScheduleState;
-            }
-
-            PrintRealtimeSnapshot(tick, input);
-            nextSampleAt = nextSampleAt.Add(tickInterval);
-        }
-    }
-
-    private static void RunDispatchLoop(
-        ControlCommandScheduler scheduler,
-        DemoRuntimeState runtime,
-        TimeSpan dispatchInterval,
-        DateTimeOffset endTime,
-        CancellationToken cancellationToken)
-    {
-        while (!cancellationToken.IsCancellationRequested && DateTimeOffset.Now < endTime)
-        {
-            var now = DateTimeOffset.Now;
-            ControlCommandScheduleState scheduleState;
-
-            lock (runtime.SyncRoot)
-            {
-                scheduleState = runtime.ScheduleState;
-            }
-
-            if (scheduleState.Commands.Count > 0)
-            {
-                var dispatch = scheduler.AdvanceTo(scheduleState, now);
-                if (dispatch.NextState.NextCommandIndex != scheduleState.NextCommandIndex)
-                {
-                    lock (runtime.SyncRoot)
-                    {
-                        runtime.ScheduleState = dispatch.NextState;
-                    }
-                }
-
-                if (dispatch.DueCommands.Count > 0)
-                {
-                    PrintDispatchedCommands(now, dispatch.DueCommands);
-                }
-            }
-
-            Thread.Sleep(dispatchInterval);
+            completed.Set();
         }
     }
 
@@ -216,8 +136,10 @@ internal static class Program
             WetCurtainActive = false
         };
 
-    private static void PrintRealtimeSnapshot(EnvironmentControlTickResult tick, EnvironmentControlInputFrame input)
+    private static void PrintRealtimeSnapshot(EnvironmentControlTickResult tick)
     {
+        var input = tick.InputFrame;
+
         WriteLine($"[{tick.Timestamp:HH:mm:ss}] Tick");
         WriteLine($"  Input: indoor={FormatNumber(input.IndoorAvgTemp)}C, outdoor={FormatNumber(input.OutdoorTemp)}C, humidity={FormatNumber(input.Humidity)}%, wind={FormatNumber(input.WindSpeed)}, CO2={input.CO2?.ToString() ?? "-"}, NH3={input.NH3?.ToString() ?? "-"}, pressure={FormatNumber(input.Pressure)}Pa");
         WriteLine($"  DesiredMode: {tick.DesiredMode}");
@@ -304,13 +226,4 @@ internal static class Program
             Console.Error.WriteLine(message);
         }
     }
-}
-
-internal sealed class DemoRuntimeState
-{
-    public object SyncRoot { get; } = new();
-
-    public EnvironmentControlState ControllerState { get; set; } = EnvironmentControlState.Empty;
-
-    public ControlCommandScheduleState ScheduleState { get; set; } = ControlCommandScheduleState.Empty;
 }

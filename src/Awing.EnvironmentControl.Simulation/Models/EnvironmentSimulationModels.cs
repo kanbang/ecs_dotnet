@@ -55,7 +55,7 @@ public sealed class EnvironmentSimulationSignalProfile
     public static EnvironmentSimulationSignalProfile Empty { get; } = new();
 }
 
-public sealed class ScenarioEnvironmentInputSource
+public sealed class ScenarioEnvironmentInputSource : IEnvironmentInputSource, Awing.EnvironmentControl.Domain.Runtime.Controllers.IEnvironmentControlInputSource
 {
     public ScenarioEnvironmentInputSource(
         EnvironmentControlScenario scenario,
