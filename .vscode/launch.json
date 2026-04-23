@@ -1,0 +1,34 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug Awing.EnvironmentControl.App",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build app (debug)",
+      "program": "${workspaceFolder}/src/Awing.EnvironmentControl.App/bin/Debug/net9.0/Awing.EnvironmentControl.App.dll",
+      "cwd": "${workspaceFolder}",
+      "console": "internalConsole",
+      "stopAtEntry": false,
+      "env": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    },
+    {
+      "name": "Debug Awing.EnvironmentControl.ConsoleDemo",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build console demo (debug)",
+      "program": "${workspaceFolder}/src/Awing.EnvironmentControl.ConsoleDemo/bin/Debug/net9.0/Awing.EnvironmentControl.ConsoleDemo.dll",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "stopAtEntry": false,
+      "args": [
+        "${workspaceFolder}/AwingIoT.db"
+      ],
+      "env": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    }
+  ]
+}

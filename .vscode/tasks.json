@@ -1,0 +1,99 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build app (debug)",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}\\src\\Awing.EnvironmentControl.App\\Awing.EnvironmentControl.App.csproj",
+        "-c",
+        "Debug",
+        "-v",
+        "minimal"
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "build console demo (debug)",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}\\src\\Awing.EnvironmentControl.ConsoleDemo\\Awing.EnvironmentControl.ConsoleDemo.csproj",
+        "-c",
+        "Debug",
+        "-v",
+        "minimal"
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "publish app (win-x64 self-contained)",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "publish",
+        "${workspaceFolder}\\src\\Awing.EnvironmentControl.App\\Awing.EnvironmentControl.App.csproj",
+        "-c",
+        "Release",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "/p:PublishSingleFile=true",
+        "/p:IncludeNativeLibrariesForSelfExtract=true",
+        "/p:IncludeAllContentForSelfExtract=true",
+        "/p:PublishReadyToRun=true",
+        "/p:DebugType=None",
+        "/p:DebugSymbols=false",
+        "-o",
+        "${workspaceFolder}\\artifacts\\publish\\Awing.EnvironmentControl.App\\win-x64"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "publish app (win-x64 framework-dependent)",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "publish",
+        "${workspaceFolder}\\src\\Awing.EnvironmentControl.App\\Awing.EnvironmentControl.App.csproj",
+        "-c",
+        "Release",
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "false",
+        "-o",
+        "${workspaceFolder}\\artifacts\\publish\\Awing.EnvironmentControl.App\\win-x64-fdd"
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "clear": true
+      },
+      "problemMatcher": "$msCompile"
+    }
+  ]
+}
