@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Awing.EnvironmentControl.Domain\Awing.EnvironmentControl.Domain.csproj" />
+    <ProjectReference Include="..\Awing.EnvironmentControl.Infrastructure\Awing.EnvironmentControl.Infrastructure.csproj" />
+    <ProjectReference Include="..\Awing.EnvironmentControl.Simulation\Awing.EnvironmentControl.Simulation.csproj" />
+  </ItemGroup>
+</Project>
