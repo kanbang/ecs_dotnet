@@ -85,7 +85,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     {
         _configuration = configuration;
         _sessionService = new SimulationSessionAppService();
-        SimulationInput = ScenarioInputViewModel.FromScenario(EnvironmentControlScenarioFactory.CreateDefault(configuration));
+        SimulationInput = ScenarioInputViewModel.FromInput(EnvironmentControlInputFactory.CreateDefault(configuration));
         ApplyDefaultTestOverrides();
         SignalInput = new SimulationSignalInputViewModel();
         _playbackSpeed = 20;
@@ -181,7 +181,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         _instructionLogService = new SimulationInstructionLogService();
         _environmentStatusService = new SimulationEnvironmentStatusService();
 
-        _session = CreateSession(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
+        _session = CreateSession(SimulationInput.ToInput(), SignalInput.ToSignalProfile());
         RebuildProjection(resetViewport: true);
     }
 
@@ -568,7 +568,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         _executionClockTime = null;
         ClearExecutionAnchor();
         ApplyDefaultTestOverrides();
-        _session = CreateSession(SimulationInput.ToScenario(), SignalInput.ToSignalProfile());
+        _session = CreateSession(SimulationInput.ToInput(), SignalInput.ToSignalProfile());
         RaiseSessionFlags();
         RebuildProjection(resetViewport: true);
     }
@@ -586,7 +586,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             return;
         }
 
-        SimulationInput.Load(option.CreateScenario(_configuration));
+        SimulationInput.Load(option.CreateInput(_configuration));
         ActiveQuickScenarioTitle = option.Title;
 
         if (!string.IsNullOrWhiteSpace(option.SignalPresetKey))
@@ -614,7 +614,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     public void ApplyInput()
     {
         _session.InputSource.Update(
-            SimulationInput.ToScenario(),
+            SimulationInput.ToInput(_session.TimeSource.CurrentTime),
             SignalInput.ToSignalProfile(),
             _session.TimeSource.CurrentTime);
         RebuildProjection();
@@ -765,16 +765,16 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     }
 
     private EnvironmentSimulationSession CreateSession(
-        EnvironmentControlScenario scenario,
+        EnvironmentControlInput input,
         EnvironmentSimulationSignalProfile signalProfile)
     {
         var startTime = DateTimeOffset.Now;
-        return _sessionService.CreateSession(_configuration, scenario, signalProfile, SimulationStepSeconds, PlaybackSpeed, PlanningCycleCount, startTime);
+        return _sessionService.CreateSession(_configuration, input, signalProfile, SimulationStepSeconds, PlaybackSpeed, PlanningCycleCount, startTime);
     }
 
     private void EnsureSessionOptions()
     {
-        _sessionService.UpdateSessionOptions(_session, SimulationInput.ToScenario(), SignalInput.ToSignalProfile(), SimulationStepSeconds, PlaybackSpeed, PlanningCycleCount);
+        _sessionService.UpdateSessionOptions(_session, SimulationInput.ToInput(_session.TimeSource.CurrentTime), SignalInput.ToSignalProfile(), SimulationStepSeconds, PlaybackSpeed, PlanningCycleCount);
 
         OnPropertyChanged(nameof(SimulationStepSecondsSlider));
         OnPropertyChanged(nameof(PlaybackSpeedSlider));
@@ -1051,182 +1051,155 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             "default",
             "默认稳态",
             "适合作为人工微调起点，先看基础控制节奏。",
-            configuration => EnvironmentControlScenarioFactory.CreateDefault(configuration),
+            configuration => EnvironmentControlInputFactory.CreateDefault(configuration),
             "steady"),
         new SimulationQuickScenarioOption(
             "morning-warmup",
             "清晨升温",
             "夜间结束后舍温偏低，观察从保温向过渡通风的恢复。",
-            configuration =>
-            {
-                return CloneScenario(
-                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
-                    isDaytime: true,
-                    heatingActive: true,
-                    outdoorTemperature: 12,
-                    indoorAverageTemperature: 22.5,
-                    indoorHumidity: 72,
-                    co2: 1600,
-                    pressure: 8);
-            },
+            configuration => CloneInput(
+                EnvironmentControlInputFactory.CreateDefault(configuration),
+                isDaytime: true,
+                heatingActive: true,
+                outdoorTemperature: 12,
+                indoorAverageTemperature: 22.5,
+                indoorHumidity: 72,
+                co2: 1600,
+                pressure: 8),
             "warming"),
         new SimulationQuickScenarioOption(
             "hot-humid",
             "午后高温高湿",
             "适合看过渡风量拉升、除湿条件和纵向切换窗口。",
-            configuration =>
-            {
-                return CloneScenario(
-                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
-                    isDaytime: true,
-                    outdoorTemperature: 33,
-                    indoorAverageTemperature: 35,
-                    indoorHumidity: 86,
-                    co2: 1200,
-                    nh3: 8,
-                    windSpeed: 1.8,
-                    pressure: 18,
-                    wetCurtainActive: true);
-            },
+            configuration => CloneInput(
+                EnvironmentControlInputFactory.CreateDefault(configuration),
+                isDaytime: true,
+                outdoorTemperature: 33,
+                indoorAverageTemperature: 35,
+                indoorHumidity: 86,
+                co2: 1200,
+                nh3: 8,
+                windSpeed: 1.8,
+                pressure: 18,
+                wetCurtainActive: true),
             "heat-rise"),
         new SimulationQuickScenarioOption(
             "dehumidify",
             "高湿待除湿",
             "湿度高但温度不算极端，便于单看除湿增风。",
-            configuration =>
-            {
-                return CloneScenario(
-                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
-                    isDaytime: false,
-                    outdoorTemperature: 18,
-                    indoorAverageTemperature: 26,
-                    indoorHumidity: 92,
-                    co2: 900,
-                    nh3: 4,
-                    pressure: 12,
-                    allowDehumidification: true,
-                    wetCurtainActive: false,
-                    heatingActive: false);
-            },
+            configuration => CloneInput(
+                EnvironmentControlInputFactory.CreateDefault(configuration),
+                isDaytime: false,
+                outdoorTemperature: 18,
+                indoorAverageTemperature: 26,
+                indoorHumidity: 92,
+                co2: 900,
+                nh3: 4,
+                pressure: 12,
+                allowDehumidification: true,
+                wetCurtainActive: false,
+                heatingActive: false),
             "humid-build"),
         new SimulationQuickScenarioOption(
             "co2-high",
             "CO2 快速累积",
             "看气体规则是否优先增风，以及与当前模式的叠加效果。",
-            configuration =>
-            {
-                return CloneScenario(
-                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
-                    isDaytime: false,
-                    outdoorTemperature: 16,
-                    indoorAverageTemperature: 25.5,
-                    indoorHumidity: 74,
-                    co2: 3200,
-                    nh3: 5,
-                    pressure: 10,
-                    allowLongitudinalVentilation: false);
-            },
+            configuration => CloneInput(
+                EnvironmentControlInputFactory.CreateDefault(configuration),
+                isDaytime: false,
+                outdoorTemperature: 16,
+                indoorAverageTemperature: 25.5,
+                indoorHumidity: 74,
+                co2: 3200,
+                nh3: 5,
+                pressure: 10,
+                allowLongitudinalVentilation: false),
             "gas-build"),
         new SimulationQuickScenarioOption(
             "nh3-high",
             "NH3 排氨",
             "适合验证氨气超限时的提风动作和事件流。",
-            configuration =>
-            {
-                return CloneScenario(
-                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
-                    isDaytime: true,
-                    outdoorTemperature: 21,
-                    indoorAverageTemperature: 27,
-                    indoorHumidity: 70,
-                    co2: 1100,
-                    nh3: 28,
-                    windSpeed: 1.2,
-                    pressure: 14);
-            },
+            configuration => CloneInput(
+                EnvironmentControlInputFactory.CreateDefault(configuration),
+                isDaytime: true,
+                outdoorTemperature: 21,
+                indoorAverageTemperature: 27,
+                indoorHumidity: 70,
+                co2: 1100,
+                nh3: 28,
+                windSpeed: 1.2,
+                pressure: 14),
             "gas-build"),
         new SimulationQuickScenarioOption(
             "night-keep-warm",
             "夜间保温",
             "观察低温、禁纵向、加热开启时的小通风保持。",
-            configuration =>
-            {
-                return CloneScenario(
-                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
-                    isDaytime: false,
-                    outdoorTemperature: 6,
-                    indoorAverageTemperature: 21,
-                    indoorHumidity: 68,
-                    co2: 1500,
-                    nh3: 3,
-                    pressure: 6,
-                    heatingActive: true,
-                    allowLongitudinalVentilation: false);
-            },
+            configuration => CloneInput(
+                EnvironmentControlInputFactory.CreateDefault(configuration),
+                isDaytime: false,
+                outdoorTemperature: 6,
+                indoorAverageTemperature: 21,
+                indoorHumidity: 68,
+                co2: 1500,
+                nh3: 3,
+                pressure: 6,
+                heatingActive: true,
+                allowLongitudinalVentilation: false),
             "steady"),
         new SimulationQuickScenarioOption(
             "longitudinal-window",
             "纵向切换窗口",
             "室内外温度和风速都接近纵向门槛，适合调试切换边界。",
-            configuration =>
-            {
-                return CloneScenario(
-                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
-                    isDaytime: true,
-                    outdoorTemperature: 28,
-                    indoorAverageTemperature: 31,
-                    indoorHumidity: 66,
-                    co2: 900,
-                    nh3: 2,
-                    windSpeed: 2.8,
-                    pressure: 20,
-                    allowLongitudinalVentilation: true);
-            },
+            configuration => CloneInput(
+                EnvironmentControlInputFactory.CreateDefault(configuration),
+                isDaytime: true,
+                outdoorTemperature: 28,
+                indoorAverageTemperature: 31,
+                indoorHumidity: 66,
+                co2: 900,
+                nh3: 2,
+                windSpeed: 2.8,
+                pressure: 20,
+                allowLongitudinalVentilation: true),
             "heat-rise"),
         new SimulationQuickScenarioOption(
             "in-cycle-upgrade",
             "周期内调升",
             "先以较低过渡档运行，风机停下后在同周期内突增需求，便于观察当前周期被提前结束。",
-            configuration =>
-            {
-                return CloneScenario(
-                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
-                    isDaytime: true,
-                    outdoorTemperature: 22,
-                    indoorAverageTemperature: 27.1,
-                    indoorHumidity: 74,
-                    co2: 980,
-                    nh3: 3,
-                    pressure: 10,
-                    allowLongitudinalVentilation: false,
-                    wetCurtainActive: false,
-                    heatingActive: false);
-            },
+            configuration => CloneInput(
+                EnvironmentControlInputFactory.CreateDefault(configuration),
+                isDaytime: true,
+                outdoorTemperature: 22,
+                indoorAverageTemperature: 27.1,
+                indoorHumidity: 74,
+                co2: 980,
+                nh3: 3,
+                pressure: 10,
+                allowLongitudinalVentilation: false,
+                wetCurtainActive: false,
+                heatingActive: false),
             "in-cycle-up"),
         new SimulationQuickScenarioOption(
             "in-cycle-downgrade",
             "周期内调降",
             "已验证可触发：先缓慢升温爬升到下一周期，再在周期内突降需求，便于观察开机时长和周期结束时间被改写。",
-            configuration =>
-            {
-                return CloneScenario(
-                    EnvironmentControlScenarioFactory.CreateDefault(configuration),
-                    isDaytime: true,
-                    outdoorTemperature: 22,
-                    indoorAverageTemperature: 23,
-                    indoorHumidity: 70,
-                    co2: 500,
-                    nh3: 0,
-                    pressure: 10,
-                    allowLongitudinalVentilation: false,
-                    wetCurtainActive: false,
-                    heatingActive: false);
-            },
+            configuration => CloneInput(
+                EnvironmentControlInputFactory.CreateDefault(configuration),
+                isDaytime: true,
+                outdoorTemperature: 22,
+                indoorAverageTemperature: 23,
+                indoorHumidity: 70,
+                co2: 500,
+                nh3: 0,
+                pressure: 10,
+                allowLongitudinalVentilation: false,
+                wetCurtainActive: false,
+                heatingActive: false),
             "in-cycle-down")
     ];
 
-    private static EnvironmentControlScenario CloneScenario(
-        EnvironmentControlScenario source,
+    private static EnvironmentControlInput CloneInput(
+        EnvironmentControlInput source,
         int? overrideDayAge = null,
         int? overrideCurrentQuantity = null,
         double? outdoorTemperature = null,
@@ -1243,12 +1216,13 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         bool? wetCurtainActive = null) =>
         new()
         {
+            Timestamp = source.Timestamp,
             BatchStartTime = source.BatchStartTime,
-            OverrideDayAge = overrideDayAge ?? source.OverrideDayAge,
-            OverrideCurrentQuantity = overrideCurrentQuantity ?? source.OverrideCurrentQuantity,
-            OutdoorTemperature = outdoorTemperature ?? source.OutdoorTemperature,
-            IndoorAverageTemperature = indoorAverageTemperature ?? source.IndoorAverageTemperature,
-            IndoorHumidity = indoorHumidity ?? source.IndoorHumidity,
+            DayAge = overrideDayAge ?? source.DayAge,
+            CurrentQuantity = overrideCurrentQuantity ?? source.CurrentQuantity,
+            OutdoorTemp = outdoorTemperature ?? source.OutdoorTemp,
+            IndoorAvgTemp = indoorAverageTemperature ?? source.IndoorAvgTemp,
+            Humidity = indoorHumidity ?? source.Humidity,
             CO2 = co2 ?? source.CO2,
             NH3 = nh3 ?? source.NH3,
             WindSpeed = windSpeed ?? source.WindSpeed,
@@ -1550,7 +1524,7 @@ public sealed record SimulationQuickScenarioOption(
     string Key,
     string Title,
     string Description,
-    Func<EnvironmentControlConfiguration, EnvironmentControlScenario> CreateScenario,
+    Func<EnvironmentControlConfiguration, EnvironmentControlInput> CreateInput,
     string? SignalPresetKey);
 
 public sealed record SimulationSignalPresetOption(

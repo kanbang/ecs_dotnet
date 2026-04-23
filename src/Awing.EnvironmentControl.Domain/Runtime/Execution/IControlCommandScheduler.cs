@@ -14,7 +14,7 @@ public interface IControlCommandScheduler
     /// 初始化时会跳过时钟起点之前的历史命令，避免旧命令被重放。
     /// </summary>
     ControlCommandScheduleState Initialize(
-        IReadOnlyList<EnvironmentControlCycle> publishedCycles,
+        IReadOnlyList<VentilationCyclePlan> publishedCycles,
         DateTimeOffset clockStartTime);
 
     /// <summary>
@@ -23,7 +23,7 @@ public interface IControlCommandScheduler
     /// </summary>
     ControlCommandScheduleUpdate UpdatePlan(
         ControlCommandScheduleState state,
-        IReadOnlyList<EnvironmentControlCycle> publishedCycles,
+        IReadOnlyList<VentilationCyclePlan> publishedCycles,
         DateTimeOffset updatedAt);
 
     /// <summary>

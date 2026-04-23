@@ -99,11 +99,23 @@ public sealed class EnvironmentControlComputationService
     /// 基于配置和场景生成一份可审阅的离散计算结果。
     /// 它的目标是把公式、中间值和来源展开给人看，而不是取代 Planner/Controller 的运行真值。
     /// </summary>
+#pragma warning disable CS0618
     public EnvironmentControlComputationResult Compute(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlScenario scenario)
     {
-        var snapshot = scenario.ToSnapshot(configuration);
+        var snapshot = scenario.ToInput(configuration);
+        return Compute(configuration, snapshot);
+    }
+#pragma warning restore CS0618
+
+    /// <summary>
+    /// 基于统一输入对象生成一份可审阅的离散计算结果。
+    /// </summary>
+    public EnvironmentControlComputationResult Compute(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlInput snapshot)
+    {
         var options = new EnvironmentControlPlannerOptions
         {
             CurveSelectionMode = DayAgeSelectionMode.LinearInterpolation
@@ -406,20 +418,20 @@ public sealed class EnvironmentControlComputationService
 
         return new EnvironmentControlComputationResult
         {
-            Scenario = scenario,
+            Input = snapshot,
             VentilationProfile = profile,
             Values =
             [
                 CreateDescriptor("scenario.dayAge", "场景输入", "测试日龄", dayAge, "日", "Scenario.OverrideDayAge ?? Breeding.DayAge", "EnvironmentControlScenario + BreedingInformationConfig", nameof(Compute)),
                 CreateDescriptor("scenario.currentQuantity", "场景输入", "测试存栏", currentQuantity, "只", "Scenario.OverrideCurrentQuantity ?? Breeding.CurrentQuantity", "EnvironmentControlScenario + BreedingInformationConfig", nameof(Compute)),
-                CreateDescriptor("scenario.outdoorTemperature", "场景输入", "室外温度", scenario.OutdoorTemperature, "°C", "Scenario.OutdoorTemperature", "EnvironmentControlScenario", nameof(Compute)),
-                CreateDescriptor("scenario.indoorAverageTemperature", "场景输入", "舍内平均温度", scenario.IndoorAverageTemperature, "°C", "Scenario.IndoorAverageTemperature", "EnvironmentControlScenario", nameof(Compute)),
-                CreateDescriptor("scenario.indoorHumidity", "场景输入", "舍内湿度", scenario.IndoorHumidity, "%", "Scenario.IndoorHumidity", "EnvironmentControlScenario", nameof(Compute)),
-                CreateDescriptor("scenario.co2", "场景输入", "CO2", scenario.CO2, "ppm", "Scenario.CO2", "EnvironmentControlScenario", nameof(Compute)),
-                CreateDescriptor("scenario.nh3", "场景输入", "NH3", scenario.NH3, "ppm", "Scenario.NH3", "EnvironmentControlScenario", nameof(Compute)),
-                CreateDescriptor("scenario.pressure", "场景输入", "静压/负压", scenario.Pressure, "Pa", "Scenario.Pressure", "EnvironmentControlScenario", nameof(Compute)),
-                CreateDescriptor("scenario.daytime", "场景输入", "是否白天", scenario.IsDaytime, null, "Scenario.IsDaytime", "EnvironmentControlScenario", nameof(Compute)),
-                CreateDescriptor("scenario.heating", "场景输入", "加热状态", scenario.HeatingActive, null, "Scenario.HeatingActive", "EnvironmentControlScenario", nameof(Compute)),
+                CreateDescriptor("scenario.outdoorTemperature", "场景输入", "室外温度", snapshot.OutdoorTemp, "°C", "Input.OutdoorTemp", "EnvironmentControlInput", nameof(Compute)),
+                CreateDescriptor("scenario.indoorAverageTemperature", "场景输入", "舍内平均温度", snapshot.IndoorAvgTemp, "°C", "Input.IndoorAvgTemp", "EnvironmentControlInput", nameof(Compute)),
+                CreateDescriptor("scenario.indoorHumidity", "场景输入", "舍内湿度", snapshot.Humidity, "%", "Input.Humidity", "EnvironmentControlInput", nameof(Compute)),
+                CreateDescriptor("scenario.co2", "场景输入", "CO2", snapshot.CO2, "ppm", "Input.CO2", "EnvironmentControlInput", nameof(Compute)),
+                CreateDescriptor("scenario.nh3", "场景输入", "NH3", snapshot.NH3, "ppm", "Input.NH3", "EnvironmentControlInput", nameof(Compute)),
+                CreateDescriptor("scenario.pressure", "场景输入", "静压/负压", snapshot.Pressure, "Pa", "Input.Pressure", "EnvironmentControlInput", nameof(Compute)),
+                CreateDescriptor("scenario.daytime", "场景输入", "是否白天", snapshot.IsDaytime, null, "Input.IsDaytime", "EnvironmentControlInput", nameof(Compute)),
+                CreateDescriptor("scenario.heating", "场景输入", "加热状态", snapshot.HeatingActive, null, "Input.HeatingActive", "EnvironmentControlInput", nameof(Compute)),
 
                 CreateDescriptor("matched.temperatureCurve", "曲线命中", "温度曲线解析结构", activeTemperature, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeTemperatureCurve", nameof(SelectByDayAge)),
                 CreateDescriptor("matched.weatherCurve", "曲线命中", "环境曲线解析结构", activeWeather, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeWeatherCurve", nameof(SelectByDayAge)),
@@ -427,7 +439,7 @@ public sealed class EnvironmentControlComputationService
                 CreateDescriptor("matched.respiratoryCurve", "曲线命中", "呼吸量日龄曲线解析结果", new
                 {
                     DayAge = activeRespiratoryCurve?.DayAge,
-                    OutdoorTemp = scenario.OutdoorTemperature,
+                    OutdoorTemp = snapshot.OutdoorTemp,
                     TargetValue = activeRespiratoryPoint?.TargetValue
                 }, null, "呼吸量解析依赖日龄与室外温度；当前展示本次计算真正使用的日龄、室外温度与目标呼吸量", "DayAgeRespiratoryCapacityCurve + Scenario.OutdoorTemperature", nameof(ResolveRespiratoryPoint)),
                 CreateDescriptor("matched.weightCurve", "曲线命中", "体重曲线解析结构", activeWeight, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeWeightCurve", nameof(SelectByDayAge)),

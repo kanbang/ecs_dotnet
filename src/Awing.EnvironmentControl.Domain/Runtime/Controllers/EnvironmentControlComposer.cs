@@ -35,16 +35,16 @@ internal sealed class EnvironmentControlComposer
     /// </summary>
     public EnvironmentControlComposerResult Compose(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput input,
         VentilationControlState currentState,
         VentilationPlan? currentPlan,
         EnvironmentControlPlannerOptions options)
     {
-        var context = _contextResolver.Resolve(configuration, snapshot, options);
-        var decision = _decisionEngine.Decide(configuration, snapshot, currentState, context);
+        var context = _contextResolver.Resolve(configuration, input, options);
+        var decision = _decisionEngine.Decide(configuration, input, currentState, context);
         var nextPlanRevision = Math.Max(currentState.CurrentPlanRevision, currentPlan?.PlanRevision ?? 0) + 1;
-        var candidatePlan = _cyclePlanner.BuildCandidatePlan(configuration, snapshot, currentState, decision, options, nextPlanRevision);
-        var publishedPlan = _planMergeService.Merge(configuration, currentPlan, candidatePlan, snapshot.Timestamp, options.FreezeLeadTime);
+        var candidatePlan = _cyclePlanner.BuildCandidatePlan(configuration, input, currentState, decision, options, nextPlanRevision);
+        var publishedPlan = _planMergeService.Merge(configuration, currentPlan, candidatePlan, input.Timestamp, options.FreezeLeadTime);
 
         return new EnvironmentControlComposerResult(
             context,

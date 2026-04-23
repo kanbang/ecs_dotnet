@@ -19,64 +19,18 @@ public enum EnvironmentControlEventType
 }
 
 /// <summary>
-/// 外部传入控制器的一帧原始输入。
-/// 与 Snapshot 基本同构，但保留在 Tick API 边界上，便于对外接口稳定。
+/// 旧的 Tick 输入帧命名兼容层。
+/// 后续调用方应直接使用 <see cref="EnvironmentControlInput"/>。
 /// </summary>
-public sealed class EnvironmentControlInputFrame
+[Obsolete("Use EnvironmentControlInput instead.")]
+public sealed class EnvironmentControlInputFrame : EnvironmentControlInput
 {
-    public required DateTimeOffset Timestamp { get; init; }
-    public DateTimeOffset? BatchStartTime { get; init; }
-    public int? DayAge { get; init; }
-    public int? CurrentQuantity { get; init; }
-    public double? IndoorAvgTemp { get; init; }
-    public double? OutdoorTemp { get; init; }
-    public double? Humidity { get; init; }
-    public int? CO2 { get; init; }
-    public int? NH3 { get; init; }
-    public double? WindSpeed { get; init; }
-    public double? Pressure { get; init; }
-    public bool IsDaytime { get; init; }
-    public bool HeatingActive { get; init; }
-    public bool AllowDehumidification { get; init; } = true;
-    public bool AllowLongitudinalVentilation { get; init; } = true;
-    public bool WetCurtainActive { get; init; }
-    public bool IndoorTemperatureSensorAvailable { get; init; } = true;
-    public bool OutdoorTemperatureSensorAvailable { get; init; } = true;
-    public bool HumiditySensorAvailable { get; init; } = true;
-    public bool CO2SensorAvailable { get; init; } = true;
-    public bool NH3SensorAvailable { get; init; } = true;
-    public bool PressureSensorAvailable { get; init; } = true;
+    public EnvironmentControlInput ToInput() => this;
 
     /// <summary>
-    /// 解析本帧控制输入实际使用的日龄。
-    /// 优先级与 Scenario 保持一致，但基准时间固定取当前帧 Timestamp。
+    /// 旧的快照转换兼容层。
     /// </summary>
-    public int EffectiveDayAge(EnvironmentControlConfiguration configuration)
-    {
-        if (DayAge is not null)
-        {
-            return DayAge.Value;
-        }
-
-        if (BatchStartTime is not null)
-        {
-            var elapsedDays = (Timestamp.Date - BatchStartTime.Value.Date).TotalDays;
-            return Math.Max(1, (int)Math.Floor(elapsedDays) + 1);
-        }
-
-        return configuration.Breeding.DayAge;
-    }
-
-    /// <summary>
-    /// 解析本帧控制输入实际使用的存栏。
-    /// </summary>
-    public int EffectiveCurrentQuantity(EnvironmentControlConfiguration configuration) =>
-        CurrentQuantity ?? configuration.Breeding.CurrentQuantity;
-
-    /// <summary>
-    /// 把 Tick 边界输入转换成决策层使用的 Snapshot。
-    /// 这里不会补全日龄与存栏，而是保留原始输入，让后续解析器自行处理。
-    /// </summary>
+    [Obsolete("Use ToInput instead.")]
     public EnvironmentControlSnapshot ToSnapshot() =>
         new()
         {
@@ -103,35 +57,6 @@ public sealed class EnvironmentControlInputFrame
             NH3SensorAvailable = NH3SensorAvailable,
             PressureSensorAvailable = PressureSensorAvailable
         };
-}
-
-/// <summary>
-/// 已发布计划在运行态中的周期表示。
-/// 与 VentilationCyclePlan 区别在于：它强调“此刻控制器认定的已发布/已执行视角”。
-/// </summary>
-public sealed class EnvironmentControlCycle
-{
-    public required Guid CycleId { get; init; }
-    /// <summary>
-    /// 周期在当前已发布时间线上的顺序号，而不是全局唯一历史编号。
-    /// </summary>
-    public int CycleSequence { get; init; }
-    public DateTimeOffset StartTime { get; init; }
-    public DateTimeOffset EndTime { get; init; }
-    public bool IsFrozen { get; init; }
-    public required VentilationMode Mode { get; init; }
-    public string? Level { get; init; }
-    public double TargetAirVolume { get; init; }
-    public double PlannedAirVolume { get; init; }
-    public int VariableFanFrequency { get; init; }
-    public int FanOpenDurationSeconds { get; init; }
-    public int AlternateRunCount { get; init; }
-    public double AirInletOpeningPercent { get; init; }
-    public bool WasAdjustedInCycle { get; init; }
-    public int? OriginalFanOpenDurationSeconds { get; init; }
-    public DateTimeOffset? OriginalEndTime { get; init; }
-    public string? InCycleAdjustmentSummary { get; init; }
-    public IReadOnlyList<ControlCommand> Commands { get; init; } = Array.Empty<ControlCommand>();
 }
 
 /// <summary>
@@ -173,7 +98,7 @@ public sealed class EnvironmentControlState
     public VentilationAdjustmentTrendState? TranMiniAdjustmentTrend { get; init; }
     public VentilationAdjustmentTrendState? LongitudinalAdjustmentTrend { get; init; }
     public CrossModeTransitionState? CrossModeTransition { get; init; }
-    public IReadOnlyList<EnvironmentControlCycle> PublishedCycles { get; init; } = Array.Empty<EnvironmentControlCycle>();
+    public IReadOnlyList<VentilationCyclePlan> PublishedCycles { get; init; } = Array.Empty<VentilationCyclePlan>();
     public IReadOnlyList<EquipmentRunState> EquipmentStates { get; init; } = Array.Empty<EquipmentRunState>();
 
     /// <summary>
@@ -191,7 +116,7 @@ public sealed class EnvironmentControlState
 public sealed class EnvironmentControlTickResult
 {
     public required DateTimeOffset Timestamp { get; init; }
-    public required EnvironmentControlInputFrame InputFrame { get; init; }
+    public required EnvironmentControlInput InputFrame { get; init; }
     public required EnvironmentControlState StateBefore { get; init; }
     public required EnvironmentControlState StateAfter { get; init; }
     public required ResolvedVentilationContext Context { get; init; }
@@ -202,8 +127,8 @@ public sealed class EnvironmentControlTickResult
     public required VentilationExecutionPhase ExecutionPhase { get; init; }
     public double? DemandAirVolume { get; init; }
     public double? PlannedAirVolume { get; init; }
-    public EnvironmentControlCycle? CurrentCycle { get; init; }
-    public IReadOnlyList<EnvironmentControlCycle> PlannedCycles { get; init; } = Array.Empty<EnvironmentControlCycle>();
+    public VentilationCyclePlan? CurrentCycle { get; init; }
+    public IReadOnlyList<VentilationCyclePlan> PlannedCycles { get; init; } = Array.Empty<VentilationCyclePlan>();
     public IReadOnlyList<ControlCommand> Commands { get; init; } = Array.Empty<ControlCommand>();
     public IReadOnlyList<EnvironmentControlEvent> Events { get; init; } = Array.Empty<EnvironmentControlEvent>();
     public IReadOnlyList<string> TriggeredRules { get; init; } = Array.Empty<string>();

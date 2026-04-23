@@ -683,8 +683,29 @@ public sealed class ResolvedVentilationProfile
 public sealed class EnvironmentControlComputationResult
 {
     public required ResolvedVentilationProfile VentilationProfile { get; init; }
-    public required EnvironmentControlScenario Scenario { get; init; }
+    public required EnvironmentControlInput Input { get; init; }
     public required IReadOnlyList<ResolvedValueDescriptor> Values { get; init; }
+
+    [Obsolete("Use Input instead.")]
+    public EnvironmentControlScenario Scenario =>
+        new()
+        {
+            BatchStartTime = Input.BatchStartTime,
+            OverrideDayAge = Input.DayAge,
+            OverrideCurrentQuantity = Input.CurrentQuantity,
+            OutdoorTemperature = Input.OutdoorTemp,
+            IndoorAverageTemperature = Input.IndoorAvgTemp,
+            IndoorHumidity = Input.Humidity,
+            CO2 = Input.CO2,
+            NH3 = Input.NH3,
+            WindSpeed = Input.WindSpeed,
+            Pressure = Input.Pressure,
+            IsDaytime = Input.IsDaytime,
+            HeatingActive = Input.HeatingActive,
+            AllowDehumidification = Input.AllowDehumidification,
+            AllowLongitudinalVentilation = Input.AllowLongitudinalVentilation,
+            WetCurtainActive = Input.WetCurtainActive
+        };
 }
 /// <summary>
 /// 单个解析值描述项。

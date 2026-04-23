@@ -16,7 +16,7 @@ public interface IEnvironmentController
     /// </summary>
     EnvironmentControlTickResult Tick(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlInputFrame input,
+        EnvironmentControlInput input,
         EnvironmentControlState state,
         EnvironmentControlPlannerOptions? options = null);
 }

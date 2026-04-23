@@ -45,7 +45,7 @@ public sealed class SimulationTimelineProjectionService
             BuildSections(now, tick is not null));
     }
 
-    private static List<EnvironmentControlCycle> CollectCommittedCycles(
+    private static List<VentilationCyclePlan> CollectCommittedCycles(
         IReadOnlyList<EnvironmentControlTickResult> history,
         EnvironmentControlTickResult? lastTick)
     {
@@ -54,9 +54,9 @@ public sealed class SimulationTimelineProjectionService
             return [];
         }
 
-        var map = new Dictionary<long, EnvironmentControlCycle>();
+        var map = new Dictionary<long, VentilationCyclePlan>();
 
-        void AddCycle(EnvironmentControlCycle? cycle)
+        void AddCycle(VentilationCyclePlan? cycle)
         {
             if (cycle is null)
             {
@@ -87,18 +87,19 @@ public sealed class SimulationTimelineProjectionService
             .ToList();
     }
 
-    private static List<EnvironmentControlCycle> CollectFuturePlannedCycles(EnvironmentControlTickResult lastTick) =>
+    private static List<VentilationCyclePlan> CollectFuturePlannedCycles(EnvironmentControlTickResult lastTick) =>
         lastTick.PlannedCycles
             .Where(cycle => !cycle.IsFrozen && cycle.EndTime > lastTick.Timestamp)
             .OrderBy(cycle => cycle.StartTime)
             .ThenBy(cycle => cycle.CycleSequence)
+            .Select(cycle => (VentilationCyclePlan)cycle)
             .ToList();
 
-    private static List<EnvironmentControlCycle> MergeTimelineCycles(
-        IReadOnlyList<EnvironmentControlCycle> committedCycles,
-        IReadOnlyList<EnvironmentControlCycle> futureCycles)
+    private static List<VentilationCyclePlan> MergeTimelineCycles(
+        IReadOnlyList<VentilationCyclePlan> committedCycles,
+        IReadOnlyList<VentilationCyclePlan> futureCycles)
     {
-        var map = new Dictionary<long, EnvironmentControlCycle>();
+        var map = new Dictionary<long, VentilationCyclePlan>();
 
         foreach (var cycle in committedCycles)
         {
@@ -118,7 +119,7 @@ public sealed class SimulationTimelineProjectionService
 
     private static IReadOnlyList<ISeries> BuildAirVolumeSeries(
         IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles)
+        IReadOnlyList<VentilationCyclePlan> cycles)
     {
         var demandHistory = history
             .Where(item => item.DemandAirVolume is not null)
@@ -192,7 +193,7 @@ public sealed class SimulationTimelineProjectionService
 
     private static double ResolveMaxAirVolume(
         IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles)
+        IReadOnlyList<VentilationCyclePlan> cycles)
     {
         var demandHistory = history
             .Where(item => item.DemandAirVolume is not null)
@@ -219,21 +220,21 @@ public sealed class SimulationTimelineProjectionService
             .ToList();
 
     private static IReadOnlyList<SimulationTimelinePoint> BuildAirVolumeExecutedPoints(
-        IReadOnlyList<EnvironmentControlCycle> cycles) =>
+        IReadOnlyList<VentilationCyclePlan> cycles) =>
         BuildStepPoints(cycles, cycle => cycle.PlannedAirVolume)
             .Where(item => item.Value is not null)
             .Select(item => new SimulationTimelinePoint(item.DateTime, item.Value!.Value))
             .ToList();
 
     private static IReadOnlyList<SimulationTimelinePoint> BuildAirVolumePlannedPoints(
-        IReadOnlyList<EnvironmentControlCycle> cycles) =>
+        IReadOnlyList<VentilationCyclePlan> cycles) =>
         BuildStepPoints(cycles, cycle => cycle.PlannedAirVolume)
             .Where(item => item.Value is not null)
             .Select(item => new SimulationTimelinePoint(item.DateTime, item.Value!.Value))
             .ToList();
 
     private static IReadOnlyList<SimulationCycleBoundaryViewModel> BuildCycleBoundaries(
-        IReadOnlyList<EnvironmentControlCycle> cycles) =>
+        IReadOnlyList<VentilationCyclePlan> cycles) =>
         cycles
             .OrderBy(item => item.StartTime)
             .Select(item => new SimulationCycleBoundaryViewModel(
@@ -245,7 +246,7 @@ public sealed class SimulationTimelineProjectionService
 
     private static IReadOnlyList<ISeries> BuildModeSeries(
         IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles)
+        IReadOnlyList<VentilationCyclePlan> cycles)
     {
         var desiredHistory = history
             .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, ModeToCode(item.DesiredMode)))
@@ -341,7 +342,7 @@ public sealed class SimulationTimelineProjectionService
 
     private static IReadOnlyList<ISeries> BuildLevelSeries(
         IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles,
+        IReadOnlyList<VentilationCyclePlan> cycles,
         IReadOnlyDictionary<string, int> levelCodeMap)
     {
         var requested = history
@@ -380,7 +381,7 @@ public sealed class SimulationTimelineProjectionService
 
     private static Dictionary<string, int> BuildLevelCodeMap(
         IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles)
+        IReadOnlyList<VentilationCyclePlan> cycles)
     {
         var levels = history
             .SelectMany(item => new[] { item.RequestedLevel, item.Level })
@@ -401,7 +402,7 @@ public sealed class SimulationTimelineProjectionService
 
     private static string BuildTimelineRangeLabel(
         IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles,
+        IReadOnlyList<VentilationCyclePlan> cycles,
         IReadOnlyList<ControlCommand> commands,
         DateTimeOffset now)
     {
@@ -418,7 +419,7 @@ public sealed class SimulationTimelineProjectionService
 
     private static (long MinTicks, long MaxTicks) ResolveTimelineBounds(
         IReadOnlyList<EnvironmentControlTickResult> history,
-        IReadOnlyList<EnvironmentControlCycle> cycles,
+        IReadOnlyList<VentilationCyclePlan> cycles,
         IReadOnlyList<ControlCommand> commands,
         DateTimeOffset now)
     {
@@ -517,8 +518,8 @@ public sealed class SimulationTimelineProjectionService
     }
 
     private static List<DateTimePoint> BuildStepPoints(
-        IReadOnlyList<EnvironmentControlCycle> cycles,
-        Func<EnvironmentControlCycle, double> valueSelector) =>
+        IReadOnlyList<VentilationCyclePlan> cycles,
+        Func<VentilationCyclePlan, double> valueSelector) =>
         BuildStepPoints(cycles, item => item.StartTime, item => item.EndTime, valueSelector);
 
     private static double ModeToCode(VentilationMode mode) =>

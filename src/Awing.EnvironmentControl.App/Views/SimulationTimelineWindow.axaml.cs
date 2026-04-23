@@ -5,10 +5,15 @@ namespace Awing.EnvironmentControl.App.Views;
 
 public partial class SimulationTimelineWindow : Window
 {
-    public SimulationTimelineWindow(SimulationWorkbenchViewModel viewModel)
+    public SimulationTimelineWindow()
     {
         InitializeComponent();
-        DataContext = viewModel;
         WindowState = WindowState.Maximized;
+    }
+
+    public SimulationTimelineWindow(SimulationWorkbenchViewModel viewModel)
+        : this()
+    {
+        DataContext = viewModel;
     }
 }

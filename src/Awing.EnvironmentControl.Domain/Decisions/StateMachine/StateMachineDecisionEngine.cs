@@ -54,18 +54,18 @@ public sealed class StateMachineDecisionEngine
     /// </summary>
     public VentilationDecision Decide(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput input,
         VentilationControlState currentState,
         ResolvedVentilationContext context)
     {
         var triggeredRules = new List<string>();
 
-        var desiredMode = _desiredModeResolver.Resolve(configuration, snapshot, currentState, context, triggeredRules);
-        var airVolume = _airVolumePipeline.Calculate(configuration, snapshot, currentState, context, desiredMode, triggeredRules);
+        var desiredMode = _desiredModeResolver.Resolve(configuration, input, currentState, context, triggeredRules);
+        var airVolume = _airVolumePipeline.Calculate(configuration, input, currentState, context, desiredMode, triggeredRules);
         var requestedExecutionTarget = _executionTargetResolver.Resolve(configuration, desiredMode, airVolume.EffectiveDemandAirVolume, context);
         var selection = _selectionResolver.Resolve(
             configuration,
-            snapshot,
+            input,
             currentState,
             context,
             desiredMode,
@@ -86,7 +86,7 @@ public sealed class StateMachineDecisionEngine
 
         var machineContext = new StateMachineDecisionContext(
             configuration,
-            snapshot,
+            input,
             currentState,
             context,
             desiredMode,
@@ -169,7 +169,7 @@ public sealed class StateMachineDecisionEngine
 /// </summary>
 internal sealed record StateMachineDecisionContext(
     EnvironmentControlConfiguration Configuration,
-    EnvironmentControlSnapshot Snapshot,
+    EnvironmentControlInput Input,
     VentilationControlState CurrentState,
     ResolvedVentilationContext Context,
     VentilationMode DesiredMode,

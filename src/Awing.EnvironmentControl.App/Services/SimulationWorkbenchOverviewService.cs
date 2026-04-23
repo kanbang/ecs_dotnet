@@ -21,12 +21,12 @@ public sealed class SimulationWorkbenchOverviewService
         {
             return
             [
-                new SimulationKeyValueRowViewModel("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
-                new SimulationKeyValueRowViewModel("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
-                new SimulationKeyValueRowViewModel("状态", context.Status),
-                new SimulationKeyValueRowViewModel("说明", "尚未生成 Tick，可以先单步推进或启动模拟。"),
-                new SimulationKeyValueRowViewModel("待执行命令", remainingCommands.ToString()),
-                new SimulationKeyValueRowViewModel("动态漂移", context.SignalSummary)
+                new("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
+                new("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
+                new("状态", context.Status),
+                new("说明", "尚未生成 Tick，可以先单步推进或启动模拟。"),
+                new("待执行命令", remainingCommands.ToString()),
+                new("动态漂移", context.SignalSummary)
             ];
         }
 
@@ -34,33 +34,33 @@ public sealed class SimulationWorkbenchOverviewService
 
         return
         [
-            new SimulationKeyValueRowViewModel("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
-            new SimulationKeyValueRowViewModel("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
-            new SimulationKeyValueRowViewModel("状态", context.Status),
-            new SimulationKeyValueRowViewModel("目标温度", FormatNumber(tick.Context.TargetTemperature)),
-            new SimulationKeyValueRowViewModel("舒适温度", FormatNumber(tick.Context.ComfortTemperature)),
-            new SimulationKeyValueRowViewModel("纵向启动温度", FormatNumber(tick.Context.StartLongWindTemperature)),
-            new SimulationKeyValueRowViewModel("期望模式", FormatModeName(tick.DesiredMode)),
-            new SimulationKeyValueRowViewModel("实际模式", FormatModeName(tick.Mode)),
-            new SimulationKeyValueRowViewModel("请求档位", tick.RequestedLevel ?? "-"),
-            new SimulationKeyValueRowViewModel("执行档位", tick.Level ?? "-"),
-            new SimulationKeyValueRowViewModel("执行阶段", FormatExecutionPhase(tick.ExecutionPhase)),
-            new SimulationKeyValueRowViewModel("需求风量", FormatNumber(tick.DemandAirVolume)),
-            new SimulationKeyValueRowViewModel("计划风量", FormatNumber(tick.PlannedAirVolume)),
-            new SimulationKeyValueRowViewModel("当前周期", cycle is null ? "-" : $"#{cycle.CycleSequence} {cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}"),
-            new SimulationKeyValueRowViewModel("周期内调整", cycle is null ? "-" : FormatCycleAdjustment(cycle)),
-            new SimulationKeyValueRowViewModel("冻结提前量", $"{tick.StateAfter.FreezeLeadTime.TotalSeconds:0}s"),
-            new SimulationKeyValueRowViewModel("风窗开度", cycle is null ? "-" : $"{cycle.AirInletOpeningPercent:0.##}%"),
-            new SimulationKeyValueRowViewModel("变频频率", cycle is null ? "-" : $"{cycle.VariableFanFrequency} Hz"),
-            new SimulationKeyValueRowViewModel("过渡最小风量", FormatNumber(tick.Context.TransitionalMinAirVolume)),
-            new SimulationKeyValueRowViewModel("过渡最大风量", FormatNumber(tick.Context.TransitionalMaxAirVolume)),
-            new SimulationKeyValueRowViewModel("最小通风基准", FormatNumber(tick.Context.MinimumVentilationBase)),
-            new SimulationKeyValueRowViewModel("延时状态", DescribeTransitionDelay(tick)),
-            new SimulationKeyValueRowViewModel("待执行命令", remainingCommands.ToString()),
-            new SimulationKeyValueRowViewModel("下条指令", nextCommand is null ? "-" : $"{nextCommand.Timestamp:HH:mm:ss.fff} {SimulationInstructionLogService.FormatCommandLabel(nextCommand)}"),
-            new SimulationKeyValueRowViewModel("已显示指令", context.DispatchedCommandCount.ToString()),
-            new SimulationKeyValueRowViewModel("动态漂移", context.SignalSummary),
-            new SimulationKeyValueRowViewModel("原因", tick.Reason ?? "-")
+            new("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
+            new("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
+            new("状态", context.Status),
+            new("目标温度", FormatNumber(tick.Context.TargetTemperature)),
+            new("舒适温度", FormatNumber(tick.Context.ComfortTemperature)),
+            new("纵向启动温度", FormatNumber(tick.Context.StartLongWindTemperature)),
+            new("期望模式", FormatModeName(tick.DesiredMode)),
+            new("实际模式", FormatModeName(tick.Mode)),
+            new("请求档位", tick.RequestedLevel ?? "-"),
+            new("执行档位", tick.Level ?? "-"),
+            new("执行阶段", FormatExecutionPhase(tick.ExecutionPhase)),
+            new("需求风量", FormatNumber(tick.DemandAirVolume)),
+            new("计划风量", FormatNumber(tick.PlannedAirVolume)),
+            new("当前周期", cycle is null ? "-" : $"#{cycle.CycleSequence} {cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}"),
+            new("周期内调整", cycle is null ? "-" : FormatCycleAdjustment(cycle)),
+            new("冻结提前量", $"{tick.StateAfter.FreezeLeadTime.TotalSeconds:0}s"),
+            new("风窗开度", cycle is null ? "-" : $"{cycle.AirInletOpeningPercent:0.##}%"),
+            new("变频频率", cycle is null ? "-" : $"{cycle.VariableFanFrequency} Hz"),
+            new("过渡最小风量", FormatNumber(tick.Context.TransitionalMinAirVolume)),
+            new("过渡最大风量", FormatNumber(tick.Context.TransitionalMaxAirVolume)),
+            new("最小通风基准", FormatNumber(tick.Context.MinimumVentilationBase)),
+            new("延时状态", DescribeTransitionDelay(tick)),
+            new("待执行命令", remainingCommands.ToString()),
+            new("下条指令", nextCommand is null ? "-" : $"{nextCommand.Timestamp:HH:mm:ss.fff} {SimulationInstructionLogService.FormatCommandLabel(nextCommand)}"),
+            new("已显示指令", context.DispatchedCommandCount.ToString()),
+            new("动态漂移", context.SignalSummary),
+            new("原因", tick.Reason ?? "-")
         ];
     }
 
@@ -141,7 +141,7 @@ public sealed class SimulationWorkbenchOverviewService
             _ => phase.ToString()
         };
 
-    public static string FormatCycleAdjustment(EnvironmentControlCycle cycle) =>
+    public static string FormatCycleAdjustment(VentilationCyclePlan cycle) =>
         cycle.WasAdjustedInCycle
             ? cycle.InCycleAdjustmentSummary ?? "已调整"
             : "未调整";

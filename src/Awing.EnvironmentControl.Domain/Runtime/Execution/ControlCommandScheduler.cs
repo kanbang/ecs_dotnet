@@ -17,7 +17,7 @@ public sealed class ControlCommandScheduler : IControlCommandScheduler
     /// 初始化时会把周期内所有命令压平成单一时间线，并跳过时钟起点之前的历史命令。
     /// </summary>
     public ControlCommandScheduleState Initialize(
-        IReadOnlyList<EnvironmentControlCycle> publishedCycles,
+        IReadOnlyList<VentilationCyclePlan> publishedCycles,
         DateTimeOffset clockStartTime)
     {
         var commands = FlattenCommands(publishedCycles);
@@ -37,7 +37,7 @@ public sealed class ControlCommandScheduler : IControlCommandScheduler
     /// </summary>
     public ControlCommandScheduleUpdate UpdatePlan(
         ControlCommandScheduleState state,
-        IReadOnlyList<EnvironmentControlCycle> publishedCycles,
+        IReadOnlyList<VentilationCyclePlan> publishedCycles,
         DateTimeOffset updatedAt)
     {
         ArgumentNullException.ThrowIfNull(state);
@@ -113,7 +113,7 @@ public sealed class ControlCommandScheduler : IControlCommandScheduler
     /// 把所有已发布周期中的命令压平成单一时间轴。
     /// 统一排序规则保证相同时间戳下的命令顺序稳定，便于调试、对拍和指纹计算。
     /// </summary>
-    private static IReadOnlyList<ControlCommand> FlattenCommands(IReadOnlyList<EnvironmentControlCycle> publishedCycles) =>
+    private static IReadOnlyList<ControlCommand> FlattenCommands(IReadOnlyList<VentilationCyclePlan> publishedCycles) =>
         publishedCycles
             .SelectMany(cycle => cycle.Commands)
             .OrderBy(command => command.Timestamp)

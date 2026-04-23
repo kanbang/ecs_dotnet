@@ -14,8 +14,8 @@ public static class EnvironmentControlEventBuilder
     public static IReadOnlyList<EnvironmentControlEvent> BuildEvents(
         EnvironmentControlState previousState,
         EnvironmentControlState nextState,
-        IReadOnlyList<EnvironmentControlCycle> publishedCycles,
-        EnvironmentControlCycle? currentCycle,
+        IReadOnlyList<VentilationCyclePlan> publishedCycles,
+        VentilationCyclePlan? currentCycle,
         VentilationPlan candidatePlan,
         VentilationPlan publishedPlan,
         DateTimeOffset timestamp,
@@ -50,7 +50,7 @@ public static class EnvironmentControlEventBuilder
 
         foreach (var cycle in publishedPlan.Cycles.Where(published => candidatePlan.Cycles.All(candidate => candidate.CycleId != published.CycleId)))
         {
-            events.Add(CreateEvent(timestamp, EnvironmentControlEventType.CycleReplanned, $"周期 {cycle.CycleSequence} 来自冻结保留", ToRuntimeCycle(cycle)));
+            events.Add(CreateEvent(timestamp, EnvironmentControlEventType.CycleReplanned, $"周期 {cycle.CycleSequence} 来自冻结保留", cycle));
         }
 
         if (currentCycle is not null)
@@ -112,7 +112,7 @@ public static class EnvironmentControlEventBuilder
         DateTimeOffset timestamp,
         EnvironmentControlEventType type,
         string label,
-        EnvironmentControlCycle? cycle = null) =>
+        VentilationCyclePlan? cycle = null) =>
         new()
         {
             Timestamp = timestamp,
@@ -125,26 +125,4 @@ public static class EnvironmentControlEventBuilder
     /// <summary>
     /// 把规划态周期临时投影成运行态周期，供事件构建阶段复用统一的周期标识。
     /// </summary>
-    private static EnvironmentControlCycle ToRuntimeCycle(VentilationCyclePlan cycle) =>
-        new()
-        {
-            CycleId = cycle.CycleId,
-            CycleSequence = cycle.CycleSequence,
-            StartTime = cycle.StartTime,
-            EndTime = cycle.EndTime,
-            IsFrozen = cycle.IsFrozen,
-            Mode = cycle.Mode,
-            Level = cycle.Level,
-            TargetAirVolume = cycle.TargetAirVolume,
-            PlannedAirVolume = cycle.PlannedAirVolume,
-            VariableFanFrequency = cycle.VariableFanFrequency,
-            FanOpenDurationSeconds = cycle.FanOpenDurationSeconds,
-            AlternateRunCount = cycle.AlternateRunCount,
-            AirInletOpeningPercent = cycle.AirInletOpeningPercent,
-            WasAdjustedInCycle = cycle.WasAdjustedInCycle,
-            OriginalFanOpenDurationSeconds = cycle.OriginalFanOpenDurationSeconds,
-            OriginalEndTime = cycle.OriginalEndTime,
-            InCycleAdjustmentSummary = cycle.InCycleAdjustmentSummary,
-            Commands = cycle.Commands
-        };
 }

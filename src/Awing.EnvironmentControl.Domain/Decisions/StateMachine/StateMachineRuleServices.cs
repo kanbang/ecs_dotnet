@@ -16,7 +16,7 @@ internal sealed class StateMachineDesiredModeResolver
     /// </summary>
     public VentilationMode Resolve(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         VentilationControlState currentState,
         ResolvedVentilationContext context,
         ICollection<string> triggeredRules)
@@ -98,7 +98,7 @@ internal sealed class StateMachineAirVolumePipeline
     /// </summary>
     public StateMachineAirVolumeResult Calculate(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         VentilationControlState currentState,
         ResolvedVentilationContext context,
         VentilationMode desiredMode,
@@ -121,7 +121,7 @@ internal sealed class StateMachineAirVolumePipeline
     /// </summary>
     private static double ResolveRequestedBaseAirVolume(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         VentilationControlState currentState,
         ResolvedVentilationContext context,
         VentilationMode desiredMode,
@@ -144,7 +144,7 @@ internal sealed class StateMachineAirVolumePipeline
     /// </summary>
     private static double ResolveMiniVentilationAirVolume(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         VentilationControlState currentState,
         ResolvedVentilationContext context,
         out MiniVentilationTrendState? miniTrend)
@@ -215,7 +215,7 @@ internal sealed class StateMachineAirVolumePipeline
     /// </summary>
     private static double ResolveTransitionalAirVolume(
         ResolvedVentilationContext context,
-        EnvironmentControlSnapshot snapshot)
+        EnvironmentControlInput snapshot)
     {
         if (context.TransitionalMinAirVolume is null
             || context.TransitionalMaxAirVolume is null
@@ -247,7 +247,7 @@ internal sealed class StateMachineAirVolumePipeline
     private static double ResolveLongitudinalAirVolume(
         EnvironmentControlConfiguration configuration,
         ResolvedVentilationContext context,
-        EnvironmentControlSnapshot snapshot)
+        EnvironmentControlInput snapshot)
     {
         var selectedLevel = VentilationLevelResolver.ResolveLongitudinalLevelByTemperature(configuration, context, snapshot.IndoorAvgTemp);
         if (selectedLevel is null)
@@ -266,7 +266,7 @@ internal sealed class StateMachineAirVolumePipeline
     /// </summary>
     private static double ResolveCorrectedAirVolume(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         ResolvedVentilationContext context,
         VentilationMode desiredMode,
         double requestedBaseAirVolume,
@@ -293,7 +293,7 @@ internal sealed class StateMachineAirVolumePipeline
     /// </summary>
     private static double? ResolveGasAdjustedAirVolume(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         VentilationMode mode,
         double baseAirVolume,
         ResolvedVentilationContext context,
@@ -355,7 +355,7 @@ internal sealed class StateMachineAirVolumePipeline
     /// </summary>
     private static double? ResolveDehumidifiedAirVolume(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         double baseAirVolume,
         ResolvedVentilationContext context,
         ICollection<string> triggeredRules)
@@ -401,7 +401,7 @@ internal sealed class StateMachineAirVolumePipeline
     /// </summary>
     private static double ApplyAirVolumeChangeConstraint(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         VentilationControlState currentState,
         double requestedAirVolume,
         VentilationMode desiredMode)
@@ -511,7 +511,7 @@ internal sealed class StateMachineSelectionResolver
     /// </summary>
     public StateMachineSelectionResult Resolve(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         VentilationControlState currentState,
         ResolvedVentilationContext context,
         VentilationMode desiredMode,
@@ -558,7 +558,7 @@ internal sealed class StateMachineSelectionResolver
     /// </summary>
     private static StateMachineSelectionResult ResolveSameModeTranMiniSelection(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         VentilationControlState currentState,
         double requestedAirVolume,
         string? requestedLevel,
@@ -620,7 +620,7 @@ internal sealed class StateMachineSelectionResolver
     /// </summary>
     private static StateMachineSelectionResult ResolveSameModeLongitudinalSelection(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         VentilationControlState currentState,
         ResolvedVentilationContext context,
         double requestedAirVolume,
@@ -686,7 +686,7 @@ internal sealed class StateMachineSelectionResolver
     /// </summary>
     private StateMachineSelectionResult ResolveCrossModeSelection(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput snapshot,
         VentilationControlState currentState,
         VentilationMode desiredMode,
         double requestedAirVolume,
@@ -1196,9 +1196,9 @@ internal static class StateMachineReasonBuilder
     {
         var baseReason = context.DesiredMode switch
         {
-            VentilationMode.LongitudinalVentilation => $"满足纵向进入条件，室内温度 {Format(context.Snapshot.IndoorAvgTemp)}，纵向启动温度 {Format(context.Context.StartLongWindTemperature)}",
-            VentilationMode.MiniVentilation => $"室内温度 {Format(context.Snapshot.IndoorAvgTemp)} 落在目标/舒适区间内",
-            _ => $"室内温度 {Format(context.Snapshot.IndoorAvgTemp)} 高于舒适温度 {Format(context.Context.ComfortTemperature)}，进入过渡通风"
+            VentilationMode.LongitudinalVentilation => $"满足纵向进入条件，室内温度 {Format(context.Input.IndoorAvgTemp)}，纵向启动温度 {Format(context.Context.StartLongWindTemperature)}",
+            VentilationMode.MiniVentilation => $"室内温度 {Format(context.Input.IndoorAvgTemp)} 落在目标/舒适区间内",
+            _ => $"室内温度 {Format(context.Input.IndoorAvgTemp)} 高于舒适温度 {Format(context.Context.ComfortTemperature)}，进入过渡通风"
         };
 
         if (context.FinalMode != context.DesiredMode || !string.Equals(context.FinalLevel, context.RequestedExecutionTarget?.LevelName, StringComparison.Ordinal))

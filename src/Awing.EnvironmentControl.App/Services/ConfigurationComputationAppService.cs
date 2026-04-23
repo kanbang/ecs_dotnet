@@ -45,8 +45,15 @@ public sealed class ConfigurationComputationAppService
         DayAgeSelectionMode mode) =>
         _computationService.ResolveWeightCurve(configuration, dayAge, mode);
 
+#pragma warning disable CS0618
     public EnvironmentControlComputationResult Compute(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlScenario scenario) =>
         _computationService.Compute(configuration, scenario);
+#pragma warning restore CS0618
+
+    public EnvironmentControlComputationResult Compute(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlInput input) =>
+        _computationService.Compute(configuration, input);
 }

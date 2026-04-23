@@ -2,7 +2,7 @@
 namespace Awing.EnvironmentControl.Domain.Runtime.Models;
 
 // 这一组模型承载“规划态/决策态”。
-// 审阅时可以按 Snapshot -> Context -> Decision -> CyclePlan -> Plan 这条链路阅读。
+// 审阅时可以按 Input -> Context -> Decision -> CyclePlan -> Plan 这条链路阅读。
 
 public enum VentilationMode
 {
@@ -48,10 +48,10 @@ public sealed class EnvironmentControlPlannerOptions
 }
 
 /// <summary>
-/// 当前时刻的环境快照。
-/// 只表达观测值与输入条件，不携带上一轮控制器记忆。
+/// 统一的环控输入模型。
+/// 它直接表达某一时刻的环境观测值与控制允许条件，是实时、模拟和分析共用的核心输入。
 /// </summary>
-public sealed class EnvironmentControlSnapshot
+public class EnvironmentControlInput
 {
     public required DateTimeOffset Timestamp { get; init; }
     public DateTimeOffset? BatchStartTime { get; init; }
@@ -94,6 +94,15 @@ public sealed class EnvironmentControlSnapshot
 
     public int EffectiveCurrentQuantity(EnvironmentControlConfiguration configuration) =>
         CurrentQuantity ?? configuration.Breeding.CurrentQuantity;
+}
+
+/// <summary>
+/// 旧的快照命名兼容层。
+/// 后续调用方应直接使用 <see cref="EnvironmentControlInput"/>。
+/// </summary>
+[Obsolete("Use EnvironmentControlInput instead.")]
+public sealed class EnvironmentControlSnapshot : EnvironmentControlInput
+{
 }
 
 public sealed class MiniVentilationTrendState
@@ -259,7 +268,7 @@ public sealed class ControlCommand
 /// 单个周期的规划结果。
 /// CandidatePlan、PublishedPlan 和 RuntimeCycle 都围绕这个结构做不同视角的封装。
 /// </summary>
-public sealed class VentilationCyclePlan
+public class VentilationCyclePlan
 {
     public required Guid CycleId { get; init; }
     public int CycleSequence { get; init; }
@@ -300,10 +309,13 @@ public sealed class VentilationPlan
 /// </summary>
 public sealed class VentilationPlanningResult
 {
-    public required EnvironmentControlSnapshot Snapshot { get; init; }
+    public required EnvironmentControlInput Input { get; init; }
     public required ResolvedVentilationContext Context { get; init; }
     public required VentilationDecision Decision { get; init; }
     public required VentilationPlan CandidatePlan { get; init; }
     public required VentilationPlan PublishedPlan { get; init; }
     public required VentilationControlState NextState { get; init; }
+
+    [Obsolete("Use Input instead.")]
+    public EnvironmentControlInput Snapshot => Input;
 }

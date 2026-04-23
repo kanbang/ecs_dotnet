@@ -142,17 +142,18 @@ internal static class Program
         }
     }
 
-    private static EnvironmentControlScenario CreateBaseScenario(
+    private static EnvironmentControlInput CreateBaseScenario(
         EnvironmentControlConfiguration configuration,
         int? dayAge = null,
         int? quantity = null) =>
         new()
         {
-            OverrideDayAge = dayAge ?? configuration.Breeding.DayAge,
-            OverrideCurrentQuantity = quantity ?? configuration.Breeding.CurrentQuantity,
-            IndoorAverageTemperature = 24.5,
-            OutdoorTemperature = 17.5,
-            IndoorHumidity = 68,
+            Timestamp = DateTimeOffset.Now,
+            DayAge = dayAge ?? configuration.Breeding.DayAge,
+            CurrentQuantity = quantity ?? configuration.Breeding.CurrentQuantity,
+            IndoorAvgTemp = 24.5,
+            OutdoorTemp = 17.5,
+            Humidity = 68,
             WindSpeed = 0.6,
             CO2 = 850,
             NH3 = 8,

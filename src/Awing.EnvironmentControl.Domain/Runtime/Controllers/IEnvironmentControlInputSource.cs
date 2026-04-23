@@ -11,5 +11,5 @@ public interface IEnvironmentControlInputSource
     /// <summary>
     /// 为指定时刻创建一帧控制输入。
     /// </summary>
-    EnvironmentControlInputFrame CreateInputFrame(DateTimeOffset now);
+    EnvironmentControlInput CreateInputFrame(DateTimeOffset now);
 }

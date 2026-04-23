@@ -38,7 +38,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         FeedbackFilePath = feedbackFilePath;
         FeedbackText = feedbackDocument.Content;
         FeedbackStatus = $"反馈文件: {feedbackFilePath}";
-        EnvironmentInput = ScenarioInputViewModel.FromScenario(EnvironmentControlScenarioFactory.CreateDefault(configuration));
+        EnvironmentInput = ScenarioInputViewModel.FromInput(EnvironmentControlInputFactory.CreateDefault(configuration));
         SimulationWorkbench = new SimulationWorkbenchViewModel(configuration);
         ApplyDefaultTestOverrides(EnvironmentInput);
         SimulationWorkbench.ApplyDefaultTestOverrides();
@@ -134,19 +134,19 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     public void ResetScenario()
     {
-        EnvironmentInput.Load(EnvironmentControlScenarioFactory.CreateDefault(_configuration));
+        EnvironmentInput.Load(EnvironmentControlInputFactory.CreateDefault(_configuration));
         ApplyDefaultTestOverrides(EnvironmentInput);
         RefreshComputation();
     }
 
     public void RefreshComputation()
     {
-        var scenario = EnvironmentInput.ToScenario();
-        var result = _computationService.Compute(_configuration, scenario);
+        var input = EnvironmentInput.ToInput();
+        var result = _computationService.Compute(_configuration, input);
 
         Summary =
-            $"数据库日龄 {_configuration.Breeding.DayAge}，测试日龄 {scenario.EffectiveDayAge(_configuration)}，" +
-            $"数据库存栏 {_configuration.Breeding.CurrentQuantity}，测试存栏 {scenario.EffectiveCurrentQuantity(_configuration)}";
+            $"数据库日龄 {_configuration.Breeding.DayAge}，测试日龄 {input.EffectiveDayAge(_configuration)}，" +
+            $"数据库存栏 {_configuration.Breeding.CurrentQuantity}，测试存栏 {input.EffectiveCurrentQuantity(_configuration)}";
 
         UpdateHeaderSummary();
         Replace(ResolvedGroups, BuildResolvedGroups(result));
@@ -165,7 +165,7 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     private void UpdateHeaderSummary()
     {
-        var scenario = SimulationWorkbench.SimulationInput.ToScenario();
+        var scenario = SimulationWorkbench.SimulationInput.ToInput();
         Summary =
             $"数据库日龄 {_configuration.Breeding.DayAge}，测试日龄 {scenario.EffectiveDayAge(_configuration)}，" +
             $"数据库存栏 {_configuration.Breeding.CurrentQuantity}，测试存栏 {scenario.EffectiveCurrentQuantity(_configuration)}";
@@ -529,8 +529,8 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     private IReadOnlyList<ResolvedGroupViewModel> BuildResolvedGroups(EnvironmentControlComputationResult computation)
     {
-        var scenarioKey = BuildScenarioKey(computation.Scenario, _configuration);
-        var scenarioSummary = BuildScenarioSummary(computation.Scenario, _configuration);
+        var scenarioKey = BuildScenarioKey(computation.Input, _configuration);
+        var scenarioSummary = BuildScenarioSummary(computation.Input, _configuration);
         var scenarioReview = GetOrCreateScenarioReview(scenarioKey, scenarioSummary);
 
         return computation.Values
@@ -657,13 +657,13 @@ public sealed class MainWindowViewModel : ViewModelBase
         ReviewStatus = $"{message} ({DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}) - {ReviewFilePath}";
     }
 
-    private static string BuildScenarioKey(EnvironmentControlScenario scenario, EnvironmentControlConfiguration configuration) =>
+    private static string BuildScenarioKey(EnvironmentControlInput scenario, EnvironmentControlConfiguration configuration) =>
         string.Join("|",
             scenario.EffectiveDayAge(configuration),
             scenario.EffectiveCurrentQuantity(configuration),
-            FormatScenarioNumber(scenario.OutdoorTemperature),
-            FormatScenarioNumber(scenario.IndoorAverageTemperature),
-            FormatScenarioNumber(scenario.IndoorHumidity),
+            FormatScenarioNumber(scenario.OutdoorTemp),
+            FormatScenarioNumber(scenario.IndoorAvgTemp),
+            FormatScenarioNumber(scenario.Humidity),
             scenario.CO2?.ToString() ?? "null",
             scenario.NH3?.ToString() ?? "null",
             FormatScenarioNumber(scenario.Pressure),
@@ -673,8 +673,8 @@ public sealed class MainWindowViewModel : ViewModelBase
             scenario.AllowLongitudinalVentilation,
             scenario.WetCurtainActive);
 
-    private static string BuildScenarioSummary(EnvironmentControlScenario scenario, EnvironmentControlConfiguration configuration) =>
-        $"日龄={scenario.EffectiveDayAge(configuration)}, 存栏={scenario.EffectiveCurrentQuantity(configuration)}, 室外温度={FormatScenarioNumber(scenario.OutdoorTemperature)}, 舍内均温={FormatScenarioNumber(scenario.IndoorAverageTemperature)}, 湿度={FormatScenarioNumber(scenario.IndoorHumidity)}, CO2={scenario.CO2?.ToString() ?? "null"}, NH3={scenario.NH3?.ToString() ?? "null"}";
+    private static string BuildScenarioSummary(EnvironmentControlInput scenario, EnvironmentControlConfiguration configuration) =>
+        $"日龄={scenario.EffectiveDayAge(configuration)}, 存栏={scenario.EffectiveCurrentQuantity(configuration)}, 室外温度={FormatScenarioNumber(scenario.OutdoorTemp)}, 舍内均温={FormatScenarioNumber(scenario.IndoorAvgTemp)}, 湿度={FormatScenarioNumber(scenario.Humidity)}, CO2={scenario.CO2?.ToString() ?? "null"}, NH3={scenario.NH3?.ToString() ?? "null"}";
 
     private static string FormatScenarioNumber(object? value) =>
         value switch
@@ -1039,13 +1039,23 @@ public sealed class ScenarioInputViewModel : ViewModelBase
         set => Pressure = Math.Round(value, 1);
     }
 
+#pragma warning disable CS0618
     public static ScenarioInputViewModel FromScenario(EnvironmentControlScenario scenario)
     {
         var viewModel = new ScenarioInputViewModel();
         viewModel.Load(scenario);
         return viewModel;
     }
+#pragma warning restore CS0618
 
+    public static ScenarioInputViewModel FromInput(EnvironmentControlInput input)
+    {
+        var viewModel = new ScenarioInputViewModel();
+        viewModel.Load(input);
+        return viewModel;
+    }
+
+#pragma warning disable CS0618
     public void Load(EnvironmentControlScenario scenario)
     {
         DayAge = scenario.OverrideDayAge;
@@ -1063,7 +1073,27 @@ public sealed class ScenarioInputViewModel : ViewModelBase
         AllowLongitudinalVentilation = scenario.AllowLongitudinalVentilation;
         WetCurtainActive = scenario.WetCurtainActive;
     }
+#pragma warning restore CS0618
 
+    public void Load(EnvironmentControlInput input)
+    {
+        DayAge = input.DayAge;
+        CurrentQuantity = input.CurrentQuantity;
+        OutdoorTemperature = input.OutdoorTemp;
+        IndoorAverageTemperature = input.IndoorAvgTemp;
+        IndoorHumidity = input.Humidity;
+        CO2 = input.CO2;
+        NH3 = input.NH3;
+        WindSpeed = input.WindSpeed;
+        Pressure = input.Pressure;
+        IsDaytime = input.IsDaytime;
+        HeatingActive = input.HeatingActive;
+        AllowDehumidification = input.AllowDehumidification;
+        AllowLongitudinalVentilation = input.AllowLongitudinalVentilation;
+        WetCurtainActive = input.WetCurtainActive;
+    }
+
+#pragma warning disable CS0618
     public EnvironmentControlScenario ToScenario() =>
         new()
         {
@@ -1072,6 +1102,27 @@ public sealed class ScenarioInputViewModel : ViewModelBase
             OutdoorTemperature = OutdoorTemperature,
             IndoorAverageTemperature = IndoorAverageTemperature,
             IndoorHumidity = IndoorHumidity,
+            CO2 = CO2,
+            NH3 = NH3,
+            WindSpeed = WindSpeed,
+            Pressure = Pressure,
+            IsDaytime = IsDaytime,
+            HeatingActive = HeatingActive,
+            AllowDehumidification = AllowDehumidification,
+            AllowLongitudinalVentilation = AllowLongitudinalVentilation,
+            WetCurtainActive = WetCurtainActive
+        };
+#pragma warning restore CS0618
+
+    public EnvironmentControlInput ToInput(DateTimeOffset? timestamp = null) =>
+        new()
+        {
+            Timestamp = timestamp ?? DateTimeOffset.Now,
+            DayAge = DayAge,
+            CurrentQuantity = CurrentQuantity,
+            OutdoorTemp = OutdoorTemperature,
+            IndoorAvgTemp = IndoorAverageTemperature,
+            Humidity = IndoorHumidity,
             CO2 = CO2,
             NH3 = NH3,
             WindSpeed = WindSpeed,

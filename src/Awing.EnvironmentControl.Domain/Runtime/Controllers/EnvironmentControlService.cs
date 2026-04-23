@@ -1,0 +1,305 @@
+using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Decisions.StateMachine;
+using Awing.EnvironmentControl.Domain.Runtime.Context;
+using Awing.EnvironmentControl.Domain.Runtime.Models;
+using Awing.EnvironmentControl.Domain.Runtime.Planning;
+
+namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
+
+/// <summary>
+/// 统一的单次环控服务。
+/// 它把上下文解析、状态机决策、周期规划、发布合并和状态回写串成一条唯一主链。
+/// </summary>
+public sealed class EnvironmentControlService : IEnvironmentControlService
+{
+    private readonly ContextResolver _contextResolver;
+    private readonly StateMachineDecisionEngine _decisionEngine;
+    private readonly CyclePlanner _cyclePlanner;
+    private readonly PlanMergeService _planMergeService;
+    private readonly EnvironmentControlComposer _composer;
+
+    public EnvironmentControlService()
+        : this(
+            new ContextResolver(),
+            new StateMachineDecisionEngine(),
+            new CyclePlanner(),
+            new PlanMergeService())
+    {
+    }
+
+    public EnvironmentControlService(
+        ContextResolver contextResolver,
+        StateMachineDecisionEngine decisionEngine,
+        CyclePlanner cyclePlanner,
+        PlanMergeService planMergeService)
+    {
+        _contextResolver = contextResolver;
+        _decisionEngine = decisionEngine;
+        _cyclePlanner = cyclePlanner;
+        _planMergeService = planMergeService;
+        _composer = new EnvironmentControlComposer(
+            _contextResolver,
+            _decisionEngine,
+            _cyclePlanner,
+            _planMergeService);
+    }
+
+    /// <inheritdoc />
+    public EnvironmentControlTickResult Tick(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlInput input,
+        EnvironmentControlState state,
+        EnvironmentControlPlannerOptions? options = null)
+    {
+        options ??= new EnvironmentControlPlannerOptions();
+
+        var planningState = ToPlanningState(state);
+        var currentPlan = ToPlan(state);
+        var composition = _composer.Compose(configuration, input, planningState, currentPlan, options);
+        var publishedCycles = composition.PublishedPlan.Cycles;
+        var currentCycle = ResolveCurrentCycle(publishedCycles, input.Timestamp);
+        var nextState = BuildRuntimeState(
+            state,
+            input,
+            composition.Decision,
+            composition.PublishedPlan,
+            publishedCycles,
+            currentCycle);
+        var events = EnvironmentControlEventBuilder.BuildEvents(
+            state,
+            nextState,
+            publishedCycles,
+            currentCycle,
+            composition.CandidatePlan,
+            composition.PublishedPlan,
+            input.Timestamp,
+            composition.Decision.TriggeredRules);
+
+        return new EnvironmentControlTickResult
+        {
+            Timestamp = input.Timestamp,
+            InputFrame = input,
+            StateBefore = state,
+            StateAfter = nextState,
+            Context = composition.Context,
+            DesiredMode = composition.Decision.DesiredMode,
+            Mode = composition.Decision.Mode,
+            Level = composition.Decision.TargetLevel,
+            RequestedLevel = composition.Decision.RequestedLevel,
+            ExecutionPhase = composition.Decision.ExecutionPhase,
+            DemandAirVolume = composition.Decision.FinalDemandAirVolume,
+            PlannedAirVolume = currentCycle?.PlannedAirVolume ?? publishedCycles.FirstOrDefault()?.PlannedAirVolume,
+            CurrentCycle = currentCycle,
+            PlannedCycles = publishedCycles,
+            Commands = composition.PublishedPlan.Cycles.SelectMany(cycle => cycle.Commands).OrderBy(command => command.Timestamp).ToList(),
+            Events = events,
+            TriggeredRules = composition.Decision.TriggeredRules,
+            Reason = composition.Decision.Reason
+        };
+    }
+
+    /// <inheritdoc />
+    public VentilationPlanningResult Plan(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlInput input,
+        VentilationControlState? currentState = null,
+        VentilationPlan? currentPlan = null,
+        EnvironmentControlPlannerOptions? options = null)
+    {
+        currentState ??= VentilationControlState.Empty;
+        options ??= new EnvironmentControlPlannerOptions();
+
+        var composition = _composer.Compose(configuration, input, currentState, currentPlan, options);
+        var nextState = BuildPlanningState(currentState, input, composition.Decision, composition.PublishedPlan);
+
+        return new VentilationPlanningResult
+        {
+            Input = input,
+            Context = composition.Context,
+            Decision = composition.Decision,
+            CandidatePlan = composition.CandidatePlan,
+            PublishedPlan = composition.PublishedPlan,
+            NextState = nextState
+        };
+    }
+
+    /// <inheritdoc />
+#pragma warning disable CS0618
+    public VentilationPlanningResult Plan(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlScenario scenario,
+        VentilationControlState? currentState = null,
+        VentilationPlan? currentPlan = null,
+        EnvironmentControlPlannerOptions? options = null)
+    {
+        var input = scenario.ToInput(configuration);
+        return Plan(configuration, input, currentState, currentPlan, options);
+    }
+#pragma warning restore CS0618
+
+    /// <summary>
+    /// 将运行态裁剪成决策/规划真正需要的状态子集。
+    /// </summary>
+    private static VentilationControlState ToPlanningState(EnvironmentControlState state) =>
+        new()
+        {
+            PreviousFinalDemandAirVolume = state.PreviousFinalDemandAirVolume,
+            PreviousIndoorAverageTemperature = state.PreviousIndoorAverageTemperature,
+            CurrentMode = state.CurrentMode,
+            CurrentLevel = state.CurrentLevel,
+            CurrentExecutionPhase = state.CurrentExecutionPhase,
+            CurrentVariableFanFrequency = state.CurrentVariableFanFrequency,
+            CurrentAirInletOpening = state.CurrentAirInletOpeningPercent,
+            CurrentAlternateSlot = state.CurrentAlternateSlot,
+            CurrentPlanRevision = state.CurrentPlanRevision,
+            LastModeOrLevelChangeTimestamp = state.LastModeOrLevelChangeTimestamp,
+            LastAirVolumeChangeTimestamp = state.LastAirVolumeChangeTimestamp,
+            MiniTrend = state.MiniTrend,
+            TranMiniAdjustmentTrend = state.TranMiniAdjustmentTrend,
+            LongitudinalAdjustmentTrend = state.LongitudinalAdjustmentTrend,
+            CrossModeTransition = state.CrossModeTransition,
+            EquipmentStates = state.EquipmentStates
+        };
+
+    /// <summary>
+    /// 将运行态中已发布周期重新包装成规划态。
+    /// </summary>
+    private static VentilationPlan? ToPlan(EnvironmentControlState state)
+    {
+        if (state.PublishedCycles.Count == 0)
+        {
+            return null;
+        }
+
+        return new VentilationPlan
+        {
+            PlanRevision = state.CurrentPlanRevision,
+            GeneratedAt = state.CurrentCycleStartTime ?? state.PublishedCycles.Min(cycle => cycle.StartTime),
+            FreezeLeadTime = state.FreezeLeadTime,
+            Cycles = state.PublishedCycles
+        };
+    }
+
+    /// <summary>
+    /// 将本轮规划结果沉淀成下一拍可复用的规划态。
+    /// </summary>
+    private static VentilationControlState BuildPlanningState(
+        VentilationControlState currentState,
+        EnvironmentControlInput input,
+        VentilationDecision decision,
+        VentilationPlan publishedPlan)
+    {
+        var firstCycle = publishedPlan.Cycles
+            .OrderBy(cycle => cycle.StartTime)
+            .FirstOrDefault();
+
+        return new VentilationControlState
+        {
+            PreviousFinalDemandAirVolume = decision.FinalDemandAirVolume,
+            PreviousIndoorAverageTemperature = input.IndoorAvgTemp ?? currentState.PreviousIndoorAverageTemperature,
+            CurrentMode = decision.Mode,
+            CurrentLevel = decision.TargetLevel,
+            CurrentExecutionPhase = decision.ExecutionPhase,
+            CurrentVariableFanFrequency = firstCycle?.VariableFanFrequency ?? currentState.CurrentVariableFanFrequency,
+            CurrentAirInletOpening = firstCycle?.AirInletOpeningPercent ?? currentState.CurrentAirInletOpening,
+            CurrentAlternateSlot = ResolveNextAlternateSlot(currentState.CurrentAlternateSlot, decision.ExecutionTarget),
+            CurrentPlanRevision = publishedPlan.PlanRevision,
+            LastModeOrLevelChangeTimestamp = !string.Equals(currentState.CurrentLevel, decision.TargetLevel, StringComparison.Ordinal)
+                || currentState.CurrentMode != decision.Mode
+                ? firstCycle?.StartTime
+                : currentState.LastModeOrLevelChangeTimestamp,
+            LastAirVolumeChangeTimestamp = HasDemandChanged(currentState.PreviousFinalDemandAirVolume, decision.FinalDemandAirVolume)
+                ? input.Timestamp
+                : currentState.LastAirVolumeChangeTimestamp,
+            MiniTrend = decision.MiniTrend,
+            TranMiniAdjustmentTrend = decision.TranMiniAdjustmentTrend,
+            LongitudinalAdjustmentTrend = decision.LongitudinalAdjustmentTrend,
+            CrossModeTransition = decision.CrossModeTransition,
+            EquipmentStates = currentState.EquipmentStates
+        };
+    }
+
+    /// <summary>
+    /// 将本轮决策结果沉淀回运行态。
+    /// </summary>
+    private static EnvironmentControlState BuildRuntimeState(
+        EnvironmentControlState previousState,
+        EnvironmentControlInput input,
+        VentilationDecision decision,
+        VentilationPlan publishedPlan,
+        IReadOnlyList<VentilationCyclePlan> publishedCycles,
+        VentilationCyclePlan? currentCycle)
+    {
+        return new EnvironmentControlState
+        {
+            CurrentMode = decision.Mode,
+            CurrentLevel = decision.TargetLevel,
+            CurrentExecutionPhase = decision.ExecutionPhase,
+            CurrentCycleSequence = currentCycle?.CycleSequence ?? previousState.CurrentCycleSequence,
+            CurrentCycleStartTime = currentCycle?.StartTime ?? previousState.CurrentCycleStartTime,
+            CurrentCycleEndTime = currentCycle?.EndTime ?? previousState.CurrentCycleEndTime,
+            FreezeLeadTime = publishedPlan.FreezeLeadTime,
+            PreviousFinalDemandAirVolume = decision.FinalDemandAirVolume,
+            PreviousIndoorAverageTemperature = input.IndoorAvgTemp ?? previousState.PreviousIndoorAverageTemperature,
+            CurrentAirInletOpeningPercent = currentCycle?.AirInletOpeningPercent ?? previousState.CurrentAirInletOpeningPercent,
+            CurrentVariableFanFrequency = currentCycle?.VariableFanFrequency ?? previousState.CurrentVariableFanFrequency,
+            CurrentAlternateSlot = ResolveNextAlternateSlot(previousState.CurrentAlternateSlot, decision.ExecutionTarget),
+            CurrentPlanRevision = publishedPlan.PlanRevision,
+            LastModeOrLevelChangeTimestamp = HasModeOrLevelChanged(previousState, decision)
+                ? currentCycle?.StartTime ?? previousState.CurrentCycleStartTime ?? DateTimeOffset.MinValue
+                : previousState.LastModeOrLevelChangeTimestamp,
+            LastAirVolumeChangeTimestamp = HasDemandChanged(previousState.PreviousFinalDemandAirVolume, decision.FinalDemandAirVolume)
+                ? input.Timestamp
+                : previousState.LastAirVolumeChangeTimestamp,
+            MiniTrend = decision.MiniTrend,
+            TranMiniAdjustmentTrend = decision.TranMiniAdjustmentTrend,
+            LongitudinalAdjustmentTrend = decision.LongitudinalAdjustmentTrend,
+            CrossModeTransition = decision.CrossModeTransition,
+            PublishedCycles = publishedCycles,
+            EquipmentStates = previousState.EquipmentStates
+        };
+    }
+
+    /// <summary>
+    /// 在已发布时间线上找到当前所在周期。
+    /// </summary>
+    private static VentilationCyclePlan? ResolveCurrentCycle(
+        IReadOnlyList<VentilationCyclePlan> cycles,
+        DateTimeOffset timestamp) =>
+        cycles.FirstOrDefault(cycle => cycle.StartTime <= timestamp && cycle.EndTime > timestamp)
+        ?? cycles.FirstOrDefault(cycle => cycle.StartTime > timestamp);
+
+    /// <summary>
+    /// 计算下一拍交替风机槽位。
+    /// </summary>
+    private static int ResolveNextAlternateSlot(int currentAlternateSlot, VentilationExecutionTarget target)
+    {
+        var alternateFanCount = target.TransitionalLevel?.FanUnitList.Count(fan => fan.OperationMode == FanOperationMode.Alternately) ?? 0;
+        if (alternateFanCount == 0 || target.AlternateRunCount <= 0)
+        {
+            return currentAlternateSlot;
+        }
+
+        return (currentAlternateSlot + target.AlternateRunCount) % alternateFanCount;
+    }
+
+    /// <summary>
+    /// 判断本拍是否发生模式或档位切换。
+    /// </summary>
+    private static bool HasModeOrLevelChanged(EnvironmentControlState previousState, VentilationDecision decision) =>
+        previousState.CurrentMode != decision.Mode
+        || !string.Equals(previousState.CurrentLevel, decision.TargetLevel, StringComparison.Ordinal);
+
+    /// <summary>
+    /// 判断闭环需求风量是否发生变化。
+    /// </summary>
+    private static bool HasDemandChanged(double? previousDemand, double? nextDemand)
+    {
+        if (previousDemand is null || nextDemand is null)
+        {
+            return nextDemand is not null;
+        }
+
+        return Math.Abs(previousDemand.Value - nextDemand.Value) > 1;
+    }
+}

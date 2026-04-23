@@ -15,14 +15,14 @@ public sealed class CyclePlanner
     /// </summary>
     public VentilationPlan BuildCandidatePlan(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput input,
         VentilationControlState currentState,
         VentilationDecision decision,
         EnvironmentControlPlannerOptions options,
         int planRevision)
     {
         var cycles = new List<VentilationCyclePlan>(options.PlanningCycleCount);
-        var startTime = snapshot.Timestamp;
+        var startTime = input.Timestamp;
         var currentAirInletOpening = currentState.CurrentAirInletOpening;
         var currentVariableFrequency = currentState.CurrentVariableFanFrequency;
         var currentAlternateSlot = currentState.CurrentAlternateSlot;
@@ -77,7 +77,7 @@ public sealed class CyclePlanner
         return new VentilationPlan
         {
             PlanRevision = planRevision,
-            GeneratedAt = snapshot.Timestamp,
+            GeneratedAt = input.Timestamp,
             FreezeLeadTime = options.FreezeLeadTime,
             Cycles = cycles
         };

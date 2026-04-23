@@ -15,13 +15,13 @@ public sealed class ContextResolver
     /// </summary>
     public ResolvedVentilationContext Resolve(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlSnapshot snapshot,
+        EnvironmentControlInput input,
         EnvironmentControlPlannerOptions? options = null)
     {
         options ??= new EnvironmentControlPlannerOptions();
 
-        var dayAge = snapshot.EffectiveDayAge(configuration);
-        var currentQuantity = snapshot.EffectiveCurrentQuantity(configuration);
+        var dayAge = input.EffectiveDayAge(configuration);
+        var currentQuantity = input.EffectiveCurrentQuantity(configuration);
         var ventilation = configuration.Ventilation;
         var rectification = ventilation.Rectification;
 
@@ -30,7 +30,7 @@ public sealed class ContextResolver
         var ventilationCurve = VentilationCurveResolver.ResolveVentilationCurve(configuration, dayAge, options.CurveSelectionMode);
         var weightCurve = VentilationCurveResolver.ResolveWeightCurve(configuration, dayAge, options.CurveSelectionMode);
         var respiratoryCurve = VentilationCurveResolver.ResolveRespiratoryCurve(configuration, dayAge, options.CurveSelectionMode);
-        var respiratoryPoint = VentilationCurveResolver.ResolveRespiratoryPoint(respiratoryCurve, snapshot.OutdoorTemp, options.CurveSelectionMode);
+        var respiratoryPoint = VentilationCurveResolver.ResolveRespiratoryPoint(respiratoryCurve, input.OutdoorTemp, options.CurveSelectionMode);
         var targetTemperature = temperatureCurve?.TargetTemperature;
         double? comfortTemperature = temperatureCurve is null
             ? null
@@ -59,7 +59,7 @@ public sealed class ContextResolver
         double? correctedMinimumVentilationBase = resolvedMinVentilationBase is null
             ? null
             : resolvedMinVentilationBase.Value + rectification.MiniVentilationQuantityRect;
-        var transitionalTargetPressure = ResolveTransitionalTargetPressure(configuration.Ventilation.NegativePressure.Transitional, snapshot.OutdoorTemp, snapshot.IndoorAvgTemp);
+        var transitionalTargetPressure = ResolveTransitionalTargetPressure(configuration.Ventilation.NegativePressure.Transitional, input.OutdoorTemp, input.IndoorAvgTemp);
         double? longitudinalTargetPressure = configuration.Ventilation.NegativePressure.Longitudinal.IsActive
             ? configuration.Ventilation.NegativePressure.Longitudinal.TargetPressure
             : null;

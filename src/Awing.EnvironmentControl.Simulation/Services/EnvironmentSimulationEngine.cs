@@ -8,20 +8,22 @@ namespace Awing.EnvironmentControl.Simulation.Services;
 
 public sealed class EnvironmentSimulationEngine
 {
-    private readonly IEnvironmentController _controller;
+    private readonly IEnvironmentControlService _service;
     private readonly IControlCommandScheduler _commandScheduler;
 
     public EnvironmentSimulationEngine()
-        : this(new EnvironmentController(), new ControlCommandScheduler())
+        : this(new EnvironmentControlService(), new ControlCommandScheduler())
     {
     }
 
-    public EnvironmentSimulationEngine(IEnvironmentController controller, IControlCommandScheduler? commandScheduler = null)
+    public EnvironmentSimulationEngine(IEnvironmentControlService service, IControlCommandScheduler? commandScheduler = null)
     {
-        _controller = controller;
+        _service = service;
         _commandScheduler = commandScheduler ?? new ControlCommandScheduler();
     }
 
+#pragma warning disable CS0618
+    [Obsolete("Prefer the EnvironmentControlInput overload.")]
     public EnvironmentSimulationSession CreateSession(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlScenario scenario,
@@ -41,11 +43,32 @@ public sealed class EnvironmentSimulationEngine
             CurrentState = EnvironmentControlState.Empty
         };
     }
+#pragma warning restore CS0618
+
+    public EnvironmentSimulationSession CreateSession(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlInput input,
+        EnvironmentSimulationSignalProfile? signalProfile = null,
+        EnvironmentSimulationOptions? options = null)
+    {
+        options ??= new EnvironmentSimulationOptions();
+
+        return new EnvironmentSimulationSession
+        {
+            Configuration = configuration,
+            TimeSource = new SimulationTimeSource(options.StartTime),
+            InputSource = new ScenarioEnvironmentInputSource(input, options.StartTime, signalProfile),
+            CommandScheduler = _commandScheduler,
+            Options = options,
+            Status = EnvironmentSimulationStatus.Stopped,
+            CurrentState = EnvironmentControlState.Empty
+        };
+    }
 
     public EnvironmentControlTickResult Step(EnvironmentSimulationSession session)
     {
         var input = session.InputSource.CreateInputFrame(session.TimeSource.CurrentTime);
-        var tick = _controller.Tick(
+        var tick = _service.Tick(
             session.Configuration,
             input,
             session.CurrentState,

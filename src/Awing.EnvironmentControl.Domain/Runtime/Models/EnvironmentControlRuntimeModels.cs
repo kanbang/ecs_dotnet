@@ -4,8 +4,9 @@ namespace Awing.EnvironmentControl.Domain.Runtime.Models;
 
 /// <summary>
 /// 面向测试、工作台和离线分析的高层场景输入。
-/// 它比运行态输入更接近“用户设定场景”，可在转成 Snapshot 前补齐默认日龄和存栏。
+/// 当前作为旧命名兼容层保留，后续应直接构造 <see cref="EnvironmentControlInput"/>。
 /// </summary>
+[Obsolete("Use EnvironmentControlInput instead.")]
 public sealed class EnvironmentControlScenario
 {
     public DateTimeOffset? BatchStartTime { get; init; }
@@ -52,10 +53,9 @@ public sealed class EnvironmentControlScenario
         OverrideCurrentQuantity ?? configuration.Breeding.CurrentQuantity;
 
     /// <summary>
-    /// 把高层场景对象压平为决策层使用的 Snapshot。
-    /// 这一步会把日龄和存栏解析成最终值。
+    /// 把场景对象压平成统一输入对象。
     /// </summary>
-    public EnvironmentControlSnapshot ToSnapshot(
+    public EnvironmentControlInput ToInput(
         EnvironmentControlConfiguration configuration,
         DateTimeOffset? timestamp = null) =>
         new()
@@ -77,6 +77,39 @@ public sealed class EnvironmentControlScenario
             AllowLongitudinalVentilation = AllowLongitudinalVentilation,
             WetCurtainActive = WetCurtainActive
         };
+
+    [Obsolete("Use ToInput instead.")]
+    public EnvironmentControlSnapshot ToSnapshot(
+        EnvironmentControlConfiguration configuration,
+        DateTimeOffset? timestamp = null)
+    {
+        var input = ToInput(configuration, timestamp);
+        return new EnvironmentControlSnapshot
+        {
+            Timestamp = input.Timestamp,
+            BatchStartTime = input.BatchStartTime,
+            DayAge = input.DayAge,
+            CurrentQuantity = input.CurrentQuantity,
+            IndoorAvgTemp = input.IndoorAvgTemp,
+            OutdoorTemp = input.OutdoorTemp,
+            Humidity = input.Humidity,
+            CO2 = input.CO2,
+            NH3 = input.NH3,
+            WindSpeed = input.WindSpeed,
+            Pressure = input.Pressure,
+            IsDaytime = input.IsDaytime,
+            HeatingActive = input.HeatingActive,
+            AllowDehumidification = input.AllowDehumidification,
+            AllowLongitudinalVentilation = input.AllowLongitudinalVentilation,
+            WetCurtainActive = input.WetCurtainActive,
+            IndoorTemperatureSensorAvailable = input.IndoorTemperatureSensorAvailable,
+            OutdoorTemperatureSensorAvailable = input.OutdoorTemperatureSensorAvailable,
+            HumiditySensorAvailable = input.HumiditySensorAvailable,
+            CO2SensorAvailable = input.CO2SensorAvailable,
+            NH3SensorAvailable = input.NH3SensorAvailable,
+            PressureSensorAvailable = input.PressureSensorAvailable
+        };
+    }
 }
 
 /// <summary>
@@ -85,6 +118,7 @@ public sealed class EnvironmentControlScenario
 /// </summary>
 public static class EnvironmentControlScenarioFactory
 {
+#pragma warning disable CS0618
     public static EnvironmentControlScenario CreateDefault(EnvironmentControlConfiguration configuration) =>
         new()
         {
@@ -104,4 +138,38 @@ public static class EnvironmentControlScenarioFactory
             AllowLongitudinalVentilation = true,
             WetCurtainActive = false
         };
+#pragma warning restore CS0618
+}
+
+/// <summary>
+/// 默认统一输入工厂。
+/// 用于新的 UI、模拟和实时接入直接构造 <see cref="EnvironmentControlInput"/>。
+/// </summary>
+public static class EnvironmentControlInputFactory
+{
+    public static EnvironmentControlInput CreateDefault(
+        EnvironmentControlConfiguration configuration,
+        DateTimeOffset? timestamp = null)
+    {
+        var resolvedTimestamp = timestamp ?? DateTimeOffset.Now;
+        return new EnvironmentControlInput
+        {
+            Timestamp = resolvedTimestamp,
+            BatchStartTime = resolvedTimestamp.AddDays(-(configuration.Breeding.DayAge - 1)),
+            DayAge = configuration.Breeding.DayAge,
+            CurrentQuantity = configuration.Breeding.CurrentQuantity,
+            OutdoorTemp = 20,
+            IndoorAvgTemp = 25,
+            Humidity = 70,
+            CO2 = 100,
+            NH3 = 0,
+            WindSpeed = null,
+            Pressure = 0,
+            IsDaytime = true,
+            HeatingActive = false,
+            AllowDehumidification = true,
+            AllowLongitudinalVentilation = true,
+            WetCurtainActive = false
+        };
+    }
 }

@@ -62,9 +62,9 @@ public sealed class SimulationCycleSnapshotService(
             BuildFanZones(tick));
     }
 
-    private static EnvironmentControlCycle ResolveCycleExecutionBaseline(
+    private static VentilationCyclePlan ResolveCycleExecutionBaseline(
         IReadOnlyList<EnvironmentControlTickResult> history,
-        EnvironmentControlCycle cycle)
+        VentilationCyclePlan cycle)
     {
         var baselineTick = history
             .Where(item => item.CurrentCycle is not null && item.CurrentCycle.CycleId == cycle.CycleId)
@@ -75,7 +75,7 @@ public sealed class SimulationCycleSnapshotService(
     }
 
     private static IReadOnlyList<SimulationCycleMetricViewModel> BuildCycleMetrics(
-        EnvironmentControlCycle cycle,
+        VentilationCyclePlan cycle,
         double totalSeconds,
         double baselineCycleSeconds,
         int durationDeltaSeconds,
@@ -144,7 +144,7 @@ public sealed class SimulationCycleSnapshotService(
 
     private static SimulationCycleBandViewModel BuildCycleBand(
         EnvironmentControlTickResult tick,
-        EnvironmentControlCycle cycle,
+        VentilationCyclePlan cycle,
         double totalSeconds,
         double elapsedSeconds,
         double originalCycleSeconds,
@@ -291,7 +291,7 @@ public sealed class SimulationCycleSnapshotService(
         ];
     }
 
-    private Dictionary<FanOperationMode, IReadOnlyList<string>> ResolveSelectedFixedFans(EnvironmentControlCycle cycle)
+    private Dictionary<FanOperationMode, IReadOnlyList<string>> ResolveSelectedFixedFans(VentilationCyclePlan cycle)
     {
         if (cycle.Mode == VentilationMode.TransitionalVentilation)
         {
@@ -334,7 +334,7 @@ public sealed class SimulationCycleSnapshotService(
         };
     }
 
-    private IReadOnlyList<string> ResolveSelectedVariableFans(EnvironmentControlCycle cycle)
+    private IReadOnlyList<string> ResolveSelectedVariableFans(VentilationCyclePlan cycle)
     {
         IEnumerable<string?> names = cycle.Mode == VentilationMode.TransitionalVentilation
             ? configuration.Ventilation.TransitionalLevels
@@ -397,7 +397,7 @@ public sealed class SimulationCycleSnapshotService(
     private static IReadOnlyList<SimulationEquipmentCardViewModel> CreateVariableFanCards(
         IReadOnlyList<string> equipmentIds,
         IReadOnlySet<string> activeEquipmentIds,
-        EnvironmentControlCycle cycle)
+        VentilationCyclePlan cycle)
     {
         return equipmentIds
             .Select(name =>
@@ -440,7 +440,7 @@ public sealed class SimulationCycleSnapshotService(
     private static string NormalizeEquipmentName(string? name) =>
         string.IsNullOrWhiteSpace(name) ? string.Empty : name.Trim();
 
-    private int ResolveMinimumOpenDuration(EnvironmentControlCycle cycle)
+    private int ResolveMinimumOpenDuration(VentilationCyclePlan cycle)
     {
         if (cycle.Mode != VentilationMode.TransitionalVentilation)
         {
