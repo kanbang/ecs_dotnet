@@ -103,6 +103,11 @@ internal static class VentilationLevelResolver
                 .FirstOrDefault();
     }
 
+    /// <summary>
+    /// 依据目标风量解析纵向档位。
+    /// 主要用于执行目标映射阶段：当最终需求风量已经确定后，从允许的纵向档位中选出风量最接近的一档。
+    /// 若指定了 forcedLevelName，则优先直接返回该档位。
+    /// </summary>
     public static LongitudinalVentilationLevelConfiguration? ResolveLongitudinalLevelByDemand(
         EnvironmentControlConfiguration configuration,
         ResolvedVentilationContext context,
@@ -123,6 +128,10 @@ internal static class VentilationLevelResolver
             .FirstOrDefault();
     }
 
+    /// <summary>
+    /// 在过渡通风档位序列中，求出“从当前档位向目标档位逼近一步”后的下一档。
+    /// 用于同模式内的渐进升档/降档，避免一拍直接跨越多个档位。
+    /// </summary>
     public static string? ResolveAdjacentTransitionalLevel(
         EnvironmentControlConfiguration configuration,
         string? currentLevel,
@@ -137,6 +146,10 @@ internal static class VentilationLevelResolver
         return ResolveAdjacentLevel(ordered, currentLevel, desiredLevel);
     }
 
+    /// <summary>
+    /// 在纵向通风档位序列中，求出“从当前档位向目标档位逼近一步”后的下一档。
+    /// 规则与过渡档位一致，只是排序依据改为档位名称中的数字序号。
+    /// </summary>
     public static string? ResolveAdjacentLongitudinalLevel(
         EnvironmentControlConfiguration configuration,
         string? currentLevel,
@@ -151,12 +164,24 @@ internal static class VentilationLevelResolver
         return ResolveAdjacentLevel(ordered, currentLevel, desiredLevel);
     }
 
+    /// <summary>
+    /// 获取过渡通风中的第一档名称。
+    /// 常用于初始化状态或作为缺省回退档位。
+    /// </summary>
     public static string? GetFirstTransitionalLevel(EnvironmentControlConfiguration configuration) =>
         configuration.Ventilation.TransitionalLevels.OrderBy(item => item.Sort).FirstOrDefault()?.LevelName;
 
+    /// <summary>
+    /// 获取过渡通风中的最后一档名称。
+    /// 常用于需要明确最高过渡档位时的快捷访问。
+    /// </summary>
     public static string? GetLastTransitionalLevel(EnvironmentControlConfiguration configuration) =>
         configuration.Ventilation.TransitionalLevels.OrderBy(item => item.Sort).LastOrDefault()?.LevelName;
 
+    /// <summary>
+    /// 获取纵向通风中的第一档名称。
+    /// 这里按档位名称中提取出的数字序号排序。
+    /// </summary>
     public static string? GetFirstLongitudinalLevel(EnvironmentControlConfiguration configuration) =>
         configuration.Ventilation.LongitudinalLevels.OrderBy(item => ExtractLevelIndex(item.LevelName)).FirstOrDefault()?.LevelName;
 
@@ -167,6 +192,10 @@ internal static class VentilationLevelResolver
     public static int CompareLevel(string? targetLevel, string? currentLevel) =>
         Math.Sign(ExtractLevelIndex(targetLevel) - ExtractLevelIndex(currentLevel));
 
+    /// <summary>
+    /// 从档位名称中提取数字序号。
+    /// 例如“档位4”会解析为 4；若为空或不含数字，则返回 0。
+    /// </summary>
     public static int ExtractLevelIndex(string? levelName)
     {
         if (string.IsNullOrWhiteSpace(levelName))
@@ -178,6 +207,10 @@ internal static class VentilationLevelResolver
         return int.TryParse(digits, out var value) ? value : 0;
     }
 
+    /// <summary>
+    /// 在一个有序档位序列中，从当前档位向目标档位只推进一档。
+    /// 这是渐进收敛的核心逻辑：如果已到目标档位则原样返回，否则只前进或后退一步。
+    /// </summary>
     private static string? ResolveAdjacentLevel(IReadOnlyList<string> orderedLevels, string? currentLevel, string? desiredLevel)
     {
         if (orderedLevels.Count == 0 || string.IsNullOrWhiteSpace(desiredLevel))
@@ -212,6 +245,10 @@ internal static class VentilationLevelResolver
             : orderedLevels[Math.Max(currentIndex - 1, 0)];
     }
 
+    /// <summary>
+    /// 在有序档位列表中查找给定档位名的下标。
+    /// 找不到时返回 -1。
+    /// </summary>
     private static int FindLevelIndex(IReadOnlyList<string> orderedLevels, string? levelName)
     {
         for (var index = 0; index < orderedLevels.Count; index++)
@@ -225,6 +262,10 @@ internal static class VentilationLevelResolver
         return -1;
     }
 
+    /// <summary>
+    /// 过渡档位的风量区间投影对象。
+    /// 把一个过渡档位压平成最小/最大风量区间，便于做区间命中和相邻缝隙比较。
+    /// </summary>
     private sealed record TransitionalLevelRange(
         TransitionalVentilationLevelConfiguration Level,
         int Min,

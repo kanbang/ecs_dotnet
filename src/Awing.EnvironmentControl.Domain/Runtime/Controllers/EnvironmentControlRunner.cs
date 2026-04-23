@@ -6,7 +6,7 @@ namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
 
 /// <summary>
 /// 环控实时运行宿主。
-/// 它把 <see cref="EnvironmentController"/> 与 <see cref="IControlCommandScheduler"/> 封装起来，
+/// 它把 <see cref="EnvironmentController"/> 和 <see cref="IControlCommandScheduler"/> 封装起来，
 /// 对外提供更适合服务接入的“启动后持续运行”模型。
 /// </summary>
 public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDisposable
@@ -50,6 +50,11 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
         }
     }
 
+    /// <summary>
+    /// 启动 Runner 后，会创建两条后台线程：
+    /// 1. Tick 线程：按固定周期重算控制结果；
+    /// 2. Dispatch 线程：按更高频率检查是否有命令到点需要派发。
+    /// </summary>
     public void Start(
         EnvironmentControlConfiguration configuration,
         IEnvironmentControlInputSource inputSource,
@@ -85,6 +90,10 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
         }
     }
 
+    /// <summary>
+    /// 停止后台线程并释放本次运行上下文。
+    /// 如果 Stop 由后台线程自身调用，则不会尝试 Join 自己，避免死锁。
+    /// </summary>
     public void Stop()
     {
         Thread? tickThread;
@@ -119,6 +128,11 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
 
     public void Dispose() => Stop();
 
+    /// <summary>
+    /// Tick 线程主循环。
+    /// 每一拍都执行：
+    /// 输入采集 -> 调用控制器 Tick -> 更新已发布命令时间线 -> 触发 TickCompleted。
+    /// </summary>
     private void RunTickLoop()
     {
         try
@@ -169,6 +183,10 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
         }
     }
 
+    /// <summary>
+    /// Dispatch 线程主循环。
+    /// 它不再重算计划，只按真实时钟推进调度器，并把到点命令通过事件抛给调用方。
+    /// </summary>
     private void RunDispatchLoop()
     {
         try
@@ -213,6 +231,10 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
         }
     }
 
+    /// <summary>
+    /// 读取一份当前运行快照。
+    /// 这里会复制运行所需状态，避免后台线程长时间持有锁执行重逻辑。
+    /// </summary>
     private bool TryGetSnapshot(out RunnerSnapshot snapshot)
     {
         lock (_syncRoot)
@@ -235,6 +257,10 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
         }
     }
 
+    /// <summary>
+    /// Runner 的内部可变上下文。
+    /// 它只在锁保护下读写，对外线程永远通过快照访问。
+    /// </summary>
     private sealed class RunnerContext(
         EnvironmentControlConfiguration configuration,
         IEnvironmentControlInputSource inputSource,

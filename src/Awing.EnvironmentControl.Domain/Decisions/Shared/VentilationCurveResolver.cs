@@ -23,6 +23,10 @@ internal static class VentilationCurveResolver
             mode,
             InterpolateTemperatureCurve);
 
+    /// <summary>
+    /// 按日龄解析环境曲线。
+    /// 输出的是当前拍应使用的湿度/气体/体感补偿等环境参数曲线点。
+    /// </summary>
     public static DayAgeWeatherCurveEntry? ResolveWeatherCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
@@ -34,6 +38,10 @@ internal static class VentilationCurveResolver
             mode,
             InterpolateWeatherCurve);
 
+    /// <summary>
+    /// 按日龄解析通风曲线。
+    /// 输出的是当前拍应使用的过渡最小/最大风量、总风量限制和纵向档位上限。
+    /// </summary>
     public static DayAgeVentilationCurveEntry? ResolveVentilationCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
@@ -45,6 +53,10 @@ internal static class VentilationCurveResolver
             mode,
             InterpolateVentilationCurve);
 
+    /// <summary>
+    /// 按日龄解析体重曲线。
+    /// 主要用于把当前存栏换算成总活体重量，供最小通风基础值计算使用。
+    /// </summary>
     public static DayAgeWeightCurveEntry? ResolveWeightCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
@@ -56,6 +68,10 @@ internal static class VentilationCurveResolver
             mode,
             InterpolateWeightCurve);
 
+    /// <summary>
+    /// 按日龄解析呼吸量曲线。
+    /// 返回的仍是一整条“室外温度 -> 目标呼吸量”曲线，后续还需要再按室外温度选点。
+    /// </summary>
     public static DayAgeRespiratoryCurveEntry? ResolveRespiratoryCurve(
         EnvironmentControlConfiguration configuration,
         int dayAge,
@@ -69,6 +85,7 @@ internal static class VentilationCurveResolver
 
     /// <summary>
     /// 从已命中的呼吸量曲线中，再按室外温度选取具体点。
+    /// 若没有室外温度，则退化为首个点，保证上层至少拿到一份可用参考值。
     /// </summary>
     public static OutdoorRespiratoryPoint? ResolveRespiratoryPoint(
         DayAgeRespiratoryCurveEntry? curve,
@@ -99,6 +116,7 @@ internal static class VentilationCurveResolver
 
     /// <summary>
     /// 按日龄解析对象列表的统一入口。
+    /// 本质上是把 int 日龄转换成 double 后，复用通用数值解析逻辑。
     /// </summary>
     public static T? SelectByDayAge<T>(
         IReadOnlyList<T> items,
@@ -148,9 +166,17 @@ internal static class VentilationCurveResolver
         };
     }
 
+    /// <summary>
+    /// 对数值做上下界裁剪。
+    /// 主要用于插值比例、开度比例等需要收敛到合法区间的场景。
+    /// </summary>
     public static double Clamp(double value, double min, double max) =>
         Math.Max(min, Math.Min(max, value));
 
+    /// <summary>
+    /// 判断当前日龄是否落在给定的起止日龄范围内。
+    /// 起止值都允许为空，表示对应方向不设边界。
+    /// </summary>
     public static bool IsDayAgeInRange(int dayAge, int? startDayAge, int? stopDayAge)
     {
         if (startDayAge is not null && dayAge < startDayAge.Value)
@@ -166,6 +192,10 @@ internal static class VentilationCurveResolver
         return true;
     }
 
+    /// <summary>
+    /// 判断当前时刻是否落在给定的时间窗内。
+    /// 支持跨天时间窗；若起止都为空，则视为全天生效。
+    /// </summary>
     public static bool IsTimeWindowActive(string? startTime, string? stopTime, TimeSpan currentTime)
     {
         var hasStart = TimeSpan.TryParseExact(startTime, @"hh\:mm", null, out var start);
@@ -191,6 +221,10 @@ internal static class VentilationCurveResolver
             : currentTime >= start || currentTime <= stop;
     }
 
+    /// <summary>
+    /// 在线性插值模式下选取目标对象。
+    /// 若找不到完整上下界、上下界重合或未提供插值器，则退回最近值策略。
+    /// </summary>
     private static T SelectByLinearInterpolation<T>(
         IReadOnlyList<T> ordered,
         double targetValue,
@@ -229,6 +263,10 @@ internal static class VentilationCurveResolver
         return interpolator(lower, upper, (targetValue - lowerValue) / (upperValue - lowerValue));
     }
 
+    /// <summary>
+    /// 在已排序集合中选取距离目标值最近的对象。
+    /// 若距离相同，则按原始排序值较小者优先。
+    /// </summary>
     private static T FindNearest<T>(IReadOnlyList<T> ordered, double targetValue, Func<T, double> valueSelector)
         where T : class =>
         ordered
@@ -236,6 +274,10 @@ internal static class VentilationCurveResolver
             .ThenBy(valueSelector)
             .First();
 
+    /// <summary>
+    /// 对两条温度曲线点做逐字段线性插值。
+    /// 注意输出中的温度相关字段仍然是“偏差”，不是最终解析后的绝对阈值。
+    /// </summary>
     private static DayAgeTemperatureCurveEntry InterpolateTemperatureCurve(
         DayAgeTemperatureCurveEntry lower,
         DayAgeTemperatureCurveEntry upper,
@@ -253,6 +295,10 @@ internal static class VentilationCurveResolver
             StartRefrigerationTemperatureDeviation = InterpolateDouble(lower.StartRefrigerationTemperatureDeviation, upper.StartRefrigerationTemperatureDeviation, ratio)
         };
 
+    /// <summary>
+    /// 对两条环境曲线点做逐字段线性插值。
+    /// 适用于湿度目标、气体阈值和体感补偿等按日龄平滑过渡的参数。
+    /// </summary>
     private static DayAgeWeatherCurveEntry InterpolateWeatherCurve(
         DayAgeWeatherCurveEntry lower,
         DayAgeWeatherCurveEntry upper,
@@ -269,6 +315,10 @@ internal static class VentilationCurveResolver
             TargetHumidity = InterpolateDouble(lower.TargetHumidity, upper.TargetHumidity, ratio)
         };
 
+    /// <summary>
+    /// 对两条通风曲线点做逐字段线性插值。
+    /// 输出中的 LongVentLevelLimit 仍是“纵向最高允许档位”，不是温度。
+    /// </summary>
     private static DayAgeVentilationCurveEntry InterpolateVentilationCurve(
         DayAgeVentilationCurveEntry lower,
         DayAgeVentilationCurveEntry upper,
@@ -282,6 +332,9 @@ internal static class VentilationCurveResolver
             LongVentLevelLimit = InterpolateInt(lower.LongVentLevelLimit, upper.LongVentLevelLimit, ratio)
         };
 
+    /// <summary>
+    /// 对两条体重曲线点做线性插值。
+    /// </summary>
     private static DayAgeWeightCurveEntry InterpolateWeightCurve(
         DayAgeWeightCurveEntry lower,
         DayAgeWeightCurveEntry upper,
@@ -292,6 +345,11 @@ internal static class VentilationCurveResolver
             Weight = InterpolateDouble(lower.Weight, upper.Weight, ratio)
         };
 
+    /// <summary>
+    /// 对两条呼吸量曲线做线性插值。
+    /// 只有当两侧曲线的室外温度点数量和温度坐标完全一致时才执行逐点插值，
+    /// 否则退回离目标更近的一整条曲线，避免产生无意义的错位插值结果。
+    /// </summary>
     private static DayAgeRespiratoryCurveEntry InterpolateRespiratoryCurve(
         DayAgeRespiratoryCurveEntry lower,
         DayAgeRespiratoryCurveEntry upper,
@@ -326,9 +384,16 @@ internal static class VentilationCurveResolver
         };
     }
 
+    /// <summary>
+    /// 对整数做线性插值并四舍五入到最接近的整数。
+    /// 适用于日龄、风量档位、气体阈值等离散整数字段。
+    /// </summary>
     private static int InterpolateInt(int lower, int upper, double ratio) =>
         (int)Math.Round(InterpolateDouble(lower, upper, ratio), MidpointRounding.AwayFromZero);
 
+    /// <summary>
+    /// 对双精度值做标准线性插值。
+    /// </summary>
     private static double InterpolateDouble(double lower, double upper, double ratio) =>
         lower + ((upper - lower) * ratio);
 }

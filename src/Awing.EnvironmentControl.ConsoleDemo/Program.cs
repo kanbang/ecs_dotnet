@@ -1,4 +1,5 @@
 using System.Text;
+using System.Collections.Concurrent;
 using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Controllers;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
@@ -7,9 +8,20 @@ using Awing.EnvironmentControl.Simulation.Models;
 
 namespace Awing.EnvironmentControl.ConsoleDemo;
 
+/// <summary>
+/// 面向真实服务接入方式的最小控制台示例。
+/// 推荐把这个文件当成“如何使用 EnvironmentControlRunner”的参考入口：
+/// 1. 加载配置；
+/// 2. 提供输入源；
+/// 3. 启动 Runner；
+/// 4. 订阅 Tick 和命令派发事件；
+/// 5. 在事件中做轻量处理，把重操作移出 Runner 线程。
+/// </summary>
 internal static class Program
 {
     private static readonly object ConsoleLock = new();
+    // 事件线程只负责把日志文本快速入队，避免慢控制台输出阻塞 Tick/Dispatch 线程。
+    private static readonly BlockingCollection<string> LogQueue = [];
 
     public static int Main(string[] args)
     {
@@ -40,6 +52,9 @@ internal static class Program
     private static void RunRealtimeDemo(EnvironmentControlConfiguration configuration)
     {
         using var runner = new EnvironmentControlRunner();
+        using var logCompleted = new ManualResetEventSlim(false);
+        // 输入源负责根据真实时钟持续生成一帧帧环境输入。
+        // 真实服务里可以替换成 PLC/采集服务/消息总线提供的输入源实现。
         var inputSource = new ScenarioEnvironmentInputSource(
             CreateBaseScenario(configuration),
             DateTimeOffset.Now,
@@ -59,14 +74,21 @@ internal static class Program
             });
         var completed = new ManualResetEventSlim(false);
         var faulted = false;
+        // 单独的日志线程负责真正写控制台，避免控制台 I/O 反向拖慢控制线程。
+        var logThread = new Thread(() => RunLogLoop(logCompleted))
+        {
+            IsBackground = true,
+            Name = "ConsoleDemo-Log"
+        };
 
-        runner.TickCompleted += tick => PrintRealtimeSnapshot(tick);
-        runner.CommandsDispatched += commands => PrintDispatchedCommands(DateTimeOffset.Now, commands);
+        // 事件回调里只做“轻量入队”，不要直接做阻塞 I/O、数据库写入或网络调用。
+        runner.TickCompleted += tick => EnqueueRealtimeSnapshot(tick);
+        runner.CommandsDispatched += commands => EnqueueDispatchedCommands(DateTimeOffset.Now, commands);
         runner.Faulted += ex =>
         {
             faulted = true;
-            WriteError("Runner faulted.");
-            WriteError(ex.ToString());
+            EnqueueError("Runner faulted.");
+            EnqueueError(ex.ToString());
             completed.Set();
         };
 
@@ -74,18 +96,21 @@ internal static class Program
 
         try
         {
-            WriteLine("Realtime demo started.");
-            WriteLine("Runner internally uses 2 threads:");
-            WriteLine("  Tick loop: every 5s");
-            WriteLine("  Dispatch loop: every 100ms");
-            WriteLine("Press Ctrl+C to stop earlier.");
-            WriteLine(string.Empty);
+            logThread.Start();
+            EnqueueLine("Realtime demo started.");
+            EnqueueLine("Runner internally uses 2 threads:");
+            EnqueueLine("  Tick loop: every 5s");
+            EnqueueLine("  Dispatch loop: every 100ms");
+            EnqueueLine("Press Ctrl+C to stop earlier.");
+            EnqueueLine(string.Empty);
 
             runner.Start(
                 configuration,
                 inputSource,
                 new EnvironmentControlRunnerOptions
                 {
+                    // Demo 采用“低频规划 + 高频派发”的典型节奏：
+                    // 每 5 秒重算一次控制结果，每 100ms 检查一次是否有到点命令需要派发。
                     TickInterval = TimeSpan.FromSeconds(5),
                     DispatchInterval = TimeSpan.FromMilliseconds(100),
                     PlanningCycleCount = 6,
@@ -99,6 +124,9 @@ internal static class Program
         {
             runner.Stop();
             Console.CancelKeyPress -= OnCancelKeyPress;
+            LogQueue.CompleteAdding();
+            logThread.Join();
+            logCompleted.Dispose();
         }
 
         if (!faulted)
@@ -136,43 +164,51 @@ internal static class Program
             WetCurtainActive = false
         };
 
-    private static void PrintRealtimeSnapshot(EnvironmentControlTickResult tick)
+    /// <summary>
+    /// 把 Tick 结果格式化成多行文本并入队。
+    /// 注意这里故意不直接写控制台，避免阻塞 Runner 的 Tick 线程。
+    /// </summary>
+    private static void EnqueueRealtimeSnapshot(EnvironmentControlTickResult tick)
     {
         var input = tick.InputFrame;
 
-        WriteLine($"[{tick.Timestamp:HH:mm:ss}] Tick");
-        WriteLine($"  Input: indoor={FormatNumber(input.IndoorAvgTemp)}C, outdoor={FormatNumber(input.OutdoorTemp)}C, humidity={FormatNumber(input.Humidity)}%, wind={FormatNumber(input.WindSpeed)}, CO2={input.CO2?.ToString() ?? "-"}, NH3={input.NH3?.ToString() ?? "-"}, pressure={FormatNumber(input.Pressure)}Pa");
-        WriteLine($"  DesiredMode: {tick.DesiredMode}");
-        WriteLine($"  FinalMode: {tick.Mode}");
-        WriteLine($"  Level: {tick.Level ?? "-"}");
-        WriteLine($"  RequestedLevel: {tick.RequestedLevel ?? "-"}");
-        WriteLine($"  Phase: {tick.ExecutionPhase}");
-        WriteLine($"  DemandAirVolume: {FormatNumber(tick.DemandAirVolume)} m3/h");
-        WriteLine($"  PlannedAirVolume: {FormatNumber(tick.PlannedAirVolume)} m3/h");
-        WriteLine($"  Rules: {(tick.TriggeredRules.Count == 0 ? "-" : string.Join(", ", tick.TriggeredRules))}");
-        WriteLine($"  Reason: {tick.Reason ?? "-"}");
+        EnqueueLine($"[{tick.Timestamp:HH:mm:ss}] Tick");
+        EnqueueLine($"  Input: indoor={FormatNumber(input.IndoorAvgTemp)}C, outdoor={FormatNumber(input.OutdoorTemp)}C, humidity={FormatNumber(input.Humidity)}%, wind={FormatNumber(input.WindSpeed)}, CO2={input.CO2?.ToString() ?? "-"}, NH3={input.NH3?.ToString() ?? "-"}, pressure={FormatNumber(input.Pressure)}Pa");
+        EnqueueLine($"  DesiredMode: {tick.DesiredMode}");
+        EnqueueLine($"  FinalMode: {tick.Mode}");
+        EnqueueLine($"  Level: {tick.Level ?? "-"}");
+        EnqueueLine($"  RequestedLevel: {tick.RequestedLevel ?? "-"}");
+        EnqueueLine($"  Phase: {tick.ExecutionPhase}");
+        EnqueueLine($"  DemandAirVolume: {FormatNumber(tick.DemandAirVolume)} m3/h");
+        EnqueueLine($"  PlannedAirVolume: {FormatNumber(tick.PlannedAirVolume)} m3/h");
+        EnqueueLine($"  Rules: {(tick.TriggeredRules.Count == 0 ? "-" : string.Join(", ", tick.TriggeredRules))}");
+        EnqueueLine($"  Reason: {tick.Reason ?? "-"}");
 
         if (tick.CurrentCycle is not null)
         {
-            WriteLine($"  CurrentCycle: #{tick.CurrentCycle.CycleSequence} {tick.CurrentCycle.StartTime:HH:mm:ss} - {tick.CurrentCycle.EndTime:HH:mm:ss}");
-            WriteLine($"    FanOpenDuration: {tick.CurrentCycle.FanOpenDurationSeconds}s, VariableFrequency: {tick.CurrentCycle.VariableFanFrequency}Hz, AlternateRunCount: {tick.CurrentCycle.AlternateRunCount}");
+            EnqueueLine($"  CurrentCycle: #{tick.CurrentCycle.CycleSequence} {tick.CurrentCycle.StartTime:HH:mm:ss} - {tick.CurrentCycle.EndTime:HH:mm:ss}");
+            EnqueueLine($"    FanOpenDuration: {tick.CurrentCycle.FanOpenDurationSeconds}s, VariableFrequency: {tick.CurrentCycle.VariableFanFrequency}Hz, AlternateRunCount: {tick.CurrentCycle.AlternateRunCount}");
         }
 
-        WriteLine(string.Empty);
+        EnqueueLine(string.Empty);
     }
 
-    private static void PrintDispatchedCommands(DateTimeOffset now, IReadOnlyList<ControlCommand> commands)
+    /// <summary>
+    /// 把到期命令格式化成多行文本并入队。
+    /// 注意这里故意不直接写控制台，避免阻塞 Runner 的命令派发线程。
+    /// </summary>
+    private static void EnqueueDispatchedCommands(DateTimeOffset now, IReadOnlyList<ControlCommand> commands)
     {
-        WriteLine($"[{now:HH:mm:ss.fff}] Dispatch {commands.Count} command(s)");
+        EnqueueLine($"[{now:HH:mm:ss.fff}] Dispatch {commands.Count} command(s)");
         foreach (var command in commands)
         {
             var suffix = string.IsNullOrWhiteSpace(command.Unit)
                 ? string.Empty
                 : $" {command.Unit}";
-            WriteLine($"  -> {command.Timestamp:HH:mm:ss} {command.EquipmentType}/{command.EquipmentId} {command.CommandType} {FormatNumber(command.Value)}{suffix}");
+            EnqueueLine($"  -> {command.Timestamp:HH:mm:ss} {command.EquipmentType}/{command.EquipmentId} {command.CommandType} {FormatNumber(command.Value)}{suffix}");
         }
 
-        WriteLine(string.Empty);
+        EnqueueLine(string.Empty);
     }
 
     private static string ResolveDatabasePath(string[] args)
@@ -210,6 +246,55 @@ internal static class Program
 
     private static string FormatNumber(double? value) =>
         value?.ToString("0.###") ?? "-";
+
+    /// <summary>
+    /// 日志线程主循环。
+    /// 所有真正的控制台输出都集中在这里完成，保证输出顺序稳定，也避免影响业务线程时序。
+    /// </summary>
+    private static void RunLogLoop(ManualResetEventSlim completed)
+    {
+        try
+        {
+            foreach (var message in LogQueue.GetConsumingEnumerable())
+            {
+                if (message.StartsWith("[ERR] ", StringComparison.Ordinal))
+                {
+                    WriteError(message[6..]);
+                    continue;
+                }
+
+                WriteLine(message);
+            }
+        }
+        finally
+        {
+            completed.Set();
+        }
+    }
+
+    /// <summary>
+    /// 普通日志入队。
+    /// 如果队列已经关闭，则静默丢弃，避免关闭阶段再抛出异常。
+    /// </summary>
+    private static void EnqueueLine(string message)
+    {
+        if (!LogQueue.IsAddingCompleted)
+        {
+            LogQueue.Add(message);
+        }
+    }
+
+    /// <summary>
+    /// 错误日志入队。
+    /// 通过特殊前缀让日志线程统一转发到 stderr。
+    /// </summary>
+    private static void EnqueueError(string message)
+    {
+        if (!LogQueue.IsAddingCompleted)
+        {
+            LogQueue.Add($"[ERR] {message}");
+        }
+    }
 
     private static void WriteLine(string message)
     {
