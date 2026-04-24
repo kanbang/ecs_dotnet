@@ -4,7 +4,6 @@ using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Controllers;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 using Awing.EnvironmentControl.Infrastructure;
-using Awing.EnvironmentControl.Simulation.Models;
 
 namespace Awing.EnvironmentControl.ConsoleDemo;
 
@@ -55,23 +54,10 @@ internal static class Program
         using var logCompleted = new ManualResetEventSlim(false);
         // 输入源负责根据真实时钟持续生成一帧帧环境输入。
         // 真实服务里可以替换成 PLC/采集服务/消息总线提供的输入源实现。
-        var inputSource = new SimulationEnvironmentInputSource(
-            CreateBaseScenario(configuration),
-            DateTimeOffset.Now,
-            new EnvironmentSimulationSignalProfile
-            {
-                OutdoorTemperatureRatePerMinute = 0.8,
-                IndoorTemperatureRatePerMinute = 1.4,
-                HumidityRatePerMinute = 0.9,
-                CO2RatePerMinute = 120,
-                NH3RatePerMinute = 2.5,
-                WindSpeedRatePerMinute = 0.6,
-                PressureRatePerMinute = 1.2,
-                StepAfterSeconds = 35,
-                IndoorTemperatureStepDelta = 1.8,
-                CO2StepDelta = 280,
-                WindSpeedStepDelta = 0.8
-            });
+        var inputSource = new ConsoleEnvironmentInputSource(configuration, DateTimeOffset.Now);
+        // 参考接入点：
+        // 真实项目里通常在这里接入“采集适配器”，由它把 PLC/传感器/上位服务数据
+        // 映射成 Domain 统一输入模型 EnvironmentControlInput。
         var completed = new ManualResetEventSlim(false);
         var faulted = false;
         // 单独的日志线程负责真正写控制台，避免控制台 I/O 反向拖慢控制线程。
@@ -82,6 +68,9 @@ internal static class Program
         };
 
         // 事件回调里只做“轻量入队”，不要直接做阻塞 I/O、数据库写入或网络调用。
+        // 参考用法：
+        // TickCompleted / CommandsDispatched 适合做日志、监控、转发；
+        // 如果要写库、调接口或推消息，建议在这里快速入队，交给别的线程慢慢处理。
         runner.TickCompleted += tick => EnqueueRealtimeSnapshot(tick);
         runner.CommandsDispatched += commands => EnqueueDispatchedCommands(DateTimeOffset.Now, commands);
         runner.Faulted += ex =>
@@ -111,6 +100,8 @@ internal static class Program
                 {
                     // Demo 采用“低频规划 + 高频派发”的典型节奏：
                     // 每 5 秒重算一次控制结果，每 100ms 检查一次是否有到点命令需要派发。
+                    // 参考调参：
+                    // TickInterval 控制“多久重算一次决策”，DispatchInterval 控制“多久扫一次待下发命令”。
                     TickInterval = TimeSpan.FromSeconds(5),
                     DispatchInterval = TimeSpan.FromMilliseconds(100),
                     PlanningCycleCount = 6,
@@ -141,29 +132,6 @@ internal static class Program
             completed.Set();
         }
     }
-
-    private static EnvironmentControlInput CreateBaseScenario(
-        EnvironmentControlConfiguration configuration,
-        int? dayAge = null,
-        int? quantity = null) =>
-        new()
-        {
-            Timestamp = DateTimeOffset.Now,
-            DayAge = dayAge ?? configuration.Breeding.DayAge,
-            CurrentQuantity = quantity ?? configuration.Breeding.CurrentQuantity,
-            IndoorAvgTemp = 24.5,
-            OutdoorTemp = 17.5,
-            Humidity = 68,
-            WindSpeed = 0.6,
-            CO2 = 850,
-            NH3 = 8,
-            Pressure = 20,
-            IsDaytime = true,
-            HeatingActive = false,
-            AllowDehumidification = true,
-            AllowLongitudinalVentilation = true,
-            WetCurtainActive = false
-        };
 
     /// <summary>
     /// 把 Tick 结果格式化成多行文本并入队。
@@ -310,6 +278,95 @@ internal static class Program
         lock (ConsoleLock)
         {
             Console.Error.WriteLine(message);
+        }
+    }
+
+    private sealed class ConsoleEnvironmentInputSource : IEnvironmentControlInputSource
+    {
+        private readonly EnvironmentControlInput _baselineInput;
+        private readonly DateTimeOffset _startedAt;
+
+        public ConsoleEnvironmentInputSource(
+            EnvironmentControlConfiguration configuration,
+            DateTimeOffset startedAt)
+        {
+            _startedAt = startedAt;
+            // 基线值相当于“现场默认工况”。
+            // 真实项目里这里通常来自配置、设备台账或最近一次可靠采样，而不是硬编码。
+            _baselineInput = new EnvironmentControlInput
+            {
+                Timestamp = startedAt,
+                BatchStartTime = startedAt.AddDays(-(configuration.Breeding.DayAge - 1)),
+                DayAge = configuration.Breeding.DayAge,
+                CurrentQuantity = configuration.Breeding.CurrentQuantity,
+                IndoorAvgTemp = 24.5,
+                OutdoorTemp = 17.5,
+                Humidity = 68,
+                WindSpeed = 0.6,
+                CO2 = 850,
+                NH3 = 8,
+                Pressure = 20,
+                IsDaytime = true,
+                HeatingActive = false,
+                AllowDehumidification = true,
+                AllowLongitudinalVentilation = true,
+                WetCurtainActive = false,
+                IndoorTemperatureSensorAvailable = true,
+                OutdoorTemperatureSensorAvailable = true,
+                HumiditySensorAvailable = true,
+                CO2SensorAvailable = true,
+                NH3SensorAvailable = true,
+                PressureSensorAvailable = true
+            };
+        }
+
+        public EnvironmentControlInput CreateInputFrame(DateTimeOffset now)
+        {
+            // 参考替换点：
+            // 这里是把外部世界翻译成 EnvironmentControlInput 的唯一地方。
+            // 如果接 PLC/采集服务，通常直接在这里读取并映射字段；
+            // 如果接消息总线，也可以改成返回最近一次缓存快照。
+            var elapsedMinutes = Math.Max(0, (now - _startedAt).TotalMinutes);
+            var hour = now.Hour + (now.Minute / 60.0);
+            var daytimeWave = Math.Sin(((hour - 6) / 24.0) * (Math.PI * 2));
+            var shortCycleWave = Math.Sin(elapsedMinutes / 6.0);
+            var stressPulse = elapsedMinutes >= 1.5 ? 1.0 : 0.0;
+
+            var outdoorTemp = 18.5 + (daytimeWave * 4.5) + (shortCycleWave * 0.6);
+            var indoorTemp = 24.8 + (daytimeWave * 2.2) + (shortCycleWave * 0.9) + (stressPulse * 1.2);
+            var humidity = 67 - (daytimeWave * 5.5) + (Math.Cos(elapsedMinutes / 5.0) * 2.0);
+            var co2 = 820 + (int)Math.Round((1 - daytimeWave) * 120 + stressPulse * 160 + Math.Max(0, shortCycleWave) * 80, MidpointRounding.AwayFromZero);
+            var nh3 = 6 + (int)Math.Round(Math.Max(0, elapsedMinutes / 3.0), MidpointRounding.AwayFromZero);
+            var pressure = 18 + (shortCycleWave * 3.5);
+            var windSpeed = 0.8 + (Math.Max(0, daytimeWave) * 1.2);
+
+            return new EnvironmentControlInput
+            {
+                // 下面这些字段就是现场接入时最值得对照的映射清单：
+                // 时间、日龄、存栏、环境测点、允许条件、传感器可用性。
+                Timestamp = now,
+                BatchStartTime = _baselineInput.BatchStartTime,
+                DayAge = _baselineInput.DayAge,
+                CurrentQuantity = _baselineInput.CurrentQuantity,
+                IndoorAvgTemp = Math.Round(indoorTemp, 1),
+                OutdoorTemp = Math.Round(outdoorTemp, 1),
+                Humidity = Math.Round(Math.Clamp(humidity, 45, 85), 1),
+                CO2 = Math.Max(300, co2),
+                NH3 = Math.Max(0, nh3),
+                WindSpeed = Math.Round(windSpeed, 1),
+                Pressure = Math.Round(pressure, 1),
+                IsDaytime = hour >= 6 && hour < 18,
+                HeatingActive = indoorTemp < 20,
+                AllowDehumidification = true,
+                AllowLongitudinalVentilation = true,
+                WetCurtainActive = indoorTemp >= 29,
+                IndoorTemperatureSensorAvailable = _baselineInput.IndoorTemperatureSensorAvailable,
+                OutdoorTemperatureSensorAvailable = _baselineInput.OutdoorTemperatureSensorAvailable,
+                HumiditySensorAvailable = _baselineInput.HumiditySensorAvailable,
+                CO2SensorAvailable = _baselineInput.CO2SensorAvailable,
+                NH3SensorAvailable = _baselineInput.NH3SensorAvailable,
+                PressureSensorAvailable = _baselineInput.PressureSensorAvailable
+            };
         }
     }
 }
