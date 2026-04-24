@@ -19,47 +19,6 @@ public enum EnvironmentControlEventType
 }
 
 /// <summary>
-/// 旧的 Tick 输入帧命名兼容层。
-/// 后续调用方应直接使用 <see cref="EnvironmentControlInput"/>。
-/// </summary>
-[Obsolete("Use EnvironmentControlInput instead.")]
-public sealed class EnvironmentControlInputFrame : EnvironmentControlInput
-{
-    public EnvironmentControlInput ToInput() => this;
-
-    /// <summary>
-    /// 旧的快照转换兼容层。
-    /// </summary>
-    [Obsolete("Use ToInput instead.")]
-    public EnvironmentControlSnapshot ToSnapshot() =>
-        new()
-        {
-            Timestamp = Timestamp,
-            BatchStartTime = BatchStartTime,
-            DayAge = DayAge,
-            CurrentQuantity = CurrentQuantity,
-            IndoorAvgTemp = IndoorAvgTemp,
-            OutdoorTemp = OutdoorTemp,
-            Humidity = Humidity,
-            CO2 = CO2,
-            NH3 = NH3,
-            WindSpeed = WindSpeed,
-            Pressure = Pressure,
-            IsDaytime = IsDaytime,
-            HeatingActive = HeatingActive,
-            AllowDehumidification = AllowDehumidification,
-            AllowLongitudinalVentilation = AllowLongitudinalVentilation,
-            WetCurtainActive = WetCurtainActive,
-            IndoorTemperatureSensorAvailable = IndoorTemperatureSensorAvailable,
-            OutdoorTemperatureSensorAvailable = OutdoorTemperatureSensorAvailable,
-            HumiditySensorAvailable = HumiditySensorAvailable,
-            CO2SensorAvailable = CO2SensorAvailable,
-            NH3SensorAvailable = NH3SensorAvailable,
-            PressureSensorAvailable = PressureSensorAvailable
-        };
-}
-
-/// <summary>
 /// 面向日志和可视化的事件，不参与控制闭环。
 /// 用于解释模式变化、周期冻结、命令排程等可观察行为。
 /// </summary>
@@ -75,7 +34,7 @@ public sealed class EnvironmentControlEvent
 
 /// <summary>
 /// 控制器跨 Tick 保存的运行态。
-/// 这是 EnvironmentController 下次调用时最重要的“记忆输入”。
+/// 这是统一控制服务下次调用时最重要的“记忆输入”。
 /// </summary>
 public sealed class EnvironmentControlState
 {

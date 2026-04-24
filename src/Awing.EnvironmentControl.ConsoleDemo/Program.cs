@@ -55,7 +55,7 @@ internal static class Program
         using var logCompleted = new ManualResetEventSlim(false);
         // 输入源负责根据真实时钟持续生成一帧帧环境输入。
         // 真实服务里可以替换成 PLC/采集服务/消息总线提供的输入源实现。
-        var inputSource = new ScenarioEnvironmentInputSource(
+        var inputSource = new SimulationEnvironmentInputSource(
             CreateBaseScenario(configuration),
             DateTimeOffset.Now,
             new EnvironmentSimulationSignalProfile

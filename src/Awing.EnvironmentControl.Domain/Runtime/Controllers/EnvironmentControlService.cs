@@ -16,7 +16,6 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
     private readonly StateMachineDecisionEngine _decisionEngine;
     private readonly CyclePlanner _cyclePlanner;
     private readonly PlanMergeService _planMergeService;
-    private readonly EnvironmentControlComposer _composer;
 
     public EnvironmentControlService()
         : this(
@@ -37,11 +36,6 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
         _decisionEngine = decisionEngine;
         _cyclePlanner = cyclePlanner;
         _planMergeService = planMergeService;
-        _composer = new EnvironmentControlComposer(
-            _contextResolver,
-            _decisionEngine,
-            _cyclePlanner,
-            _planMergeService);
     }
 
     /// <inheritdoc />
@@ -55,7 +49,7 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
 
         var planningState = ToPlanningState(state);
         var currentPlan = ToPlan(state);
-        var composition = _composer.Compose(configuration, input, planningState, currentPlan, options);
+        var composition = Compose(configuration, input, planningState, currentPlan, options);
         var publishedCycles = composition.PublishedPlan.Cycles;
         var currentCycle = ResolveCurrentCycle(publishedCycles, input.Timestamp);
         var nextState = BuildRuntimeState(
@@ -109,7 +103,7 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
         currentState ??= VentilationControlState.Empty;
         options ??= new EnvironmentControlPlannerOptions();
 
-        var composition = _composer.Compose(configuration, input, currentState, currentPlan, options);
+        var composition = Compose(configuration, input, currentState, currentPlan, options);
         var nextState = BuildPlanningState(currentState, input, composition.Decision, composition.PublishedPlan);
 
         return new VentilationPlanningResult
@@ -123,19 +117,25 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
         };
     }
 
-    /// <inheritdoc />
-#pragma warning disable CS0618
-    public VentilationPlanningResult Plan(
+    /// <summary>
+    /// 在统一服务内部执行一轮“上下文解析 -> 状态机决策 -> 候选计划生成 -> 发布计划合并”。
+    /// 它只负责产出规划态结果，不处理 StateAfter、TickResult 和事件投影。
+    /// </summary>
+    private CompositionResult Compose(
         EnvironmentControlConfiguration configuration,
-        EnvironmentControlScenario scenario,
-        VentilationControlState? currentState = null,
-        VentilationPlan? currentPlan = null,
-        EnvironmentControlPlannerOptions? options = null)
+        EnvironmentControlInput input,
+        VentilationControlState currentState,
+        VentilationPlan? currentPlan,
+        EnvironmentControlPlannerOptions options)
     {
-        var input = scenario.ToInput(configuration);
-        return Plan(configuration, input, currentState, currentPlan, options);
+        var context = _contextResolver.Resolve(configuration, input, options);
+        var decision = _decisionEngine.Decide(configuration, input, currentState, context);
+        var nextPlanRevision = Math.Max(currentState.CurrentPlanRevision, currentPlan?.PlanRevision ?? 0) + 1;
+        var candidatePlan = _cyclePlanner.BuildCandidatePlan(configuration, input, currentState, decision, options, nextPlanRevision);
+        var publishedPlan = _planMergeService.Merge(configuration, currentPlan, candidatePlan, input.Timestamp, options.FreezeLeadTime);
+
+        return new CompositionResult(context, decision, candidatePlan, publishedPlan);
     }
-#pragma warning restore CS0618
 
     /// <summary>
     /// 将运行态裁剪成决策/规划真正需要的状态子集。
@@ -302,4 +302,10 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
 
         return Math.Abs(previousDemand.Value - nextDemand.Value) > 1;
     }
+
+    private sealed record CompositionResult(
+        ResolvedVentilationContext Context,
+        VentilationDecision Decision,
+        VentilationPlan CandidatePlan,
+        VentilationPlan PublishedPlan);
 }

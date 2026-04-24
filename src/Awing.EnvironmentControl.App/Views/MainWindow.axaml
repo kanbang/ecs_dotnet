@@ -7,6 +7,7 @@
         x:DataType="vm:MainWindowViewModel"
         Width="1800"
         Height="960"
+        WindowState="Maximized"
         MinWidth="1400"
         MinHeight="800"
         Title="{Binding Title}"
@@ -48,6 +49,28 @@
       <Setter Property="FontSize" Value="18" />
       <Setter Property="FontWeight" Value="Bold" />
     </Style>
+    <Style Selector="Button.compact-chip">
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Padding" Value="8,3" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector="Button.drift-chip">
+      <Setter Property="Background" Value="#EEF4F8" />
+      <Setter Property="Foreground" Value="#29465F" />
+      <Setter Property="BorderBrush" Value="#B7C9D9" />
+    </Style>
+    <Style Selector="Button.step-chip">
+      <Setter Property="Background" Value="#F6EEE5" />
+      <Setter Property="Foreground" Value="#6F4E2D" />
+      <Setter Property="BorderBrush" Value="#D7C2A8" />
+    </Style>
+    <Style Selector="Button.neutral-chip">
+      <Setter Property="Background" Value="#F8F3EC" />
+      <Setter Property="Foreground" Value="#6A5A45" />
+      <Setter Property="BorderBrush" Value="#D7D0C3" />
+    </Style>
   </Window.Styles>
 
   <Grid RowDefinitions="Auto,*">
@@ -75,19 +98,16 @@
                   Classes="section-card"
                   Background="#FBF7EF"
                   VerticalAlignment="Stretch">
-            <Grid RowDefinitions="Auto,Auto,*,Auto"
+            <Grid RowDefinitions="Auto,*,Auto"
                   VerticalAlignment="Stretch">
-              <TextBlock Classes="section-title" Text="实时模拟工作台" />
-              <TextBlock Grid.Row="1" Margin="0,8,0,12" Text="{Binding SimulationWorkbench.SessionSummary}" TextWrapping="Wrap" />
+              <TextBlock Margin="0,0,0,12" Text="{Binding SimulationWorkbench.SessionSummary}" TextWrapping="Wrap" />
 
-              <Border Grid.Row="2" CornerRadius="8" Padding="12" Background="#EAF1F7" BorderBrush="#C2D2E1" BorderThickness="1" VerticalAlignment="Stretch">
+              <Border Grid.Row="1" CornerRadius="8" Padding="12" Background="#EAF1F7" BorderBrush="#C2D2E1" BorderThickness="1" VerticalAlignment="Stretch">
                 <ScrollViewer DataContext="{Binding SimulationWorkbench}"
                               x:DataType="vm:SimulationWorkbenchViewModel"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
                   <StackPanel Spacing="12">
-                    <TextBlock Foreground="#1F3A56" FontSize="18" FontWeight="Bold" Text="控制与环境输入" />
-
                     <Border BorderBrush="#C8D7E4" BorderThickness="1" CornerRadius="6" Padding="10" Background="#F8FBFE">
                       <StackPanel Spacing="8">
                         <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
@@ -143,7 +163,6 @@
 
                     <Border BorderBrush="#C8D7E4" BorderThickness="1" CornerRadius="6" Padding="10,8" Background="#FFFDF9">
                       <StackPanel Spacing="8">
-                        <TextBlock Foreground="#1F3A56" FontWeight="Bold" Text="环境输入" />
                         <Grid ColumnDefinitions="110,*,72" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4">
                           <TextBlock Grid.Row="0" VerticalAlignment="Center" Foreground="#35516B" Text="日龄" />
                           <Slider Grid.Row="0" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="1" Maximum="90" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SimulationInput.DayAgeValue}" />
@@ -194,65 +213,176 @@
 
                     <Border BorderBrush="#B7C9D9" BorderThickness="1" CornerRadius="6" Padding="10" Background="#F7FAFD">
                       <StackPanel Spacing="8">
-                        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                          <TextBlock Foreground="#1F3A56" FontWeight="Bold" Text="动态漂移速率 (/min)" />
-                          <TextBlock Grid.Column="1" Foreground="#5A6B7B" Text="{Binding ActiveSignalPresetTitle, StringFormat=当前模板：{0}}" />
+                        <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+                          <TextBlock Foreground="#1F3A56" FontWeight="Bold" Text="动态环境脚本" />
+                          <TextBlock Grid.Row="1"
+                                     Foreground="#5A6B7B"
+                                     FontSize="12"
+                                     Text="{Binding ActiveSignalPresetTitle, StringFormat=当前模板：{0}}" />
                         </Grid>
-                        <ItemsControl ItemsSource="{Binding SignalPresets}">
-                          <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                              <WrapPanel />
-                            </ItemsPanelTemplate>
-                          </ItemsControl.ItemsPanel>
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:SimulationSignalPresetOption">
-                              <Button Margin="0,0,8,8"
-                                      Padding="12,6"
-                                      Background="#EEF4F8"
-                                      Foreground="#29465F"
-                                      BorderBrush="#B7C9D9"
-                                      BorderThickness="1"
-                                      Content="{Binding Title}"
-                                      Tag="{Binding Key}"
-                                      ToolTip.Tip="{Binding Description}"
-                                      Click="ApplySimulationSignalPreset_Click" />
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto">
-                          <TextBlock Margin="0,6,0,0" Foreground="#35516B" Text="室外 / 舍内温度" />
-                          <Grid Grid.Column="1" ColumnDefinitions="*,8,*">
-                            <TextBox Text="{Binding SignalInput.OutdoorTemperatureRatePerMinute}" Background="#FFFFFF" />
-                            <TextBox Grid.Column="2" Text="{Binding SignalInput.IndoorTemperatureRatePerMinute}" Background="#FFFFFF" />
-                          </Grid>
-                          <TextBlock Grid.Row="1" Margin="0,6,0,0" Foreground="#35516B" Text="湿度 / CO2" />
-                          <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,8,*">
-                            <TextBox Text="{Binding SignalInput.HumidityRatePerMinute}" Background="#FFFFFF" />
-                            <TextBox Grid.Column="2" Text="{Binding SignalInput.CO2RatePerMinute}" Background="#FFFFFF" />
-                          </Grid>
-                          <TextBlock Grid.Row="2" Margin="0,6,0,0" Foreground="#35516B" Text="NH3 / 风速" />
-                          <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,8,*">
-                            <TextBox Text="{Binding SignalInput.NH3RatePerMinute}" Background="#FFFFFF" />
-                            <TextBox Grid.Column="2" Text="{Binding SignalInput.WindSpeedRatePerMinute}" Background="#FFFFFF" />
-                          </Grid>
-                          <TextBlock Grid.Row="3" Margin="0,6,0,0" Foreground="#35516B" Text="静压" />
-                          <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding SignalInput.PressureRatePerMinute}" Background="#FFFFFF" />
-                        </Grid>
+                        <Border BorderBrush="#D6E2EC" BorderThickness="1" CornerRadius="6" Padding="8" Background="#FBFDFF">
+                          <StackPanel Spacing="8">
+                            <Grid RowDefinitions="Auto,Auto" RowSpacing="6" VerticalAlignment="Center">
+                              <TextBlock Foreground="#29465F" FontWeight="SemiBold" Text="趋势 (/min)" />
+                              <WrapPanel Grid.Row="1" Orientation="Horizontal">
+                                <Button Margin="0,0,6,6"
+                                        Classes="compact-chip drift-chip"
+                                        Content="稳定"
+                                        Tag="steady"
+                                        Click="ApplySimulationSignalPreset_Click" />
+                                <Button Margin="0,0,6,6"
+                                        Classes="compact-chip drift-chip"
+                                        Content="升温积热"
+                                        Tag="heat-rise"
+                                        Click="ApplySimulationSignalPreset_Click" />
+                                <Button Margin="0,0,6,6"
+                                        Classes="compact-chip drift-chip"
+                                        Content="气体累积"
+                                        Tag="gas-build"
+                                        Click="ApplySimulationSignalPreset_Click" />
+                              </WrapPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+                              <TextBlock Margin="0,6,0,0" Foreground="#35516B" Text="室外 / 舍内温度" />
+                              <Grid Grid.Column="1" ColumnDefinitions="*,8,*">
+                                <TextBox Text="{Binding SignalInput.OutdoorTemperatureRatePerMinute}" Watermark="室外 °C/min" Background="#FFFFFF" />
+                                <TextBox Grid.Column="2" Text="{Binding SignalInput.IndoorTemperatureRatePerMinute}" Watermark="舍内 °C/min" Background="#FFFFFF" />
+                              </Grid>
+                              <TextBlock Grid.Row="1" Margin="0,6,0,0" Foreground="#35516B" Text="湿度 / CO2" />
+                              <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,8,*">
+                                <TextBox Text="{Binding SignalInput.HumidityRatePerMinute}" Watermark="%/min" Background="#FFFFFF" />
+                                <TextBox Grid.Column="2" Text="{Binding SignalInput.CO2RatePerMinute}" Watermark="ppm/min" Background="#FFFFFF" />
+                              </Grid>
+                              <TextBlock Grid.Row="2" Margin="0,6,0,0" Foreground="#35516B" Text="NH3 / 风速" />
+                              <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,8,*">
+                                <TextBox Text="{Binding SignalInput.NH3RatePerMinute}" Watermark="ppm/min" Background="#FFFFFF" />
+                                <TextBox Grid.Column="2" Text="{Binding SignalInput.WindSpeedRatePerMinute}" Watermark="m/s/min" Background="#FFFFFF" />
+                              </Grid>
+                              <TextBlock Grid.Row="3" Margin="0,6,0,0" Foreground="#35516B" Text="静压" />
+                              <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding SignalInput.PressureRatePerMinute}" Watermark="Pa/min" Background="#FFFFFF" />
+                            </Grid>
+                          </StackPanel>
+                        </Border>
+                        <Border BorderBrush="#DCCFBE" BorderThickness="1" CornerRadius="6" Padding="8" Background="#FFFDF8">
+                          <StackPanel Spacing="8">
+                            <Grid RowDefinitions="Auto,Auto" RowSpacing="6" VerticalAlignment="Center">
+                              <TextBlock Foreground="#5A4630" FontWeight="SemiBold" Text="事件" />
+                              <WrapPanel Grid.Row="1" Orientation="Horizontal">
+                                <Button Margin="0,0,6,6"
+                                        Classes="compact-chip step-chip"
+                                        Content="停机后增风"
+                                        Tag="post-stop-upgrade"
+                                        Click="ApplySimulationSignalPreset_Click" />
+                                <Button Margin="0,0,6,6"
+                                        Classes="compact-chip step-chip"
+                                        Content="运行中增风"
+                                        Tag="run-upgrade"
+                                        Click="ApplySimulationSignalPreset_Click" />
+                                <Button Margin="0,0,6,6"
+                                        Classes="compact-chip step-chip"
+                                        Content="运行中减风"
+                                        Tag="run-downgrade"
+                                        Click="ApplySimulationSignalPreset_Click" />
+                                <Button Margin="0,0,6,6"
+                                        Classes="compact-chip step-chip"
+                                        Content="湿度触发除湿"
+                                        Tag="dehumidify-hit"
+                                        Click="ApplySimulationSignalPreset_Click" />
+                                <Button Margin="0,0,6,6"
+                                        Classes="compact-chip step-chip"
+                                        Content="CO2超限增风"
+                                        Tag="co2-hit"
+                                        Click="ApplySimulationSignalPreset_Click" />
+                                <Button Margin="0,0,6,6"
+                                        Classes="compact-chip neutral-chip"
+                                        Content="清空事件"
+                                        Tag="clear-disturbance"
+                                        Click="ApplySimulationSignalPreset_Click" />
+                                <Button Margin="0,0,6,6"
+                                        Classes="compact-chip neutral-chip"
+                                        Content="添加事件"
+                                        Click="AddSimulationSignalEvent_Click" />
+                              </WrapPanel>
+                            </Grid>
+                            <Border Padding="8,6"
+                                    CornerRadius="6"
+                                    Background="#F4EDE4"
+                                    BorderBrush="#DECDB6"
+                                    BorderThickness="1">
+                              <StackPanel Spacing="4">
+                                <TextBlock Foreground="#6F4E2D"
+                                           FontSize="11"
+                                           Text="{Binding SignalInput.ContinuousSummary}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Foreground="#6F4E2D"
+                                           FontSize="11"
+                                           Text="{Binding SignalInput.DisturbanceSummary}"
+                                           TextWrapping="Wrap" />
+                              </StackPanel>
+                            </Border>
+                            <TextBlock Foreground="#82664B"
+                                       FontSize="11"
+                                       Text="快捷事件已经按算法里的真实控制结果重排；也可以继续手动添加多条事件。"
+                                       TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{Binding SignalInput.EventItems}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SimulationSignalEventItemViewModel">
+                                  <Border Padding="8"
+                                          CornerRadius="6"
+                                          Background="#FFFCF7"
+                                          BorderBrush="#E3D7C6"
+                                          BorderThickness="1"
+                                          Margin="0,0,0,6">
+                                    <StackPanel Spacing="6">
+                                      <Grid ColumnDefinitions="120,*,Auto" ColumnSpacing="8">
+                                        <TextBlock VerticalAlignment="Center" Foreground="#6A5A45" Text="触发时间 (s)" />
+                                        <TextBox Grid.Column="1" Text="{Binding AfterSeconds}" Watermark="例如 65" Background="#FFFFFF" />
+                                        <Button Grid.Column="2"
+                                                Classes="compact-chip neutral-chip"
+                                                Content="删除"
+                                                Tag="{Binding Id}"
+                                                Click="RemoveSimulationSignalEvent_Click" />
+                                      </Grid>
+                                      <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+                                        <TextBlock Margin="0,6,0,0" Foreground="#6A5A45" Text="舍温 / 湿度 / CO2" />
+                                        <Grid Grid.Column="1" ColumnDefinitions="*,8,*,8,*">
+                                          <TextBox Text="{Binding IndoorTemperatureDelta}" Watermark="°C" Background="#FFFFFF" />
+                                          <TextBox Grid.Column="2" Text="{Binding HumidityDelta}" Watermark="%" Background="#FFFFFF" />
+                                          <TextBox Grid.Column="4" Text="{Binding CO2Delta}" Watermark="ppm" Background="#FFFFFF" />
+                                        </Grid>
+                                        <TextBlock Grid.Row="1" Margin="0,6,0,0" Foreground="#6A5A45" Text="室外 / NH3" />
+                                        <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,8,*">
+                                          <TextBox Text="{Binding OutdoorTemperatureDelta}" Watermark="°C" Background="#FFFFFF" />
+                                          <TextBox Grid.Column="2" Text="{Binding NH3Delta}" Watermark="ppm" Background="#FFFFFF" />
+                                        </Grid>
+                                        <TextBlock Grid.Row="2" Margin="0,6,0,0" Foreground="#6A5A45" Text="风速 / 静压" />
+                                        <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,8,*">
+                                          <TextBox Text="{Binding WindSpeedDelta}" Watermark="m/s" Background="#FFFFFF" />
+                                          <TextBox Grid.Column="2" Text="{Binding PressureDelta}" Watermark="Pa" Background="#FFFFFF" />
+                                        </Grid>
+                                      </Grid>
+                                    </StackPanel>
+                                  </Border>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </Border>
                       </StackPanel>
                     </Border>
                   </StackPanel>
                 </ScrollViewer>
               </Border>
 
-              <Border Grid.Row="3" Margin="0,12,0,0" Background="#D8E6F2" BorderBrush="#B5CADC" BorderThickness="1" CornerRadius="6" Padding="8">
+              <Border Grid.Row="2" Margin="0,12,0,0" Background="#D8E6F2" BorderBrush="#B5CADC" BorderThickness="1" CornerRadius="6" Padding="8">
                 <StackPanel Spacing="8">
-                  <TextBlock Foreground="#26435D" FontWeight="Bold" Text="控制按钮" />
+                        <TextBlock Foreground="#26435D" FontWeight="Bold" Text="控制按钮" />
                   <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                     <Border Background="#EEF4F8" BorderBrush="#C0D3E2" BorderThickness="1" CornerRadius="6" Padding="8">
                       <StackPanel Spacing="6">
                         <TextBlock Foreground="#35516B" FontWeight="SemiBold" Text="输入" />
-                        <Button Background="#1F5A91" Foreground="White" Content="应用输入" Click="ApplySimulationInput_Click" />
-                        <Button Background="#6A7D8F" Foreground="White" Content="重置模拟" Click="ResetSimulation_Click" />
+                        <Button Background="#1F5A91" Foreground="White" Content="应用当前输入" Click="ApplySimulationInput_Click" />
+                        <Button Background="#6A7D8F" Foreground="White" Content="恢复默认输入并重置" Click="ResetSimulation_Click" />
                       </StackPanel>
                     </Border>
                     <Border Grid.Column="1" Background="#EEF6F1" BorderBrush="#BED5C6" BorderThickness="1" CornerRadius="6" Padding="8">
@@ -282,7 +412,19 @@
             <Grid DataContext="{Binding SimulationWorkbench}"
                   x:DataType="vm:SimulationWorkbenchViewModel"
                   RowDefinitions="Auto,*">
-              <TextBlock Classes="section-title" Text="当前状态" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Classes="section-title"
+                           VerticalAlignment="Center"
+                           Text="当前状态" />
+                <Button Grid.Column="1"
+                        Padding="10,4"
+                        Background="#E6EEF6"
+                        Foreground="#27425B"
+                        BorderBrush="#B9CAD9"
+                        BorderThickness="1"
+                        Content="复制给 AI"
+                        Click="CopyCurrentState_Click" />
+              </Grid>
               <Border Grid.Row="1" Classes="table-frame">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="0">
@@ -717,45 +859,6 @@
           </ScrollViewer>
         </Grid>
       </TabItem>
-      <TabItem Header="环境输入">
-        <ScrollViewer Margin="8">
-          <Border Classes="section-card">
-            <StackPanel Spacing="12">
-              <TextBlock Classes="section-title" Text="测试场景输入" />
-              <Grid ColumnDefinitions="170,190,170,190" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
-                <TextBlock Margin="0,6,0,0" Text="测试日龄" />
-                <TextBox Grid.Column="1" Margin="0,2,12,2" Text="{Binding EnvironmentInput.DayAge}" />
-                <TextBlock Grid.Column="2" Margin="0,6,0,0" Text="测试存栏" />
-                <TextBox Grid.Column="3" Margin="0,2,0,2" Text="{Binding EnvironmentInput.CurrentQuantity}" />
-                <TextBlock Grid.Row="1" Margin="0,6,0,0" Text="室外温度 (°C)" />
-                <TextBox Grid.Row="1" Grid.Column="1" Margin="0,2,12,2" Text="{Binding EnvironmentInput.OutdoorTemperature}" />
-                <TextBlock Grid.Row="1" Grid.Column="2" Margin="0,6,0,0" Text="舍内平均温度 (°C)" />
-                <TextBox Grid.Row="1" Grid.Column="3" Margin="0,2,0,2" Text="{Binding EnvironmentInput.IndoorAverageTemperature}" />
-                <TextBlock Grid.Row="2" Margin="0,6,0,0" Text="舍内湿度 (%)" />
-                <TextBox Grid.Row="2" Grid.Column="1" Margin="0,2,12,2" Text="{Binding EnvironmentInput.IndoorHumidity}" />
-                <TextBlock Grid.Row="2" Grid.Column="2" Margin="0,6,0,0" Text="CO2 (ppm)" />
-                <TextBox Grid.Row="2" Grid.Column="3" Margin="0,2,0,2" Text="{Binding EnvironmentInput.CO2}" />
-                <TextBlock Grid.Row="3" Margin="0,6,0,0" Text="NH3 (ppm)" />
-                <TextBox Grid.Row="3" Grid.Column="1" Margin="0,2,12,2" Text="{Binding EnvironmentInput.NH3}" />
-                <TextBlock Grid.Row="3" Grid.Column="2" Margin="0,6,0,0" Text="风速 (m/s)" />
-                <TextBox Grid.Row="3" Grid.Column="3" Margin="0,2,0,2" Text="{Binding EnvironmentInput.WindSpeed}" />
-                <TextBlock Grid.Row="4" Margin="0,6,0,0" Text="静压 / 负压 (Pa)" />
-                <TextBox Grid.Row="4" Grid.Column="1" Margin="0,2,12,2" Text="{Binding EnvironmentInput.Pressure}" />
-                <CheckBox Grid.Row="5" Content="白天场景" IsChecked="{Binding EnvironmentInput.IsDaytime}" />
-                <CheckBox Grid.Row="5" Grid.Column="1" Content="加热开启" IsChecked="{Binding EnvironmentInput.HeatingActive}" />
-                <CheckBox Grid.Row="5" Grid.Column="2" Content="允许除湿" IsChecked="{Binding EnvironmentInput.AllowDehumidification}" />
-                <CheckBox Grid.Row="5" Grid.Column="3" Content="允许纵向通风" IsChecked="{Binding EnvironmentInput.AllowLongitudinalVentilation}" />
-              </Grid>
-              <CheckBox Content="湿帘开启" IsChecked="{Binding EnvironmentInput.WetCurtainActive}" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="重新解析" Click="RefreshScenario_Click" />
-                <Button Content="恢复默认" Click="ResetScenario_Click" />
-              </StackPanel>
-            </StackPanel>
-          </Border>
-        </ScrollViewer>
-      </TabItem>
-
       <TabItem Header="基础参数">
         <ScrollViewer Margin="8">
           <ItemsControl ItemsSource="{Binding ParameterGroups}">

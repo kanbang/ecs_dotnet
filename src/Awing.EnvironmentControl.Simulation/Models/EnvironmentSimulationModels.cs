@@ -51,27 +51,28 @@ public sealed class EnvironmentSimulationSignalProfile
     public double NH3StepDelta { get; init; }
     public double WindSpeedStepDelta { get; init; }
     public double PressureStepDelta { get; init; }
+    public IReadOnlyList<EnvironmentSimulationStepEvent> StepEvents { get; init; } = Array.Empty<EnvironmentSimulationStepEvent>();
 
     public static EnvironmentSimulationSignalProfile Empty { get; } = new();
 }
 
-public sealed class ScenarioEnvironmentInputSource : IEnvironmentInputSource, Awing.EnvironmentControl.Domain.Runtime.Controllers.IEnvironmentControlInputSource
+public sealed class EnvironmentSimulationStepEvent
+{
+    public int AfterSeconds { get; init; }
+    public double OutdoorTemperatureDelta { get; init; }
+    public double IndoorTemperatureDelta { get; init; }
+    public double HumidityDelta { get; init; }
+    public double CO2Delta { get; init; }
+    public double NH3Delta { get; init; }
+    public double WindSpeedDelta { get; init; }
+    public double PressureDelta { get; init; }
+}
+
+public sealed class SimulationEnvironmentInputSource : IEnvironmentInputSource, Awing.EnvironmentControl.Domain.Runtime.Controllers.IEnvironmentControlInputSource
 {
     private EnvironmentControlInput _baselineInput = new() { Timestamp = DateTimeOffset.MinValue };
 
-#pragma warning disable CS0618
-    public ScenarioEnvironmentInputSource(
-        EnvironmentControlScenario scenario,
-        DateTimeOffset anchorTime,
-        EnvironmentSimulationSignalProfile? signalProfile = null)
-    {
-        AnchorTime = anchorTime;
-        SignalProfile = signalProfile ?? EnvironmentSimulationSignalProfile.Empty;
-        Update(scenario);
-    }
-#pragma warning restore CS0618
-
-    public ScenarioEnvironmentInputSource(
+    public SimulationEnvironmentInputSource(
         EnvironmentControlInput input,
         DateTimeOffset anchorTime,
         EnvironmentSimulationSignalProfile? signalProfile = null)
@@ -79,15 +80,8 @@ public sealed class ScenarioEnvironmentInputSource : IEnvironmentInputSource, Aw
         _baselineInput = input;
         AnchorTime = anchorTime;
         SignalProfile = signalProfile ?? EnvironmentSimulationSignalProfile.Empty;
-#pragma warning disable CS0618
-        Scenario = CreateScenarioFromInput(input);
-#pragma warning restore CS0618
     }
 
-#pragma warning disable CS0618
-    [Obsolete("Prefer BaselineInput. Scenario is kept only for compatibility with old UI/service code.")]
-    public EnvironmentControlScenario Scenario { get; private set; } = new();
-#pragma warning restore CS0618
     public EnvironmentControlInput BaselineInput => _baselineInput;
     public EnvironmentSimulationSignalProfile SignalProfile { get; private set; }
     public DateTimeOffset AnchorTime { get; private set; }
@@ -99,32 +93,19 @@ public sealed class ScenarioEnvironmentInputSource : IEnvironmentInputSource, Aw
             BatchStartTime = _baselineInput.BatchStartTime,
             DayAge = _baselineInput.DayAge,
             CurrentQuantity = _baselineInput.CurrentQuantity,
-            IndoorAvgTemp = ApplySignal(_baselineInput.IndoorAvgTemp, SignalProfile.IndoorTemperatureRatePerMinute, SignalProfile.IndoorTemperatureStepDelta, timestamp),
-            OutdoorTemp = ApplySignal(_baselineInput.OutdoorTemp, SignalProfile.OutdoorTemperatureRatePerMinute, SignalProfile.OutdoorTemperatureStepDelta, timestamp),
-            Humidity = ApplySignal(_baselineInput.Humidity, SignalProfile.HumidityRatePerMinute, SignalProfile.HumidityStepDelta, timestamp),
-            CO2 = ApplySignal(_baselineInput.CO2, SignalProfile.CO2RatePerMinute, SignalProfile.CO2StepDelta, timestamp),
-            NH3 = ApplySignal(_baselineInput.NH3, SignalProfile.NH3RatePerMinute, SignalProfile.NH3StepDelta, timestamp),
-            WindSpeed = ApplySignal(_baselineInput.WindSpeed, SignalProfile.WindSpeedRatePerMinute, SignalProfile.WindSpeedStepDelta, timestamp),
-            Pressure = ApplySignal(_baselineInput.Pressure, SignalProfile.PressureRatePerMinute, SignalProfile.PressureStepDelta, timestamp),
+            IndoorAvgTemp = ApplySignal(_baselineInput.IndoorAvgTemp, SignalProfile.IndoorTemperatureRatePerMinute, SignalProfile.IndoorTemperatureStepDelta, timestamp, item => item.IndoorTemperatureDelta),
+            OutdoorTemp = ApplySignal(_baselineInput.OutdoorTemp, SignalProfile.OutdoorTemperatureRatePerMinute, SignalProfile.OutdoorTemperatureStepDelta, timestamp, item => item.OutdoorTemperatureDelta),
+            Humidity = ApplySignal(_baselineInput.Humidity, SignalProfile.HumidityRatePerMinute, SignalProfile.HumidityStepDelta, timestamp, item => item.HumidityDelta),
+            CO2 = ApplySignal(_baselineInput.CO2, SignalProfile.CO2RatePerMinute, SignalProfile.CO2StepDelta, timestamp, item => item.CO2Delta),
+            NH3 = ApplySignal(_baselineInput.NH3, SignalProfile.NH3RatePerMinute, SignalProfile.NH3StepDelta, timestamp, item => item.NH3Delta),
+            WindSpeed = ApplySignal(_baselineInput.WindSpeed, SignalProfile.WindSpeedRatePerMinute, SignalProfile.WindSpeedStepDelta, timestamp, item => item.WindSpeedDelta),
+            Pressure = ApplySignal(_baselineInput.Pressure, SignalProfile.PressureRatePerMinute, SignalProfile.PressureStepDelta, timestamp, item => item.PressureDelta),
             IsDaytime = _baselineInput.IsDaytime,
             HeatingActive = _baselineInput.HeatingActive,
             AllowDehumidification = _baselineInput.AllowDehumidification,
             AllowLongitudinalVentilation = _baselineInput.AllowLongitudinalVentilation,
             WetCurtainActive = _baselineInput.WetCurtainActive
         };
-
-#pragma warning disable CS0618
-    public void Update(
-        EnvironmentControlScenario scenario,
-        EnvironmentSimulationSignalProfile? signalProfile = null,
-        DateTimeOffset? anchorTime = null)
-    {
-        Scenario = scenario;
-        _baselineInput = CreateInputFromScenario(scenario, anchorTime ?? AnchorTime);
-        SignalProfile = signalProfile ?? SignalProfile;
-        AnchorTime = anchorTime ?? AnchorTime;
-    }
-#pragma warning restore CS0618
 
     public void Update(
         EnvironmentControlInput input,
@@ -133,9 +114,6 @@ public sealed class ScenarioEnvironmentInputSource : IEnvironmentInputSource, Aw
     {
         var resolvedAnchorTime = anchorTime ?? AnchorTime;
         _baselineInput = CloneWithTimestamp(input, resolvedAnchorTime);
-#pragma warning disable CS0618
-        Scenario = CreateScenarioFromInput(_baselineInput);
-#pragma warning restore CS0618
         SignalProfile = signalProfile ?? SignalProfile;
         AnchorTime = resolvedAnchorTime;
     }
@@ -143,18 +121,32 @@ public sealed class ScenarioEnvironmentInputSource : IEnvironmentInputSource, Aw
     private double ElapsedMinutes(DateTimeOffset timestamp) =>
         (timestamp - AnchorTime).TotalMinutes;
 
-    private double? ApplySignal(double? baseValue, double ratePerMinute, double stepDelta, DateTimeOffset timestamp) =>
+    private double? ApplySignal(double? baseValue, double ratePerMinute, double stepDelta, DateTimeOffset timestamp, Func<EnvironmentSimulationStepEvent, double> selector) =>
         baseValue is null
             ? null
-            : baseValue + (ElapsedMinutes(timestamp) * ratePerMinute) + ResolveStepDelta(stepDelta, timestamp);
+            : baseValue + (ElapsedMinutes(timestamp) * ratePerMinute) + ResolveStepDelta(stepDelta, timestamp, selector);
 
-    private int? ApplySignal(int? baseValue, double ratePerMinute, double stepDelta, DateTimeOffset timestamp) =>
+    private int? ApplySignal(int? baseValue, double ratePerMinute, double stepDelta, DateTimeOffset timestamp, Func<EnvironmentSimulationStepEvent, double> selector) =>
         baseValue is null
             ? null
-            : (int)Math.Round(baseValue.Value + (ElapsedMinutes(timestamp) * ratePerMinute) + ResolveStepDelta(stepDelta, timestamp), MidpointRounding.AwayFromZero);
+            : (int)Math.Round(baseValue.Value + (ElapsedMinutes(timestamp) * ratePerMinute) + ResolveStepDelta(stepDelta, timestamp, selector), MidpointRounding.AwayFromZero);
 
-    private double ResolveStepDelta(double stepDelta, DateTimeOffset timestamp)
+    private double ResolveStepDelta(
+        double legacyStepDelta,
+        DateTimeOffset timestamp,
+        Func<EnvironmentSimulationStepEvent, double> selector)
     {
+        var totalStepDelta = SignalProfile.StepEvents.Count > 0
+            ? SignalProfile.StepEvents
+                .Where(item => item.AfterSeconds >= 0 && timestamp >= AnchorTime.AddSeconds(item.AfterSeconds))
+                .Sum(selector)
+            : 0;
+
+        if (Math.Abs(totalStepDelta) > double.Epsilon)
+        {
+            return totalStepDelta;
+        }
+
         if (SignalProfile.StepAfterSeconds is null
             || SignalProfile.StepAfterSeconds.Value < 0
             || timestamp < AnchorTime.AddSeconds(SignalProfile.StepAfterSeconds.Value))
@@ -162,55 +154,8 @@ public sealed class ScenarioEnvironmentInputSource : IEnvironmentInputSource, Aw
             return 0;
         }
 
-        return stepDelta;
+        return legacyStepDelta;
     }
-
-#pragma warning disable CS0618
-    private static EnvironmentControlInput CreateInputFromScenario(EnvironmentControlScenario scenario, DateTimeOffset timestamp) =>
-        new()
-        {
-            Timestamp = timestamp,
-            DayAge = scenario.OverrideDayAge,
-            CurrentQuantity = scenario.OverrideCurrentQuantity,
-            IndoorAvgTemp = scenario.IndoorAverageTemperature,
-            OutdoorTemp = scenario.OutdoorTemperature,
-            Humidity = scenario.IndoorHumidity,
-            CO2 = scenario.CO2,
-            NH3 = scenario.NH3,
-            WindSpeed = scenario.WindSpeed,
-            Pressure = scenario.Pressure,
-            IsDaytime = scenario.IsDaytime,
-            HeatingActive = scenario.HeatingActive,
-            AllowDehumidification = scenario.AllowDehumidification,
-            AllowLongitudinalVentilation = scenario.AllowLongitudinalVentilation,
-            WetCurtainActive = scenario.WetCurtainActive,
-            IndoorTemperatureSensorAvailable = scenario.IndoorAverageTemperature is not null,
-            OutdoorTemperatureSensorAvailable = scenario.OutdoorTemperature is not null,
-            HumiditySensorAvailable = scenario.IndoorHumidity is not null,
-            CO2SensorAvailable = scenario.CO2 is not null,
-            NH3SensorAvailable = scenario.NH3 is not null,
-            PressureSensorAvailable = scenario.Pressure is not null
-        };
-
-    private static EnvironmentControlScenario CreateScenarioFromInput(EnvironmentControlInput input) =>
-        new()
-        {
-            OverrideDayAge = input.DayAge,
-            OverrideCurrentQuantity = input.CurrentQuantity,
-            IndoorAverageTemperature = input.IndoorAvgTemp,
-            OutdoorTemperature = input.OutdoorTemp,
-            IndoorHumidity = input.Humidity,
-            CO2 = input.CO2,
-            NH3 = input.NH3,
-            WindSpeed = input.WindSpeed,
-            Pressure = input.Pressure,
-            IsDaytime = input.IsDaytime,
-            HeatingActive = input.HeatingActive,
-            AllowDehumidification = input.AllowDehumidification,
-            AllowLongitudinalVentilation = input.AllowLongitudinalVentilation,
-            WetCurtainActive = input.WetCurtainActive
-        };
-#pragma warning restore CS0618
 
     private static EnvironmentControlInput CloneWithTimestamp(EnvironmentControlInput input, DateTimeOffset timestamp) =>
         new()
@@ -263,7 +208,7 @@ public sealed class EnvironmentSimulationSession
 {
     public required EnvironmentControlConfiguration Configuration { get; init; }
     public required IControlTimeSource TimeSource { get; init; }
-    public required ScenarioEnvironmentInputSource InputSource { get; init; }
+    public required SimulationEnvironmentInputSource InputSource { get; init; }
     public required IControlCommandScheduler CommandScheduler { get; init; }
     public required EnvironmentSimulationOptions Options { get; set; }
     public EnvironmentSimulationStatus Status { get; set; } = EnvironmentSimulationStatus.Stopped;
@@ -273,22 +218,6 @@ public sealed class EnvironmentSimulationSession
     public ControlCommandScheduleState CommandScheduleState { get; set; } = ControlCommandScheduleState.Empty;
     public List<ControlCommand> DispatchedCommands { get; } = [];
     public List<EnvironmentControlTickResult> TickHistory { get; } = [];
-
-#pragma warning disable CS0618
-    [Obsolete("Prefer the EnvironmentControlInput overload.")]
-    public void Reset(EnvironmentControlScenario scenario, DateTimeOffset? startTime = null)
-    {
-        InputSource.Update(scenario);
-        TimeSource.Set(startTime ?? Options.StartTime);
-        Status = EnvironmentSimulationStatus.Stopped;
-        CurrentState = EnvironmentControlState.Empty;
-        LastInputFrame = null;
-        LastTickResult = null;
-        CommandScheduleState = ControlCommandScheduleState.Empty;
-        DispatchedCommands.Clear();
-        TickHistory.Clear();
-    }
-#pragma warning restore CS0618
 
     public void Reset(EnvironmentControlInput input, DateTimeOffset? startTime = null)
     {

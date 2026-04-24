@@ -20,7 +20,7 @@ public interface IEnvironmentControlService
         EnvironmentControlPlannerOptions? options = null);
 
     /// <summary>
-    /// 基于当前快照执行一次规划。
+    /// 基于当前输入执行一次规划。
     /// 返回完整规划结果以及下一拍可复用的规划态。
     /// </summary>
     VentilationPlanningResult Plan(
@@ -29,17 +29,4 @@ public interface IEnvironmentControlService
         VentilationControlState? currentState = null,
         VentilationPlan? currentPlan = null,
         EnvironmentControlPlannerOptions? options = null);
-
-    /// <summary>
-    /// 兼容旧的高层场景输入。
-    /// 新调用方应直接传入 <see cref="EnvironmentControlInput"/>。
-    /// </summary>
-#pragma warning disable CS0618
-    VentilationPlanningResult Plan(
-        EnvironmentControlConfiguration configuration,
-        EnvironmentControlScenario scenario,
-        VentilationControlState? currentState = null,
-        VentilationPlan? currentPlan = null,
-        EnvironmentControlPlannerOptions? options = null);
-#pragma warning restore CS0618
 }

@@ -10,35 +10,6 @@ public sealed class SimulationSessionAppService
 {
     private readonly EnvironmentSimulationEngine _engine = new();
 
-    [Obsolete("Prefer the EnvironmentControlInput overload.")]
-    public EnvironmentSimulationSession CreateSession(
-        EnvironmentControlConfiguration configuration,
-        EnvironmentControlScenario scenario,
-        EnvironmentSimulationSignalProfile signalProfile,
-        int simulationStepSeconds,
-        double playbackSpeed,
-        int planningCycleCount,
-        DateTimeOffset startTime)
-    {
-        var session = _engine.CreateSession(
-            configuration,
-            scenario,
-            signalProfile,
-            new EnvironmentSimulationOptions
-            {
-                StartTime = startTime,
-                SimulationStep = TimeSpan.FromSeconds(simulationStepSeconds),
-                PlaybackSpeed = playbackSpeed,
-                PlanningCycleCount = planningCycleCount,
-                FreezeLeadTime = TimeSpan.FromSeconds(15),
-                AirInletLeadTime = TimeSpan.FromSeconds(5),
-                MaxHistoryEntries = 720
-            });
-
-        session.Status = EnvironmentSimulationStatus.Stopped;
-        return session;
-    }
-
     public EnvironmentSimulationSession CreateSession(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlInput input,
@@ -65,28 +36,6 @@ public sealed class SimulationSessionAppService
 
         session.Status = EnvironmentSimulationStatus.Stopped;
         return session;
-    }
-
-    [Obsolete("Prefer the EnvironmentControlInput overload.")]
-    public void UpdateSessionOptions(
-        EnvironmentSimulationSession session,
-        EnvironmentControlScenario scenario,
-        EnvironmentSimulationSignalProfile signalProfile,
-        int simulationStepSeconds,
-        double playbackSpeed,
-        int planningCycleCount)
-    {
-        session.InputSource.Update(scenario, signalProfile, session.TimeSource.CurrentTime);
-        session.Options = new EnvironmentSimulationOptions
-        {
-            StartTime = session.Options.StartTime,
-            SimulationStep = TimeSpan.FromSeconds(simulationStepSeconds),
-            PlaybackSpeed = playbackSpeed,
-            PlanningCycleCount = planningCycleCount,
-            FreezeLeadTime = session.Options.FreezeLeadTime,
-            AirInletLeadTime = session.Options.AirInletLeadTime,
-            MaxHistoryEntries = session.Options.MaxHistoryEntries
-        };
     }
 
     public void UpdateSessionOptions(

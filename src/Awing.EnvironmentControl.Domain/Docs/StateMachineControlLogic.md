@@ -4,12 +4,12 @@
 
 ## 1. 总体职责划分
 
-运行时一次 Tick 的主入口是 [EnvironmentController.cs](/E:/tfs/ESC/codex/src/Awing.EnvironmentControl.Domain/Runtime/Controllers/EnvironmentController.cs)。
+运行时一次 Tick 的主入口是 [EnvironmentControlService.cs](/E:/tfs/ESC/codex/src/Awing.EnvironmentControl.Domain/Runtime/Controllers/EnvironmentControlService.cs)。
 
 这条链路可以概括为：
 
-1. 输入帧转成当前环境快照 `EnvironmentControlSnapshot`
-2. 从配置和快照中解析上下文 `ResolvedVentilationContext`
+1. 使用统一输入对象 `EnvironmentControlInput`
+2. 从配置和输入中解析上下文 `ResolvedVentilationContext`
 3. 基于当前状态 `VentilationControlState` 做状态机决策
 4. 把决策结果展开成若干未来周期 `VentilationCyclePlan`
 5. 与上一版已发布计划合并，得到新的已发布计划
@@ -17,10 +17,8 @@
 
 对应的核心对象如下：
 
-- `EnvironmentController`
-  运行态对外入口，负责一次 Tick 的完整闭环。
-- `EnvironmentControlComposer`
-  内部编排器，把“上下文解析 -> 决策 -> 候选计划 -> 发布计划”串起来。
+- `EnvironmentControlService`
+  统一的单次控制入口，负责一次 Tick 的完整闭环。
 - `StateMachineDecisionEngine`
   状态机决策核心，负责回答“这一拍最终要执行什么模式、什么档位、什么风量”。
 - `CyclePlanner`
@@ -32,13 +30,13 @@
 
 一次 Tick 的实际调用顺序如下：
 
-1. `EnvironmentController.Tick`
-2. `EnvironmentControlComposer.Compose`
+1. `EnvironmentControlService.Tick`
+2. `EnvironmentControlService.Compose`
 3. `ContextResolver.Resolve`
 4. `StateMachineDecisionEngine.Decide`
 5. `CyclePlanner.BuildCandidatePlan`
 6. `PlanMergeService.Merge`
-7. `EnvironmentController.BuildNextState`
+7. `EnvironmentControlService.BuildRuntimeState`
 
 其中最关键的是第 4 步和第 6 步：
 
@@ -53,8 +51,8 @@
 
 - `EnvironmentControlConfiguration`
   静态配置，包含曲线、档位、风机组、风窗、变化限制、延时等规则。
-- `EnvironmentControlSnapshot`
-  当前观测值，例如舍内温度、舍外温度、湿度、气体浓度、风速、时间戳。
+- `EnvironmentControlInput`
+  当前观测值与控制输入，例如舍内温度、舍外温度、湿度、气体浓度、风速、时间戳。
 - `VentilationControlState`
   上一拍遗留的控制记忆，例如当前模式、当前档位、上一拍最终风量、上次风量变化时间、趋势状态等。
 - `ResolvedVentilationContext`
@@ -62,7 +60,7 @@
 
 可以把它们理解为：
 
-- `Snapshot` 是“现在看到什么”
+- `Input` 是“现在看到什么、这一拍拿到什么输入”
 - `State` 是“上一拍已经做到哪里”
 - `Context` 是“把配置翻译成这一拍可直接使用的阈值和曲线值”
 
@@ -315,7 +313,7 @@
 
 ## 9. 运行态状态如何回写
 
-`EnvironmentController.BuildNextState` 会把本拍最终结果写回 `EnvironmentControlState`，供下一拍继续使用。
+`EnvironmentControlService.BuildRuntimeState` 会把本拍最终结果写回 `EnvironmentControlState`，供下一拍继续使用。
 
 重点字段包括：
 
@@ -343,8 +341,8 @@
 
 如果要从源码角度理解整套控制逻辑，建议按下面顺序读：
 
-1. [EnvironmentController.cs](/E:/tfs/ESC/codex/src/Awing.EnvironmentControl.Domain/Runtime/Controllers/EnvironmentController.cs)
-2. [EnvironmentControlComposer.cs](/E:/tfs/ESC/codex/src/Awing.EnvironmentControl.Domain/Runtime/Controllers/EnvironmentControlComposer.cs)
+1. [EnvironmentControlService.cs](/E:/tfs/ESC/codex/src/Awing.EnvironmentControl.Domain/Runtime/Controllers/EnvironmentControlService.cs)
+2. [ContextResolver.cs](/E:/tfs/ESC/codex/src/Awing.EnvironmentControl.Domain/Runtime/Context/ContextResolver.cs)
 3. [StateMachineDecisionEngine.cs](/E:/tfs/ESC/codex/src/Awing.EnvironmentControl.Domain/Decisions/StateMachine/StateMachineDecisionEngine.cs)
 4. [StateMachineRuleServices.cs](/E:/tfs/ESC/codex/src/Awing.EnvironmentControl.Domain/Decisions/StateMachine/StateMachineRuleServices.cs)
 5. [VentilationStateMachine.cs](/E:/tfs/ESC/codex/src/Awing.EnvironmentControl.Domain/Decisions/StateMachine/VentilationStateMachine.cs)

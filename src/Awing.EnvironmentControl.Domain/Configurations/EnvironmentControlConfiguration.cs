@@ -576,61 +576,6 @@ public sealed class DayAgeTemperatureCurveEntry
         init => _startRefrigerationTemperatureDeviation = value;
     }
 
-    [ConfigIgnore]
-    [Obsolete("Use ComfortTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
-    public double ComfortTemperature
-    {
-        get => _comfortTemperatureDeviation;
-        init => _comfortTemperatureDeviation = value;
-    }
-
-    [ConfigIgnore]
-    [Obsolete("Use LowAlarmTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
-    public double LowAlarmTemperature
-    {
-        get => _lowAlarmTemperatureDeviation;
-        init => _lowAlarmTemperatureDeviation = value;
-    }
-
-    [ConfigIgnore]
-    [Obsolete("Use UpperAlarmTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
-    public double UpperAlarmTemperature
-    {
-        get => _upperAlarmTemperatureDeviation;
-        init => _upperAlarmTemperatureDeviation = value;
-    }
-
-    [ConfigIgnore]
-    [Obsolete("Use LongUpperAlarmTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
-    public double LongUpperAlarmTemperature
-    {
-        get => _longUpperAlarmTemperatureDeviation;
-        init => _longUpperAlarmTemperatureDeviation = value;
-    }
-
-    [ConfigIgnore]
-    [Obsolete("Use StartHeatingTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
-    public double StartHeatingTemperature
-    {
-        get => _startHeatingTemperatureDeviation;
-        init => _startHeatingTemperatureDeviation = value;
-    }
-
-    [ConfigIgnore]
-    [Obsolete("Use StartLongWindTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
-    public double StartLongWindTemperature
-    {
-        get => _startLongWindTemperatureDeviation;
-        init => _startLongWindTemperatureDeviation = value;
-    }
-
-    [ConfigIgnore]
-    [Obsolete("Use StartRefrigerationTemperatureDeviation. The reference config stores a deviation, not a resolved temperature.")]
-    public double StartRefrigerationTemperature
-    {
-        get => _startRefrigerationTemperatureDeviation;
-        init => _startRefrigerationTemperatureDeviation = value;
-    }
 }
 
 public sealed class DayAgeWeatherCurveEntry
@@ -686,26 +631,6 @@ public sealed class EnvironmentControlComputationResult
     public required EnvironmentControlInput Input { get; init; }
     public required IReadOnlyList<ResolvedValueDescriptor> Values { get; init; }
 
-    [Obsolete("Use Input instead.")]
-    public EnvironmentControlScenario Scenario =>
-        new()
-        {
-            BatchStartTime = Input.BatchStartTime,
-            OverrideDayAge = Input.DayAge,
-            OverrideCurrentQuantity = Input.CurrentQuantity,
-            OutdoorTemperature = Input.OutdoorTemp,
-            IndoorAverageTemperature = Input.IndoorAvgTemp,
-            IndoorHumidity = Input.Humidity,
-            CO2 = Input.CO2,
-            NH3 = Input.NH3,
-            WindSpeed = Input.WindSpeed,
-            Pressure = Input.Pressure,
-            IsDaytime = Input.IsDaytime,
-            HeatingActive = Input.HeatingActive,
-            AllowDehumidification = Input.AllowDehumidification,
-            AllowLongitudinalVentilation = Input.AllowLongitudinalVentilation,
-            WetCurtainActive = Input.WetCurtainActive
-        };
 }
 /// <summary>
 /// 单个解析值描述项。

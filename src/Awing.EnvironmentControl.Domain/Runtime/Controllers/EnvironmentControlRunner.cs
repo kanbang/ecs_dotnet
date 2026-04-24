@@ -6,12 +6,11 @@ namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
 
 /// <summary>
 /// 环控实时运行宿主。
-/// 它把 <see cref="EnvironmentController"/> 和 <see cref="IControlCommandScheduler"/> 封装起来，
-/// 对外提供更适合服务接入的“启动后持续运行”模型。
+/// 它把统一控制服务和命令调度器封装起来，对外提供“启动后持续运行”的模型。
 /// </summary>
 public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDisposable
 {
-    private readonly IEnvironmentController _controller;
+    private readonly IEnvironmentControlService _service;
     private readonly IControlCommandScheduler _scheduler;
     private readonly object _syncRoot = new();
 
@@ -21,15 +20,15 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
     private RunnerContext? _context;
 
     public EnvironmentControlRunner()
-        : this(new EnvironmentController(), new ControlCommandScheduler())
+        : this(new EnvironmentControlService(), new ControlCommandScheduler())
     {
     }
 
     public EnvironmentControlRunner(
-        IEnvironmentController controller,
+        IEnvironmentControlService service,
         IControlCommandScheduler scheduler)
     {
-        _controller = controller;
+        _service = service;
         _scheduler = scheduler;
     }
 
@@ -51,9 +50,9 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
     }
 
     /// <summary>
-    /// 启动 Runner 后，会创建两条后台线程：
-    /// 1. Tick 线程：按固定周期重算控制结果；
-    /// 2. Dispatch 线程：按更高频率检查是否有命令到点需要派发。
+    /// 启动后会创建两条后台线程：
+    /// 1. Tick 线程按固定周期重算控制结果。
+    /// 2. Dispatch 线程按更高频率检查并派发到点命令。
     /// </summary>
     public void Start(
         EnvironmentControlConfiguration configuration,
@@ -92,7 +91,7 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
 
     /// <summary>
     /// 停止后台线程并释放本次运行上下文。
-    /// 如果 Stop 由后台线程自身调用，则不会尝试 Join 自己，避免死锁。
+    /// 如果 Stop 由后台线程自身调用，则不会 Join 自己，避免死锁。
     /// </summary>
     public void Stop()
     {
@@ -130,8 +129,7 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
 
     /// <summary>
     /// Tick 线程主循环。
-    /// 每一拍都执行：
-    /// 输入采集 -> 调用控制器 Tick -> 更新已发布命令时间线 -> 触发 TickCompleted。
+    /// 每一拍执行：输入采集 -> 统一控制服务 Tick -> 更新命令时间线 -> 触发 TickCompleted。
     /// </summary>
     private void RunTickLoop()
     {
@@ -152,7 +150,7 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
                 }
 
                 var input = snapshot.InputSource.CreateInputFrame(now);
-                var tick = _controller.Tick(
+                var tick = _service.Tick(
                     snapshot.Configuration,
                     input,
                     snapshot.ControllerState,
@@ -185,7 +183,7 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
 
     /// <summary>
     /// Dispatch 线程主循环。
-    /// 它不再重算计划，只按真实时钟推进调度器，并把到点命令通过事件抛给调用方。
+    /// 它不重算计划，只按真实时钟推进调度器，并把到点命令通过事件抛给调用方。
     /// </summary>
     private void RunDispatchLoop()
     {
@@ -233,7 +231,7 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
 
     /// <summary>
     /// 读取一份当前运行快照。
-    /// 这里会复制运行所需状态，避免后台线程长时间持有锁执行重逻辑。
+    /// 这里会复制运行所需状态，避免后台线程长时间持锁执行重逻辑。
     /// </summary>
     private bool TryGetSnapshot(out RunnerSnapshot snapshot)
     {
@@ -259,7 +257,7 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
 
     /// <summary>
     /// Runner 的内部可变上下文。
-    /// 它只在锁保护下读写，对外线程永远通过快照访问。
+    /// 它只在锁保护下读写，对外线程始终通过快照访问。
     /// </summary>
     private sealed class RunnerContext(
         EnvironmentControlConfiguration configuration,

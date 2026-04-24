@@ -22,29 +22,6 @@ public sealed class EnvironmentSimulationEngine
         _commandScheduler = commandScheduler ?? new ControlCommandScheduler();
     }
 
-#pragma warning disable CS0618
-    [Obsolete("Prefer the EnvironmentControlInput overload.")]
-    public EnvironmentSimulationSession CreateSession(
-        EnvironmentControlConfiguration configuration,
-        EnvironmentControlScenario scenario,
-        EnvironmentSimulationSignalProfile? signalProfile = null,
-        EnvironmentSimulationOptions? options = null)
-    {
-        options ??= new EnvironmentSimulationOptions();
-
-        return new EnvironmentSimulationSession
-        {
-            Configuration = configuration,
-            TimeSource = new SimulationTimeSource(options.StartTime),
-            InputSource = new ScenarioEnvironmentInputSource(scenario, options.StartTime, signalProfile),
-            CommandScheduler = _commandScheduler,
-            Options = options,
-            Status = EnvironmentSimulationStatus.Stopped,
-            CurrentState = EnvironmentControlState.Empty
-        };
-    }
-#pragma warning restore CS0618
-
     public EnvironmentSimulationSession CreateSession(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlInput input,
@@ -57,7 +34,7 @@ public sealed class EnvironmentSimulationEngine
         {
             Configuration = configuration,
             TimeSource = new SimulationTimeSource(options.StartTime),
-            InputSource = new ScenarioEnvironmentInputSource(input, options.StartTime, signalProfile),
+            InputSource = new SimulationEnvironmentInputSource(input, options.StartTime, signalProfile),
             CommandScheduler = _commandScheduler,
             Options = options,
             Status = EnvironmentSimulationStatus.Stopped,

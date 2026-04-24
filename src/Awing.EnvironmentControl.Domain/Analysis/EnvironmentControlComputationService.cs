@@ -1,9 +1,8 @@
 ﻿using System.Collections;
 using System.Globalization;
 using Awing.EnvironmentControl.Domain.Decisions.Shared;
-using Awing.EnvironmentControl.Domain.Decisions.StateMachine;
 using Awing.EnvironmentControl.Domain.Configurations;
-using Awing.EnvironmentControl.Domain.Runtime.Context;
+using Awing.EnvironmentControl.Domain.Runtime.Controllers;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 
 namespace Awing.EnvironmentControl.Domain.Analysis;
@@ -14,6 +13,8 @@ namespace Awing.EnvironmentControl.Domain.Analysis;
 /// </summary>
 public sealed class EnvironmentControlComputationService
 {
+    private readonly IEnvironmentControlService _controlService = new EnvironmentControlService();
+
     /// <summary>
     /// 按日龄解析温度曲线。
     /// 该结果更适合审阅和分析，不应直接作为运行态控制真值使用。
@@ -96,44 +97,37 @@ public sealed class EnvironmentControlComputationService
     }
 
     /// <summary>
-    /// 基于配置和场景生成一份可审阅的离散计算结果。
-    /// 它的目标是把公式、中间值和来源展开给人看，而不是取代 Planner/Controller 的运行真值。
-    /// </summary>
-#pragma warning disable CS0618
-    public EnvironmentControlComputationResult Compute(
-        EnvironmentControlConfiguration configuration,
-        EnvironmentControlScenario scenario)
-    {
-        var snapshot = scenario.ToInput(configuration);
-        return Compute(configuration, snapshot);
-    }
-#pragma warning restore CS0618
-
-    /// <summary>
     /// 基于统一输入对象生成一份可审阅的离散计算结果。
+    /// 它会先调用统一控制服务拿到当前真值，再补充面向审阅的解释性中间量。
     /// </summary>
     public EnvironmentControlComputationResult Compute(
         EnvironmentControlConfiguration configuration,
         EnvironmentControlInput snapshot)
     {
-        var options = new EnvironmentControlPlannerOptions
+        var truth = BuildControlTruth(configuration, snapshot);
+        var analysis = BuildAnalysisSnapshot(configuration, snapshot, truth);
+        var profile = BuildVentilationProfile(analysis);
+
+        return new EnvironmentControlComputationResult
         {
-            CurveSelectionMode = DayAgeSelectionMode.LinearInterpolation
+            Input = snapshot,
+            VentilationProfile = profile,
+            Values = BuildResolvedValueDescriptors(snapshot, analysis)
         };
-        var currentState = VentilationControlState.Empty;
-        var context = new ContextResolver().Resolve(configuration, snapshot, options);
-        var desiredModeResolver = new StateMachineDesiredModeResolver();
-        var airVolumePipeline = new StateMachineAirVolumePipeline();
-        var executionTargetResolver = new StateMachineExecutionTargetResolver();
-        var triggeredRules = new List<string>();
+    }
+
+    private static ComputationAnalysisSnapshot BuildAnalysisSnapshot(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlInput snapshot,
+        ControlTruth truth)
+    {
+        var context = truth.Context;
+        var decision = truth.Decision;
+        var ventilation = configuration.Ventilation;
+        var longitudinalStrategy = ventilation.Strategy.LongitudinalVentilation;
 
         var dayAge = snapshot.EffectiveDayAge(configuration);
         var currentQuantity = snapshot.EffectiveCurrentQuantity(configuration);
-        var ventilation = configuration.Ventilation;
-        var longitudinalStrategy = ventilation.Strategy.LongitudinalVentilation;
-        var desiredMode = desiredModeResolver.Resolve(configuration, snapshot, currentState, context, triggeredRules);
-        var airVolume = airVolumePipeline.Calculate(configuration, snapshot, currentState, context, desiredMode, triggeredRules);
-        var requestedExecutionTarget = executionTargetResolver.Resolve(configuration, desiredMode, airVolume.EffectiveDemandAirVolume, context);
 
         var activeTemperature = context.TemperatureCurve;
         var activeWeather = context.WeatherCurve;
@@ -174,7 +168,99 @@ public sealed class EnvironmentControlComputationService
 
         var co2Exceeded = activeWeather is not null && snapshot.CO2 is not null && snapshot.CO2 > activeWeather.CO2UpperLimit;
         var nh3Exceeded = activeWeather is not null && snapshot.NH3 is not null && snapshot.NH3 > activeWeather.NH3UpperLimit;
+        var currentClockTime = snapshot.Timestamp.TimeOfDay;
+        var modeAnalysis = BuildModeAnalysis(
+            configuration,
+            snapshot,
+            longitudinalStrategy,
+            resolvedStartLongWindTemperature,
+            resolvedComfortTemperature);
+        var baseAirVolumeAnalysis = BuildBaseAirVolumeAnalysis(
+            configuration,
+            snapshot,
+            context,
+            decision,
+            ventilation,
+            resolvedTranVentMinValue,
+            resolvedTranVentMaxValue,
+            resolvedStartLongWindTemperature,
+            resolvedComfortTemperature,
+            resolvedMaxValueLimit,
+            minVentBaseAfterQuantityRect,
+            modeAnalysis.VentilationMode);
+        var gasAnalysis = BuildGasAnalysis(
+            snapshot,
+            context,
+            ventilation,
+            dayAge,
+            currentClockTime,
+            modeAnalysis.VentilationMode,
+            decision.BaseAirVolume);
+        var dehumidificationAnalysis = BuildDehumidificationAnalysis(
+            snapshot,
+            ventilation,
+            dayAge,
+            currentClockTime,
+            humidityDeviation,
+            gasAnalysis.GasCorrectionTriggered,
+            decision.BaseAirVolume);
+        var longitudinalExitAnalysis = BuildLongitudinalExitAnalysis(
+            snapshot,
+            ventilation,
+            resolvedStartLongWindTemperature);
+        var pressureAnalysis = BuildPressureAnalysis(
+            snapshot,
+            ventilation,
+            modeAnalysis.VentilationMode);
 
+        return new ComputationAnalysisSnapshot(
+            truth,
+            dayAge,
+            currentQuantity,
+            new CurveMatchAnalysis(
+                activeTemperature,
+                activeWeather,
+                activeVentilation,
+                activeRespiratoryCurve,
+                activeWeight,
+                activeRespiratoryPoint),
+            new ResolvedInputAnalysis(
+                weight,
+                respiratoryTarget,
+                totalLiveWeight,
+                minVentBaseRaw,
+                minVentBaseAfterRespiratoryRect,
+                minVentBaseAfterQuantityRect,
+                resolvedMinVentilationBase,
+                resolvedComfortTemperature,
+                resolvedStartLongWindTemperature,
+                resolvedTranVentMinValue,
+                resolvedTranVentMaxValue,
+                resolvedMaxValueLimit,
+                resolvedLongVentLevelLimit,
+                humidityDeviation,
+                temperatureToComfortDelta,
+                temperatureToLongitudinalDelta),
+            new DecisionCheckAnalysis(
+                shouldDehumidify,
+                co2Exceeded,
+                nh3Exceeded),
+            modeAnalysis,
+            baseAirVolumeAnalysis,
+            gasAnalysis,
+            dehumidificationAnalysis,
+            decision.FinalDemandAirVolume,
+            longitudinalExitAnalysis,
+            pressureAnalysis);
+    }
+
+    private static ModeAnalysis BuildModeAnalysis(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlInput snapshot,
+        LongitudinalVentilationStrategy longitudinalStrategy,
+        double? resolvedStartLongWindTemperature,
+        double? resolvedComfortTemperature)
+    {
         var firstLongitudinalLevel = configuration.Ventilation.LongitudinalLevels
             .OrderBy(item => VentilationLevelResolver.ExtractLevelIndex(item.LevelName))
             .FirstOrDefault();
@@ -199,8 +285,10 @@ public sealed class EnvironmentControlComputationService
             && longitudinalOutdoorTempCheck
             && longitudinalIndoorLowLimitCheck
             && longitudinalIndoorTempCheck;
-
-        var ventilationMode = desiredMode.ToString();
+        var ventilationMode = ResolveVentilationMode(
+            longitudinalCandidate,
+            snapshot.IndoorAvgTemp,
+            resolvedComfortTemperature);
         var ventilationModeReason = ResolveVentilationModeReason(
             ventilationMode,
             longitudinalWindSpeedCheck,
@@ -209,6 +297,34 @@ public sealed class EnvironmentControlComputationService
             snapshot.IndoorAvgTemp,
             resolvedComfortTemperature);
 
+        return new ModeAnalysis(
+            firstLongitudinalLevel,
+            longitudinalWindSpeedCheck,
+            longitudinalOutdoorTempThreshold,
+            longitudinalOutdoorTempCheck,
+            longitudinalIndoorLowLimitThreshold,
+            longitudinalIndoorLowLimitCheck,
+            longitudinalIndoorTempThreshold,
+            longitudinalIndoorTempCheck,
+            longitudinalCandidate,
+            ventilationMode,
+            ventilationModeReason);
+    }
+
+    private static BaseAirVolumeAnalysis BuildBaseAirVolumeAnalysis(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlInput snapshot,
+        ResolvedVentilationContext context,
+        VentilationDecision decision,
+        VentilationBusinessConfiguration ventilation,
+        int? resolvedTranVentMinValue,
+        int? resolvedTranVentMaxValue,
+        double? resolvedStartLongWindTemperature,
+        double? resolvedComfortTemperature,
+        int? resolvedMaxValueLimit,
+        double? minVentBaseAfterQuantityRect,
+        string ventilationMode)
+    {
         double? miniVentVariationRatio = null;
         var miniVentHasPreviousFinalDemand = false;
 
@@ -256,17 +372,45 @@ public sealed class EnvironmentControlComputationService
             _ => minVentBaseAfterQuantityRect
         };
 
-        var selectedTransitionalLevel = requestedExecutionTarget.TransitionalLevel;
+        var selectedTransitionalLevel = decision.ExecutionTarget.TransitionalLevel;
         int? selectedTransitionalLevelMinAirVolume = selectedTransitionalLevel is null ? null : selectedTransitionalLevel.AirVolume.DefaultIfEmpty().Min();
         int? selectedTransitionalLevelMaxAirVolume = selectedTransitionalLevel is null ? null : selectedTransitionalLevel.AirVolume.DefaultIfEmpty().Max();
         double? selectedTransitionalLevelMidAirVolume = selectedTransitionalLevel is null
             ? null
             : CalculateTransitionalLevelMidpoint(selectedTransitionalLevel);
-        var airVolumeControlPriority = "VariableFan -> OpenDuration -> AlternateRunNum";
-        var upgradeDelaySeconds = ventilation.Strategy.AirVolumeChangeLimit.UpgradeDelayTime;
-        var downgradeDelaySeconds = ventilation.Strategy.AirVolumeChangeLimit.DownGradeDelayTime;
-        var currentClockTime = snapshot.Timestamp.TimeOfDay;
 
+        return new BaseAirVolumeAnalysis(
+            miniVentVariationRatio,
+            miniVentHasPreviousFinalDemand,
+            transitionalBaseAirVolumeRaw,
+            transitionalBaseAirVolumeCapped,
+            transitionalHasPreviousFinalDemand,
+            transitionalRequestedVariationRatio,
+            transitionalClampedVariationRatio,
+            transitionalSmoothedAirVolume,
+            selectedLongitudinalLevel,
+            longitudinalBaseAirVolumeRaw,
+            longitudinalBaseAirVolumeCapped,
+            baseAirVolumeRaw,
+            baseAirVolumeFinal,
+            selectedTransitionalLevel,
+            selectedTransitionalLevelMinAirVolume,
+            selectedTransitionalLevelMaxAirVolume,
+            selectedTransitionalLevelMidAirVolume,
+            "VariableFan -> OpenDuration -> AlternateRunNum",
+            ventilation.Strategy.AirVolumeChangeLimit.UpgradeDelayTime,
+            ventilation.Strategy.AirVolumeChangeLimit.DownGradeDelayTime);
+    }
+
+    private static GasAnalysis BuildGasAnalysis(
+        EnvironmentControlInput snapshot,
+        ResolvedVentilationContext context,
+        VentilationBusinessConfiguration ventilation,
+        int dayAge,
+        TimeSpan currentClockTime,
+        string ventilationMode,
+        double? baseAirVolume)
+    {
         var co2GasRule = ventilation.GasRules.FirstOrDefault(rule => rule.GasKind == GasKind.CO2);
         var nh3GasRule = ventilation.GasRules.FirstOrDefault(rule => rule.GasKind == GasKind.NH3);
 
@@ -291,7 +435,7 @@ public sealed class EnvironmentControlComputationService
             && co2LowerLimit is not null
             && snapshot.CO2 < co2LowerLimit;
         var co2AdjustedAirVolume = ResolveGasAdjustedAirVolume(
-            airVolume.BaseAirVolume,
+            baseAirVolume,
             co2HighTriggered,
             co2GasRule?.ExceedUpperLimitAirVolumeAdd,
             co2LowTriggered,
@@ -309,7 +453,7 @@ public sealed class EnvironmentControlComputationService
             && nh3UpperLimit is not null
             && snapshot.NH3 > nh3UpperLimit;
         var nh3AdjustedAirVolume = ResolveGasAdjustedAirVolume(
-            airVolume.BaseAirVolume,
+            baseAirVolume,
             nh3HighTriggered,
             nh3GasRule?.ExceedUpperLimitAirVolumeAdd,
             reductionTriggered: false,
@@ -329,6 +473,33 @@ public sealed class EnvironmentControlComputationService
                     ? "NH3High"
                     : "None";
 
+        return new GasAnalysis(
+            co2RuleDayAgeActive,
+            co2RuleTimeActive,
+            co2UpperLimit,
+            co2LowerLimit,
+            co2HighTriggered,
+            co2LowTriggered,
+            co2AdjustedAirVolume,
+            nh3RuleDayAgeActive,
+            nh3RuleTimeActive,
+            nh3UpperLimit,
+            nh3HighTriggered,
+            nh3AdjustedAirVolume,
+            gasCorrectionTriggered,
+            gasCorrectionReason,
+            gasCorrectedAirVolume);
+    }
+
+    private static DehumidificationAnalysis BuildDehumidificationAnalysis(
+        EnvironmentControlInput snapshot,
+        VentilationBusinessConfiguration ventilation,
+        int dayAge,
+        TimeSpan currentClockTime,
+        double? humidityDeviation,
+        bool gasCorrectionTriggered,
+        double? baseAirVolume)
+    {
         var dehumidificationDayAgeActive = IsDayAgeInRange(
             dayAge,
             ventilation.Dehumidification.StartDayAge,
@@ -352,17 +523,25 @@ public sealed class EnvironmentControlComputationService
             && !dehumidificationBlockedByHeating
             && !gasCorrectionTriggered;
         var dehumidifiedAirVolume = ResolveDehumidifiedAirVolume(
-            airVolume.BaseAirVolume,
+            baseAirVolume,
             dehumidificationTriggered,
             ventilation.Dehumidification.DisposeHumidityAirVolumeAdd);
 
-        var finalDemandAirVolume = ResolveFinalDemandAirVolume(
-            airVolume.BaseAirVolume,
-            gasCorrectedAirVolume,
-            gasCorrectionTriggered,
-            dehumidifiedAirVolume,
-            dehumidificationTriggered);
+        return new DehumidificationAnalysis(
+            dehumidificationDayAgeActive,
+            dehumidificationTimeActive,
+            dehumidificationHumidityTriggered,
+            dehumidificationBlockedByWetCurtain,
+            dehumidificationBlockedByHeating,
+            dehumidificationTriggered,
+            dehumidifiedAirVolume);
+    }
 
+    private static LongitudinalExitAnalysis BuildLongitudinalExitAnalysis(
+        EnvironmentControlInput snapshot,
+        VentilationBusinessConfiguration ventilation,
+        double? resolvedStartLongWindTemperature)
+    {
         double? lowestLongitudinalStartTempDeviation = ventilation.LongitudinalLevels.Count == 0
             ? null
             : ventilation.LongitudinalLevels.Min(item => item.StartTempDeviation);
@@ -373,6 +552,17 @@ public sealed class EnvironmentControlComputationService
             && longitudinalExitIndoorTempThreshold is not null
             && snapshot.IndoorAvgTemp < longitudinalExitIndoorTempThreshold;
 
+        return new LongitudinalExitAnalysis(
+            lowestLongitudinalStartTempDeviation,
+            longitudinalExitIndoorTempThreshold,
+            longitudinalExitIndoorTempCheck);
+    }
+
+    private static NegativePressureAnalysis BuildPressureAnalysis(
+        EnvironmentControlInput snapshot,
+        VentilationBusinessConfiguration ventilation,
+        string ventilationMode)
+    {
         var transitionalTargetPressure = ResolveTransitionalTargetPressure(
             ventilation.NegativePressure.Transitional,
             snapshot.OutdoorTemp,
@@ -396,157 +586,241 @@ public sealed class EnvironmentControlComputationService
         var pressureNeedsOpenInlet = snapshot.Pressure is not null && pressureLowerBound is not null && snapshot.Pressure < pressureLowerBound;
         var pressureNeedsCloseInlet = snapshot.Pressure is not null && pressureUpperBound is not null && snapshot.Pressure > pressureUpperBound;
 
-        var profile = new ResolvedVentilationProfile
-        {
-            CurrentDayAge = dayAge,
-            CurrentQuantity = currentQuantity,
-            ActiveTemperatureCurve = activeTemperature,
-            ActiveWeatherCurve = activeWeather,
-            ActiveVentilationCurve = activeVentilation,
-            ActiveRespiratoryCurve = activeRespiratoryCurve,
-            ActiveWeightCurve = activeWeight,
-            ResolvedComfortTemperature = resolvedComfortTemperature,
-            ResolvedStartLongWindTemperature = resolvedStartLongWindTemperature,
-            ResolvedTranVentMinValue = resolvedTranVentMinValue,
-            ResolvedTranVentMaxValue = resolvedTranVentMaxValue,
-            ResolvedMinVentilationBase = resolvedMinVentilationBase,
-            ResolvedCO2UpperLimit = context.CO2UpperLimit,
-            ResolvedCO2LowerLimit = context.CO2LowerLimit,
-            ResolvedNH3UpperLimit = context.NH3UpperLimit,
-            ResolvedTargetHumidity = context.TargetHumidity
-        };
-
-        return new EnvironmentControlComputationResult
-        {
-            Input = snapshot,
-            VentilationProfile = profile,
-            Values =
-            [
-                CreateDescriptor("scenario.dayAge", "场景输入", "测试日龄", dayAge, "日", "Scenario.OverrideDayAge ?? Breeding.DayAge", "EnvironmentControlScenario + BreedingInformationConfig", nameof(Compute)),
-                CreateDescriptor("scenario.currentQuantity", "场景输入", "测试存栏", currentQuantity, "只", "Scenario.OverrideCurrentQuantity ?? Breeding.CurrentQuantity", "EnvironmentControlScenario + BreedingInformationConfig", nameof(Compute)),
-                CreateDescriptor("scenario.outdoorTemperature", "场景输入", "室外温度", snapshot.OutdoorTemp, "°C", "Input.OutdoorTemp", "EnvironmentControlInput", nameof(Compute)),
-                CreateDescriptor("scenario.indoorAverageTemperature", "场景输入", "舍内平均温度", snapshot.IndoorAvgTemp, "°C", "Input.IndoorAvgTemp", "EnvironmentControlInput", nameof(Compute)),
-                CreateDescriptor("scenario.indoorHumidity", "场景输入", "舍内湿度", snapshot.Humidity, "%", "Input.Humidity", "EnvironmentControlInput", nameof(Compute)),
-                CreateDescriptor("scenario.co2", "场景输入", "CO2", snapshot.CO2, "ppm", "Input.CO2", "EnvironmentControlInput", nameof(Compute)),
-                CreateDescriptor("scenario.nh3", "场景输入", "NH3", snapshot.NH3, "ppm", "Input.NH3", "EnvironmentControlInput", nameof(Compute)),
-                CreateDescriptor("scenario.pressure", "场景输入", "静压/负压", snapshot.Pressure, "Pa", "Input.Pressure", "EnvironmentControlInput", nameof(Compute)),
-                CreateDescriptor("scenario.daytime", "场景输入", "是否白天", snapshot.IsDaytime, null, "Input.IsDaytime", "EnvironmentControlInput", nameof(Compute)),
-                CreateDescriptor("scenario.heating", "场景输入", "加热状态", snapshot.HeatingActive, null, "Input.HeatingActive", "EnvironmentControlInput", nameof(Compute)),
-
-                CreateDescriptor("matched.temperatureCurve", "曲线命中", "温度曲线解析结构", activeTemperature, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeTemperatureCurve", nameof(SelectByDayAge)),
-                CreateDescriptor("matched.weatherCurve", "曲线命中", "环境曲线解析结构", activeWeather, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeWeatherCurve", nameof(SelectByDayAge)),
-                CreateDescriptor("matched.ventilationCurve", "曲线命中", "通风曲线解析结构", activeVentilation, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeVentilationCurve", nameof(SelectByDayAge)),
-                CreateDescriptor("matched.respiratoryCurve", "曲线命中", "呼吸量日龄曲线解析结果", new
-                {
-                    DayAge = activeRespiratoryCurve?.DayAge,
-                    OutdoorTemp = snapshot.OutdoorTemp,
-                    TargetValue = activeRespiratoryPoint?.TargetValue
-                }, null, "呼吸量解析依赖日龄与室外温度；当前展示本次计算真正使用的日龄、室外温度与目标呼吸量", "DayAgeRespiratoryCapacityCurve + Scenario.OutdoorTemperature", nameof(ResolveRespiratoryPoint)),
-                CreateDescriptor("matched.weightCurve", "曲线命中", "体重曲线解析结构", activeWeight, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeWeightCurve", nameof(SelectByDayAge)),
-                CreateDescriptor("intermediate.weight", "中间变量", "命中单只体重", weight, "kg", "ActiveWeightCurve.Weight", "DayAgeWeightCurve", nameof(Compute)),
-                CreateDescriptor("intermediate.totalLiveWeight", "中间变量", "总活体重量", totalLiveWeight, "kg", "CurrentQuantity * Weight", "Scenario + DayAgeWeightCurve", nameof(Compute)),
-                CreateDescriptor("intermediate.respiratoryTarget", "中间变量", "呼吸量目标值", respiratoryTarget, "m3/h/kg", "使用 dayAge + outdoorTemperature 共同解析，取 ActiveRespiratoryPoint.TargetValue", "DayAgeRespiratoryCapacityCurve + List + Scenario.OutdoorTemperature", nameof(ResolveRespiratoryPoint)),
-                CreateDescriptor("intermediate.humidityDeviation", "中间变量", "舍内湿度相对目标湿度偏差", humidityDeviation, "%", "IndoorHumidity - TargetHumidity", "Scenario + DayAgeWeatherCurve", nameof(Compute), "正值表示当前湿度高于目标湿度，负值表示当前湿度低于目标湿度。"),
-                CreateDescriptor("intermediate.temperatureToComfortDelta", "中间变量", "舍温相对舒适温度差", temperatureToComfortDelta, "°C", "IndoorAverageTemperature - ResolvedComfortTemperature", "Scenario + DayAgeTemperatureCurve + VentilationQuantityRectification", nameof(Compute), "正值表示当前舍温高于舒适温度，负值表示当前舍温低于舒适温度。"),
-                CreateDescriptor("intermediate.temperatureToLongitudinalDelta", "中间变量", "舍温相对纵向启动温差", temperatureToLongitudinalDelta, "°C", "IndoorAverageTemperature - ResolvedStartLongWindTemperature", "Scenario + DayAgeTemperatureCurve + VentilationQuantityRectification", nameof(Compute), "正值表示当前舍温已高于纵向启动阈值，负值表示尚未达到纵向启动阈值。"),
-                CreateDescriptor("intermediate.resolvedMinVentilationBase", "中间变量", "解析后最小通风基础值", resolvedMinVentilationBase, "m3/h", "CurrentQuantity * Weight * (RespiratoryTarget + MiniRespiratoryCapacityRect) + MiniVentilationQuantityRect", "Scenario + DayAgeWeightCurve + DayAgeRespiratoryCapacityCurve + VentilationQuantityRectification", nameof(Compute)),
-                CreateDescriptor("intermediate.resolvedMaxValueLimit", "中间变量", "当前日龄最大风量限制", resolvedMaxValueLimit, "m3/h", "ActiveVentilationCurve.MaxValueLimit", "DayAgeVentilationCurve", nameof(Compute)),
-                CreateDescriptor("intermediate.resolvedLongVentLevelLimit", "中间变量", "当前日龄纵向最高允许档位", resolvedLongVentLevelLimit, "级", "ActiveVentilationCurve.LongVentLevelLimit", "DayAgeVentilationCurve", nameof(Compute), "这是通风曲线给出的纵向档位上限，不是温度值；运行态会用它限制可选纵向档位的最高级别。"),
-
-                CreateDescriptor("resolved.comfortTemperature", "解析结果", "解析后舒适温度", resolvedComfortTemperature, "°C", "TargetTemperature + ComfortTemperatureDeviation + ComfortTemperatureRect", "DayAgeTemperatureCurve + VentilationQuantityRectification", nameof(Compute), "这是用于模式判断的实际舒适温度阈值，等于目标温度加舒适温差，再叠加通风量修正。"),
-                CreateDescriptor("resolved.startLongWindTemperature", "解析结果", "解析后纵向启动温度", resolvedStartLongWindTemperature, "°C", "TargetTemperature + StartLongWindTemperatureDeviation + StartLongWindTempDeviationRect", "DayAgeTemperatureCurve + VentilationQuantityRectification", nameof(Compute), "这是用于模式判断的实际纵向启动温度阈值，等于目标温度加纵向启动温差，再叠加通风量修正。"),
-                CreateDescriptor("resolved.tranVentMinValue", "解析结果", "修正后过渡最小风量", resolvedTranVentMinValue, "m3/h", "TranVentMinValue + TranVentMinValueRect", "DayAgeVentilationCurve + VentilationQuantityRectification", nameof(Compute)),
-                CreateDescriptor("resolved.tranVentMaxValue", "解析结果", "修正后过渡最大风量", resolvedTranVentMaxValue, "m3/h", "TranVentMaxValue + TranVentMaxValueRect", "DayAgeVentilationCurve + VentilationQuantityRectification", nameof(Compute)),
-                CreateDescriptor("resolved.co2UpperLimit", "解析结果", "解析后 CO2 上限", activeWeather?.CO2UpperLimit, "ppm", "ActiveWeatherCurve.CO2UpperLimit", "DayAgeWeatherCurve", nameof(Compute)),
-                CreateDescriptor("resolved.co2LowerLimit", "解析结果", "解析后 CO2 下限", activeWeather?.CO2LowerLimit, "ppm", "ActiveWeatherCurve.CO2LowerLimit", "DayAgeWeatherCurve", nameof(Compute)),
-                CreateDescriptor("resolved.nh3UpperLimit", "解析结果", "解析后 NH3 上限", activeWeather?.NH3UpperLimit, "ppm", "ActiveWeatherCurve.NH3UpperLimit", "DayAgeWeatherCurve", nameof(Compute)),
-                CreateDescriptor("resolved.targetHumidity", "解析结果", "解析后目标湿度", activeWeather?.TargetHumidity, "%", "ActiveWeatherCurve.TargetHumidity", "DayAgeWeatherCurve", nameof(Compute)),
-
-                CreateDescriptor("decision.co2Exceeded", "决策判断", "是否超过天气曲线 CO2 上限", co2Exceeded, null, "CO2 > ResolvedCO2UpperLimit", "Scenario + DayAgeWeatherCurve", nameof(Compute)),
-                CreateDescriptor("decision.nh3Exceeded", "决策判断", "是否超过天气曲线 NH3 上限", nh3Exceeded, null, "NH3 > ResolvedNH3UpperLimit", "Scenario + DayAgeWeatherCurve", nameof(Compute)),
-                CreateDescriptor("decision.shouldDehumidify", "决策判断", "是否达到除湿湿度门槛", shouldDehumidify, null, "AllowDehumidification && HumiditySensorAvailable && EnabledStatus && HumidityDeviation >= StartDisposeHumidityDeviation", "Scenario + DehumidificationConfig + DayAgeWeatherCurve", nameof(Compute)),
-                CreateDescriptor("decision.longitudinalCandidate", "决策判断", "是否满足纵向通风候选", longitudinalCandidate, null, "AllowLongitudinalVentilation && WindSpeedCheck && OutdoorTempCheck && IndoorLowTempCheck && FirstLevelTempCheck", "Scenario + TemperatureCurve + Strategy + LongitudinalLevelConfig", nameof(Compute)),
-                CreateDescriptor("decision.wetCurtainActive", "决策判断", "湿帘当前状态", snapshot.WetCurtainActive, null, "Scenario.WetCurtainActive", "EnvironmentControlScenario", nameof(Compute)),
-
-                CreateDescriptor("mode.longitudinal.windSpeedCheck", "模式选择", "纵向风速条件", longitudinalWindSpeedCheck, null, "WindSpeed > MinWindSpeedLimit", "Scenario.WindSpeed + VentilationStrategyConfig", nameof(Compute)),
-                CreateDescriptor("mode.longitudinal.outdoorTempThreshold", "模式选择", "纵向室外温度阈值", longitudinalOutdoorTempThreshold, "°C", "ResolvedStartLongWindTemperature + OutLowTempLimitDeviation", "DayAgeTemperatureCurve + VentilationQuantityRectification + VentilationStrategyConfig", nameof(Compute)),
-                CreateDescriptor("mode.longitudinal.outdoorTempCheck", "模式选择", "纵向室外温度条件", longitudinalOutdoorTempCheck, null, "OutdoorTemperature > ResolvedStartLongWindTemperature + OutLowTempLimitDeviation", "Scenario + resolved start-long threshold + strategy", nameof(Compute)),
-                CreateDescriptor("mode.longitudinal.lowIndoorTempThreshold", "模式选择", "纵向舍温下限阈值", longitudinalIndoorLowLimitThreshold, "°C", "LongitudinalVentilation.LowIndoorAvgTemp", "VentilationStrategyConfig", nameof(Compute)),
-                CreateDescriptor("mode.longitudinal.lowIndoorTempCheck", "模式选择", "纵向舍温下限条件", longitudinalIndoorLowLimitCheck, null, "IndoorAverageTemperature > LowIndoorAvgTemp", "Scenario + VentilationStrategyConfig", nameof(Compute)),
-                CreateDescriptor("mode.longitudinal.indoorTempThreshold", "模式选择", "纵向首档室内温度阈值", longitudinalIndoorTempThreshold, "°C", "ResolvedStartLongWindTemperature + FirstLongitudinalLevel.StartTempDeviation", "DayAgeTemperatureCurve + VentilationQuantityRectification + LongitudinalVentilationConfig", nameof(Compute)),
-                CreateDescriptor("mode.longitudinal.indoorTempCheck", "模式选择", "纵向首档室内温度条件", longitudinalIndoorTempCheck, null, "IndoorAverageTemperature > ResolvedStartLongWindTemperature + FirstLongitudinalLevel.StartTempDeviation", "Scenario + resolved start-long threshold + first longitudinal level", nameof(Compute)),
-                CreateDescriptor("mode.current", "模式选择", "当前通风模式", ventilationMode, null, ventilationModeReason, "Scenario + resolved curves + state machine rule", nameof(StateMachineDesiredModeResolver.Resolve)),
-
-                CreateDescriptor("base.minVent.raw", "基础风量", "基础最小风量原值", minVentBaseRaw, "m3/h", "CurrentQuantity * Weight * RespiratoryTarget", "Scenario + DayAgeWeightCurve + DayAgeRespiratoryCapacityCurve", nameof(Compute)),
-                CreateDescriptor("base.minVent.afterRespiratoryRect", "基础风量", "最小风量呼吸量修正后", minVentBaseAfterRespiratoryRect, "m3/h", "CurrentQuantity * Weight * (RespiratoryTarget + MiniRespiratoryCapacityRect)", "Scenario + DayAgeWeightCurve + DayAgeRespiratoryCapacityCurve + VentilationQuantityRectification", nameof(Compute)),
-                CreateDescriptor("base.minVent.afterQuantityRect", "基础风量", "最小风量通风量修正后", minVentBaseAfterQuantityRect, "m3/h", "MinimumVentilationBaseAfterRespiratoryRect + MiniVentilationQuantityRect", "resolved min ventilation base + VentilationQuantityRectification", nameof(Compute)),
-                CreateDescriptor("base.minVent.hasPreviousFinalDemand", "基础风量", "是否存在上一周期最终风量", miniVentHasPreviousFinalDemand, null, "Compute(configuration, scenario) 未接收历史 state", "current analysis input", nameof(Compute), "该方法没有上一拍状态输入，因此这里恒为 false。"),
-                CreateDescriptor("base.minVent.variationRatio", "基础风量", "最小通风变化量比例", miniVentVariationRatio, null, "requires PreviousFinalDemandAirVolume + PreviousIndoorAverageTemperature", "current state + current snapshot + ventilation strategy", nameof(Compute), "真实运行态的最小通风变化比例依赖上一拍风量与上一拍舍温；当前 Compute 只有 scenario，没有历史 state，因此该值无法准确求得。"),
-                CreateDescriptor("base.transitional.raw", "基础风量", "过渡通风基础风量", transitionalBaseAirVolumeRaw, "m3/h", "TranVentMinValue + (TranVentMaxValue - TranVentMinValue) * (IndoorAvgTemp - ComfortTemperature) / (StartLongWindTemperature - ComfortTemperature)", "Scenario + DayAgeVentilationCurve + DayAgeTemperatureCurve", nameof(ResolveTransitionalBaseAirVolume)),
-                CreateDescriptor("base.transitional.capped", "基础风量", "过渡通风限幅后风量", transitionalBaseAirVolumeCapped, "m3/h", "Min(TransitionalBaseAirVolume, MaxValueLimit)", "transitional base air volume + DayAgeVentilationCurve", nameof(CapAirVolume)),
-                CreateDescriptor("base.transitional.hasPreviousFinalDemand", "过渡平滑", "是否存在上一周期最终风量", transitionalHasPreviousFinalDemand, null, "runtime previous final demand availability", "current visualization runtime", nameof(Compute), "当前运行时未接入上一周期最终风量，因此平滑链路会退化为直接使用当前目标风量。"),
-                CreateDescriptor("base.transitional.requestedVariationRatio", "过渡平滑", "请求变化比例", transitionalRequestedVariationRatio, null, "Abs(TargetBaseAirVolume - PreviousFinalDemand) / PreviousFinalDemand", "transitional target + previous final demand", nameof(ResolveRequestedVariationRatio)),
-                CreateDescriptor("base.transitional.clampedVariationRatio", "过渡平滑", "限幅后变化比例", transitionalClampedVariationRatio, null, "Clamp(RequestedVariationRatio, MinVariation, MaxVariation)", "transitional strategy + requested variation ratio", nameof(ResolveSmoothedAirVolume)),
-                CreateDescriptor("base.transitional.smoothedAirVolume", "过渡平滑", "平滑后基础风量", transitionalSmoothedAirVolume, "m3/h", "if no PreviousFinalDemand then TransitionalBaseAirVolume else PreviousFinalDemand * (1 +/- ClampedVariationRatio)", "transitional strategy + previous final demand + target air volume", nameof(ResolveSmoothedAirVolume)),
-                CreateDescriptor("base.longitudinal.raw", "基础风量", "纵向通风基础风量", longitudinalBaseAirVolumeRaw, "m3/h", "SelectedLongitudinalLevel.LevelAirVolume", "LongitudinalVentilationConfig", nameof(VentilationLevelResolver.ResolveLongitudinalLevelByTemperature)),
-                CreateDescriptor("base.longitudinal.capped", "基础风量", "纵向通风限幅后风量", longitudinalBaseAirVolumeCapped, "m3/h", "Min(LongitudinalBaseAirVolume, MaxValueLimit)", "longitudinal level + DayAgeVentilationCurve", nameof(CapAirVolume)),
-                CreateDescriptor("base.current.raw", "基础风量", "当前模式基础风量", baseAirVolumeRaw, "m3/h", "switch(mode) => mini/transitional/longitudinal", "mode selection + resolved curves + levels", nameof(Compute)),
-                CreateDescriptor("base.current.final", "基础风量", "当前模式最终基础风量", baseAirVolumeFinal, "m3/h", "mode-specific capped/floor result", "mode selection + resolved curves + levels", nameof(Compute)),
-
-                CreateDescriptor("level.transitional.selectedName", "档位选择", "过渡档位名称", selectedTransitionalLevel?.LevelName, null, "select first matching air-volume range, fallback nearest midpoint", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
-                CreateDescriptor("level.transitional.selectedSort", "档位选择", "过渡档位序号", selectedTransitionalLevel?.Sort, null, "SelectedTransitionalLevel.Sort", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
-                CreateDescriptor("level.transitional.selectedMinAirVolume", "档位选择", "过渡档位最小风量", selectedTransitionalLevelMinAirVolume, "m3/h", "Min(SelectedTransitionalLevel.AirVolume)", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
-                CreateDescriptor("level.transitional.selectedMaxAirVolume", "档位选择", "过渡档位最大风量", selectedTransitionalLevelMaxAirVolume, "m3/h", "Max(SelectedTransitionalLevel.AirVolume)", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
-                CreateDescriptor("level.transitional.selectedMidAirVolume", "档位选择", "过渡档位中值风量", selectedTransitionalLevelMidAirVolume, "m3/h", "(MinAirVolume + MaxAirVolume) / 2", "TransitionalVentilationLevelConfig", nameof(CalculateTransitionalLevelMidpoint)),
-                CreateDescriptor("level.transitional.controlPriority", "档位选择", "同档位调风优先级", airVolumeControlPriority, null, "VariableFan -> OpenDuration -> AlternateRunNum", "process document 1.3.5.4", nameof(Compute)),
-                CreateDescriptor("level.transitional.upgradeDelaySeconds", "档位选择", "升档延时", upgradeDelaySeconds, "s", "AirVolumeChangeLimit.UpgradeDelayTime", "VentilationStrategyConfig", nameof(Compute)),
-                CreateDescriptor("level.transitional.downgradeDelaySeconds", "档位选择", "降档延时", downgradeDelaySeconds, "s", "AirVolumeChangeLimit.DownGradeDelayTime", "VentilationStrategyConfig", nameof(Compute)),
-                CreateDescriptor("level.longitudinal.selectedName", "档位选择", "纵向档位名称", selectedLongitudinalLevel?.LevelName, null, "select highest level where IndoorAvgTemp >= ResolvedStartLongWindTemperature + StartTempDeviation and LevelIndex <= LongVentLevelLimit", "LongitudinalVentilationConfig + DayAgeVentilationCurve + DayAgeTemperatureCurve", nameof(VentilationLevelResolver.ResolveLongitudinalLevelByTemperature)),
-                CreateDescriptor("level.longitudinal.selectedAirVolume", "档位选择", "纵向档位风量", selectedLongitudinalLevel?.LevelAirVolume, "m3/h", "SelectedLongitudinalLevel.LevelAirVolume", "LongitudinalVentilationConfig", nameof(ResolveLongitudinalLevel)),
-                CreateDescriptor("level.longitudinal.selectedStartTempDeviation", "档位选择", "纵向档位启动温差", selectedLongitudinalLevel?.StartTempDeviation, "°C", "SelectedLongitudinalLevel.StartTempDeviation", "LongitudinalVentilationConfig", nameof(ResolveLongitudinalLevel)),
-
-                CreateDescriptor("gas.co2.ruleDayAgeActive", "GasCorrection", "CO2 rule day-age active", co2RuleDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "GasRuleConfiguration + current day-age", nameof(IsDayAgeInRange)),
-                CreateDescriptor("gas.co2.ruleTimeActive", "GasCorrection", "CO2 rule time active", co2RuleTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "GasRuleConfiguration + snapshot timestamp", nameof(IsTimeWindowActive)),
-                CreateDescriptor("gas.co2.upperLimit", "GasCorrection", "CO2 upper limit", co2UpperLimit, "ppm", "ResolvedCO2UpperLimit + UpperLimitDeviation", "DayAgeWeatherCurve + GasRuleConfiguration", nameof(Compute)),
-                CreateDescriptor("gas.co2.lowerLimit", "GasCorrection", "CO2 lower limit", co2LowerLimit, "ppm", "ResolvedCO2LowerLimit + LowerLimitDeviation", "DayAgeWeatherCurve + GasRuleConfiguration", nameof(Compute)),
-                CreateDescriptor("gas.co2.highTriggered", "GasCorrection", "CO2 high triggered", co2HighTriggered, null, "CO2 > CO2UpperLimit", "Scenario + gas rule + weather curve", nameof(Compute)),
-                CreateDescriptor("gas.co2.lowTriggered", "GasCorrection", "CO2 low triggered", co2LowTriggered, null, "CO2 < CO2LowerLimit && mode != LongitudinalVentilation", "Scenario + gas rule + weather curve + mode", nameof(Compute)),
-                CreateDescriptor("gas.co2.correctedAirVolume", "GasCorrection", "CO2 corrected air volume", co2AdjustedAirVolume, "m3/h", "base air volume * (1 +/- ratio)", "base air volume + CO2 gas rule", nameof(ResolveGasAdjustedAirVolume)),
-
-                CreateDescriptor("gas.nh3.ruleDayAgeActive", "GasCorrection", "NH3 rule day-age active", nh3RuleDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "GasRuleConfiguration + current day-age", nameof(IsDayAgeInRange)),
-                CreateDescriptor("gas.nh3.ruleTimeActive", "GasCorrection", "NH3 rule time active", nh3RuleTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "GasRuleConfiguration + snapshot timestamp", nameof(IsTimeWindowActive)),
-                CreateDescriptor("gas.nh3.upperLimit", "GasCorrection", "NH3 upper limit", nh3UpperLimit, "ppm", "ResolvedNH3UpperLimit + UpperLimitDeviation", "DayAgeWeatherCurve + GasRuleConfiguration", nameof(Compute)),
-                CreateDescriptor("gas.nh3.highTriggered", "GasCorrection", "NH3 high triggered", nh3HighTriggered, null, "NH3 > NH3UpperLimit", "Scenario + gas rule + weather curve", nameof(Compute)),
-                CreateDescriptor("gas.nh3.correctedAirVolume", "GasCorrection", "NH3 corrected air volume", nh3AdjustedAirVolume, "m3/h", "base air volume * (1 + ratio)", "base air volume + NH3 gas rule", nameof(ResolveGasAdjustedAirVolume)),
-                CreateDescriptor("gas.current.triggered", "GasCorrection", "Gas correction triggered", gasCorrectionTriggered, null, "CO2High || CO2Low || NH3High", "gas correction chain", nameof(Compute)),
-                CreateDescriptor("gas.current.reason", "GasCorrection", "Gas correction reason", gasCorrectionReason, null, "CO2High / CO2Low / NH3High / None", "gas correction chain", nameof(Compute)),
-                CreateDescriptor("gas.current.correctedAirVolume", "GasCorrection", "Gas corrected air volume", gasCorrectedAirVolume, "m3/h", "selected gas-corrected air volume", "gas correction chain", nameof(ResolveFinalDemandAirVolume)),
-
-                CreateDescriptor("dehumidification.dayAgeActive", "Dehumidification", "Dehumidification day-age active", dehumidificationDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "DehumidificationConfig + current day-age", nameof(IsDayAgeInRange)),
-                CreateDescriptor("dehumidification.timeActive", "Dehumidification", "Dehumidification time active", dehumidificationTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "DehumidificationConfig + snapshot timestamp", nameof(IsTimeWindowActive)),
-                CreateDescriptor("dehumidification.humidityTriggered", "Dehumidification", "Humidity threshold triggered", dehumidificationHumidityTriggered, null, "HumidityDeviation >= StartDisposeHumidityDeviation", "Scenario + weather curve + dehumidification config", nameof(Compute)),
-                CreateDescriptor("dehumidification.blockedByWetCurtain", "Dehumidification", "Blocked by wet curtain", dehumidificationBlockedByWetCurtain, null, "WHStopDisposeHumidity && WetCurtainActive", "Scenario + DehumidificationConfig", nameof(Compute)),
-                CreateDescriptor("dehumidification.blockedByHeating", "Dehumidification", "Blocked by heating", dehumidificationBlockedByHeating, null, "UnderHeatStopDisposeHumidity && HeatingActive", "Scenario + DehumidificationConfig", nameof(Compute)),
-                CreateDescriptor("dehumidification.triggered", "Dehumidification", "Dehumidification triggered", dehumidificationTriggered, null, "Enabled && age/time/humidity valid && !blocked && !gasCorrection", "dehumidification chain", nameof(Compute)),
-                CreateDescriptor("dehumidification.correctedAirVolume", "Dehumidification", "Dehumidified air volume", dehumidifiedAirVolume, "m3/h", "base air volume * (1 + DisposeHumidityAirVolumeAdd)", "base air volume + dehumidification config", nameof(ResolveDehumidifiedAirVolume)),
-
-                CreateDescriptor("finalDemand.airVolume", "FinalDemand", "Final demand air volume", finalDemandAirVolume, "m3/h", "gas corrected > dehumidified > base air volume", "base air volume + gas correction + dehumidification", nameof(ResolveFinalDemandAirVolume)),
-
-                CreateDescriptor("negativePressure.transitional.target", "NegativePressure", "Transitional target pressure", transitionalTargetPressure, "Pa", "interpolate by outdoor temp or indoor-outdoor temp delta", "NegativePressure.Transitional + scenario temperatures", nameof(ResolveTransitionalTargetPressure)),
-                CreateDescriptor("negativePressure.longitudinal.target", "NegativePressure", "Longitudinal target pressure", longitudinalTargetPressure, "Pa", "Longitudinal.TargetPressure", "NegativePressure.Longitudinal", nameof(Compute)),
-                CreateDescriptor("negativePressure.current.target", "NegativePressure", "Current target pressure", currentTargetPressure, "Pa", "switch(mode) => transitional or longitudinal target pressure", "mode + negative pressure config", nameof(ResolveCurrentTargetPressure)),
-                CreateDescriptor("negativePressure.current.deviation", "NegativePressure", "Current pressure deviation", pressureDeviation, "Pa", "Scenario.Pressure - TargetPressure", "Scenario + resolved pressure target", nameof(Compute)),
-                CreateDescriptor("negativePressure.current.lowerBound", "NegativePressure", "Pressure lower bound", pressureLowerBound, "Pa", "TargetPressure - PressureHysteresis", "NegativePressureConfig", nameof(Compute)),
-                CreateDescriptor("negativePressure.current.upperBound", "NegativePressure", "Pressure upper bound", pressureUpperBound, "Pa", "TargetPressure + PressureHysteresis", "NegativePressureConfig", nameof(Compute)),
-                CreateDescriptor("negativePressure.current.needOpenInlet", "NegativePressure", "Need open inlet", pressureNeedsOpenInlet, null, "Pressure < LowerBound", "Scenario pressure + resolved pressure bounds", nameof(Compute)),
-                CreateDescriptor("negativePressure.current.needCloseInlet", "NegativePressure", "Need close inlet", pressureNeedsCloseInlet, null, "Pressure > UpperBound", "Scenario pressure + resolved pressure bounds", nameof(Compute)),
-
-                CreateDescriptor("mode.longitudinal.lowestStartTempDeviation", "ModeSelection", "纵向最低启动温差", lowestLongitudinalStartTempDeviation, "°C", "Min(LongitudinalLevel.StartTempDeviation)", "LongitudinalVentilationConfig", nameof(Compute)),
-                CreateDescriptor("mode.longitudinal.exitIndoorTempThreshold", "ModeSelection", "纵向退出温度阈值", longitudinalExitIndoorTempThreshold, "°C", "ResolvedStartLongWindTemperature + Min(StartTempDeviation) + ExitTempDeviation", "DayAgeTemperatureCurve + longitudinal levels + strategy", nameof(Compute)),
-                CreateDescriptor("mode.longitudinal.exitIndoorTempCheck", "ModeSelection", "纵向退出条件", longitudinalExitIndoorTempCheck, null, "IndoorAverageTemperature < exit threshold", "Scenario + resolved exit threshold", nameof(Compute), "真实运行态只有在当前模式已经处于纵向时才会使用该退出条件；这里展示的是该阈值本身及其静态判断结果。")
-            ]
-        };
+        return new NegativePressureAnalysis(
+            transitionalTargetPressure,
+            longitudinalTargetPressure,
+            currentTargetPressure,
+            pressureDeviation,
+            pressureLowerBound,
+            pressureUpperBound,
+            pressureNeedsOpenInlet,
+            pressureNeedsCloseInlet);
     }
+
+    private static IReadOnlyList<ResolvedValueDescriptor> BuildResolvedValueDescriptors(
+        EnvironmentControlInput snapshot,
+        ComputationAnalysisSnapshot analysis) =>
+    [
+        .. BuildScenarioDescriptors(snapshot, analysis),
+        .. BuildResolvedContextDescriptors(snapshot, analysis),
+        .. BuildModeDescriptors(snapshot, analysis),
+        .. BuildBaseAirVolumeDescriptors(analysis),
+        .. BuildLevelDescriptors(analysis),
+        .. BuildGasDescriptors(snapshot, analysis),
+        .. BuildDehumidificationDescriptors(snapshot, analysis),
+        .. BuildFinalDemandDescriptors(analysis),
+        .. BuildNegativePressureDescriptors(analysis),
+        .. BuildLongitudinalExitDescriptors(analysis)
+    ];
+
+    private static IReadOnlyList<ResolvedValueDescriptor> BuildScenarioDescriptors(
+        EnvironmentControlInput snapshot,
+        ComputationAnalysisSnapshot analysis) =>
+    [
+        CreateDescriptor("scenario.dayAge", "场景输入", "测试日龄", analysis.DayAge, "日", "Input.DayAge ?? BatchStartTime推导 ?? Breeding.DayAge", "EnvironmentControlInput + BreedingInformationConfig", nameof(Compute)),
+        CreateDescriptor("scenario.currentQuantity", "场景输入", "测试存栏", analysis.CurrentQuantity, "只", "Input.CurrentQuantity ?? Breeding.CurrentQuantity", "EnvironmentControlInput + BreedingInformationConfig", nameof(Compute)),
+        CreateDescriptor("scenario.outdoorTemperature", "场景输入", "室外温度", snapshot.OutdoorTemp, "°C", "Input.OutdoorTemp", "EnvironmentControlInput", nameof(Compute)),
+        CreateDescriptor("scenario.indoorAverageTemperature", "场景输入", "舍内平均温度", snapshot.IndoorAvgTemp, "°C", "Input.IndoorAvgTemp", "EnvironmentControlInput", nameof(Compute)),
+        CreateDescriptor("scenario.indoorHumidity", "场景输入", "舍内湿度", snapshot.Humidity, "%", "Input.Humidity", "EnvironmentControlInput", nameof(Compute)),
+        CreateDescriptor("scenario.co2", "场景输入", "CO2", snapshot.CO2, "ppm", "Input.CO2", "EnvironmentControlInput", nameof(Compute)),
+        CreateDescriptor("scenario.nh3", "场景输入", "NH3", snapshot.NH3, "ppm", "Input.NH3", "EnvironmentControlInput", nameof(Compute)),
+        CreateDescriptor("scenario.pressure", "场景输入", "静压/负压", snapshot.Pressure, "Pa", "Input.Pressure", "EnvironmentControlInput", nameof(Compute)),
+        CreateDescriptor("scenario.daytime", "场景输入", "是否白天", snapshot.IsDaytime, null, "Input.IsDaytime", "EnvironmentControlInput", nameof(Compute)),
+        CreateDescriptor("scenario.heating", "场景输入", "加热状态", snapshot.HeatingActive, null, "Input.HeatingActive", "EnvironmentControlInput", nameof(Compute))
+    ];
+
+    private static IReadOnlyList<ResolvedValueDescriptor> BuildResolvedContextDescriptors(
+        EnvironmentControlInput snapshot,
+        ComputationAnalysisSnapshot analysis) =>
+    [
+        CreateDescriptor("matched.temperatureCurve", "曲线命中", "温度曲线解析结构", analysis.CurveMatch.ActiveTemperature, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeTemperatureCurve", nameof(SelectByDayAge)),
+        CreateDescriptor("matched.weatherCurve", "曲线命中", "环境曲线解析结构", analysis.CurveMatch.ActiveWeather, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeWeatherCurve", nameof(SelectByDayAge)),
+        CreateDescriptor("matched.ventilationCurve", "曲线命中", "通风曲线解析结构", analysis.CurveMatch.ActiveVentilation, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeVentilationCurve", nameof(SelectByDayAge)),
+        CreateDescriptor("matched.respiratoryCurve", "曲线命中", "呼吸量日龄曲线解析结果", new
+        {
+            DayAge = analysis.CurveMatch.ActiveRespiratoryCurve?.DayAge,
+            OutdoorTemp = snapshot.OutdoorTemp,
+            TargetValue = analysis.CurveMatch.ActiveRespiratoryPoint?.TargetValue
+        }, null, "呼吸量解析依赖日龄与室外温度；当前展示本次计算真正使用的日龄、室外温度与目标呼吸量", "DayAgeRespiratoryCapacityCurve + Scenario.OutdoorTemperature", nameof(ResolveRespiratoryPoint)),
+        CreateDescriptor("matched.weightCurve", "曲线命中", "体重曲线解析结构", analysis.CurveMatch.ActiveWeight, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeWeightCurve", nameof(SelectByDayAge)),
+        CreateDescriptor("intermediate.weight", "中间变量", "命中单只体重", analysis.ResolvedInput.Weight, "kg", "ActiveWeightCurve.Weight", "DayAgeWeightCurve", nameof(Compute)),
+        CreateDescriptor("intermediate.totalLiveWeight", "中间变量", "总活体重量", analysis.ResolvedInput.TotalLiveWeight, "kg", "CurrentQuantity * Weight", "Scenario + DayAgeWeightCurve", nameof(Compute)),
+        CreateDescriptor("intermediate.respiratoryTarget", "中间变量", "呼吸量目标值", analysis.ResolvedInput.RespiratoryTarget, "m3/h/kg", "使用 dayAge + outdoorTemperature 共同解析，取 ActiveRespiratoryPoint.TargetValue", "DayAgeRespiratoryCapacityCurve + List + Scenario.OutdoorTemperature", nameof(ResolveRespiratoryPoint)),
+        CreateDescriptor("intermediate.humidityDeviation", "中间变量", "舍内湿度相对目标湿度偏差", analysis.ResolvedInput.HumidityDeviation, "%", "IndoorHumidity - TargetHumidity", "Scenario + DayAgeWeatherCurve", nameof(Compute), "正值表示当前湿度高于目标湿度，负值表示当前湿度低于目标湿度。"),
+        CreateDescriptor("intermediate.temperatureToComfortDelta", "中间变量", "舍温相对舒适温度差", analysis.ResolvedInput.TemperatureToComfortDelta, "°C", "IndoorAverageTemperature - ResolvedComfortTemperature", "Scenario + DayAgeTemperatureCurve + VentilationQuantityRectification", nameof(Compute), "正值表示当前舍温高于舒适温度，负值表示当前舍温低于舒适温度。"),
+        CreateDescriptor("intermediate.temperatureToLongitudinalDelta", "中间变量", "舍温相对纵向启动温差", analysis.ResolvedInput.TemperatureToLongitudinalDelta, "°C", "IndoorAverageTemperature - ResolvedStartLongWindTemperature", "Scenario + DayAgeTemperatureCurve + VentilationQuantityRectification", nameof(Compute), "正值表示当前舍温已高于纵向启动阈值，负值表示尚未达到纵向启动阈值。"),
+        CreateDescriptor("intermediate.resolvedMinVentilationBase", "中间变量", "解析后最小通风基础值", analysis.ResolvedInput.ResolvedMinVentilationBase, "m3/h", "CurrentQuantity * Weight * (RespiratoryTarget + MiniRespiratoryCapacityRect) + MiniVentilationQuantityRect", "Scenario + DayAgeWeightCurve + DayAgeRespiratoryCapacityCurve + VentilationQuantityRectification", nameof(Compute)),
+        CreateDescriptor("intermediate.resolvedMaxValueLimit", "中间变量", "当前日龄最大风量限制", analysis.ResolvedInput.ResolvedMaxValueLimit, "m3/h", "ActiveVentilationCurve.MaxValueLimit", "DayAgeVentilationCurve", nameof(Compute)),
+        CreateDescriptor("intermediate.resolvedLongVentLevelLimit", "中间变量", "当前日龄纵向最高允许档位", analysis.ResolvedInput.ResolvedLongVentLevelLimit, "级", "ActiveVentilationCurve.LongVentLevelLimit", "DayAgeVentilationCurve", nameof(Compute), "这是通风曲线给出的纵向档位上限，不是温度值；运行态会用它限制可选纵向档位的最高级别。"),
+        CreateDescriptor("resolved.comfortTemperature", "解析结果", "解析后舒适温度", analysis.ResolvedInput.ResolvedComfortTemperature, "°C", "TargetTemperature + ComfortTemperatureDeviation + ComfortTemperatureRect", "DayAgeTemperatureCurve + VentilationQuantityRectification", nameof(Compute), "这是用于模式判断的实际舒适温度阈值，等于目标温度加舒适温差，再叠加通风量修正。"),
+        CreateDescriptor("resolved.startLongWindTemperature", "解析结果", "解析后纵向启动温度", analysis.ResolvedInput.ResolvedStartLongWindTemperature, "°C", "TargetTemperature + StartLongWindTemperatureDeviation + StartLongWindTempDeviationRect", "DayAgeTemperatureCurve + VentilationQuantityRectification", nameof(Compute), "这是用于模式判断的实际纵向启动温度阈值，等于目标温度加纵向启动温差，再叠加通风量修正。"),
+        CreateDescriptor("resolved.tranVentMinValue", "解析结果", "修正后过渡最小风量", analysis.ResolvedInput.ResolvedTranVentMinValue, "m3/h", "TranVentMinValue + TranVentMinValueRect", "DayAgeVentilationCurve + VentilationQuantityRectification", nameof(Compute)),
+        CreateDescriptor("resolved.tranVentMaxValue", "解析结果", "修正后过渡最大风量", analysis.ResolvedInput.ResolvedTranVentMaxValue, "m3/h", "TranVentMaxValue + TranVentMaxValueRect", "DayAgeVentilationCurve + VentilationQuantityRectification", nameof(Compute)),
+        CreateDescriptor("resolved.co2UpperLimit", "解析结果", "解析后 CO2 上限", analysis.CurveMatch.ActiveWeather?.CO2UpperLimit, "ppm", "ActiveWeatherCurve.CO2UpperLimit", "DayAgeWeatherCurve", nameof(Compute)),
+        CreateDescriptor("resolved.co2LowerLimit", "解析结果", "解析后 CO2 下限", analysis.CurveMatch.ActiveWeather?.CO2LowerLimit, "ppm", "ActiveWeatherCurve.CO2LowerLimit", "DayAgeWeatherCurve", nameof(Compute)),
+        CreateDescriptor("resolved.nh3UpperLimit", "解析结果", "解析后 NH3 上限", analysis.CurveMatch.ActiveWeather?.NH3UpperLimit, "ppm", "ActiveWeatherCurve.NH3UpperLimit", "DayAgeWeatherCurve", nameof(Compute)),
+        CreateDescriptor("resolved.targetHumidity", "解析结果", "解析后目标湿度", analysis.CurveMatch.ActiveWeather?.TargetHumidity, "%", "ActiveWeatherCurve.TargetHumidity", "DayAgeWeatherCurve", nameof(Compute))
+    ];
+
+    private static IReadOnlyList<ResolvedValueDescriptor> BuildModeDescriptors(
+        EnvironmentControlInput snapshot,
+        ComputationAnalysisSnapshot analysis) =>
+    [
+        CreateDescriptor("decision.co2Exceeded", "决策判断", "是否超过天气曲线 CO2 上限", analysis.DecisionChecks.Co2Exceeded, null, "CO2 > ResolvedCO2UpperLimit", "Scenario + DayAgeWeatherCurve", nameof(Compute)),
+        CreateDescriptor("decision.nh3Exceeded", "决策判断", "是否超过天气曲线 NH3 上限", analysis.DecisionChecks.Nh3Exceeded, null, "NH3 > ResolvedNH3UpperLimit", "Scenario + DayAgeWeatherCurve", nameof(Compute)),
+        CreateDescriptor("decision.shouldDehumidify", "决策判断", "是否达到除湿湿度门槛", analysis.DecisionChecks.ShouldDehumidify, null, "AllowDehumidification && HumiditySensorAvailable && EnabledStatus && HumidityDeviation >= StartDisposeHumidityDeviation", "Scenario + DehumidificationConfig + DayAgeWeatherCurve", nameof(Compute)),
+        CreateDescriptor("decision.longitudinalCandidate", "决策判断", "是否满足纵向通风候选", analysis.Mode.LongitudinalCandidate, null, "AllowLongitudinalVentilation && WindSpeedCheck && OutdoorTempCheck && IndoorLowTempCheck && FirstLevelTempCheck", "Scenario + TemperatureCurve + Strategy + LongitudinalLevelConfig", nameof(Compute)),
+        CreateDescriptor("decision.wetCurtainActive", "决策判断", "湿帘当前状态", snapshot.WetCurtainActive, null, "Input.WetCurtainActive", "EnvironmentControlInput", nameof(Compute)),
+        CreateDescriptor("mode.longitudinal.windSpeedCheck", "模式选择", "纵向风速条件", analysis.Mode.LongitudinalWindSpeedCheck, null, "WindSpeed > MinWindSpeedLimit", "Scenario.WindSpeed + VentilationStrategyConfig", nameof(Compute)),
+        CreateDescriptor("mode.longitudinal.outdoorTempThreshold", "模式选择", "纵向室外温度阈值", analysis.Mode.LongitudinalOutdoorTempThreshold, "°C", "ResolvedStartLongWindTemperature + OutLowTempLimitDeviation", "DayAgeTemperatureCurve + VentilationQuantityRectification + VentilationStrategyConfig", nameof(Compute)),
+        CreateDescriptor("mode.longitudinal.outdoorTempCheck", "模式选择", "纵向室外温度条件", analysis.Mode.LongitudinalOutdoorTempCheck, null, "OutdoorTemperature > ResolvedStartLongWindTemperature + OutLowTempLimitDeviation", "Scenario + resolved start-long threshold + strategy", nameof(Compute)),
+        CreateDescriptor("mode.longitudinal.lowIndoorTempThreshold", "模式选择", "纵向舍温下限阈值", analysis.Mode.LongitudinalIndoorLowLimitThreshold, "°C", "LongitudinalVentilation.LowIndoorAvgTemp", "VentilationStrategyConfig", nameof(Compute)),
+        CreateDescriptor("mode.longitudinal.lowIndoorTempCheck", "模式选择", "纵向舍温下限条件", analysis.Mode.LongitudinalIndoorLowLimitCheck, null, "IndoorAverageTemperature > LowIndoorAvgTemp", "Scenario + VentilationStrategyConfig", nameof(Compute)),
+        CreateDescriptor("mode.longitudinal.indoorTempThreshold", "模式选择", "纵向首档室内温度阈值", analysis.Mode.LongitudinalIndoorTempThreshold, "°C", "ResolvedStartLongWindTemperature + FirstLongitudinalLevel.StartTempDeviation", "DayAgeTemperatureCurve + VentilationQuantityRectification + LongitudinalVentilationConfig", nameof(Compute)),
+        CreateDescriptor("mode.longitudinal.indoorTempCheck", "模式选择", "纵向首档室内温度条件", analysis.Mode.LongitudinalIndoorTempCheck, null, "IndoorAverageTemperature > ResolvedStartLongWindTemperature + FirstLongitudinalLevel.StartTempDeviation", "Scenario + resolved start-long threshold + first longitudinal level", nameof(Compute)),
+        CreateDescriptor("mode.current", "模式选择", "当前通风模式", analysis.Mode.VentilationMode, null, analysis.Mode.VentilationModeReason, "Input + resolved curves + unified control service", nameof(Compute))
+    ];
+
+    private static IReadOnlyList<ResolvedValueDescriptor> BuildBaseAirVolumeDescriptors(
+        ComputationAnalysisSnapshot analysis) =>
+    [
+        CreateDescriptor("base.minVent.raw", "基础风量", "基础最小风量原值", analysis.ResolvedInput.MinVentBaseRaw, "m3/h", "CurrentQuantity * Weight * RespiratoryTarget", "Scenario + DayAgeWeightCurve + DayAgeRespiratoryCapacityCurve", nameof(Compute)),
+        CreateDescriptor("base.minVent.afterRespiratoryRect", "基础风量", "最小风量呼吸量修正后", analysis.ResolvedInput.MinVentBaseAfterRespiratoryRect, "m3/h", "CurrentQuantity * Weight * (RespiratoryTarget + MiniRespiratoryCapacityRect)", "Scenario + DayAgeWeightCurve + DayAgeRespiratoryCapacityCurve + VentilationQuantityRectification", nameof(Compute)),
+        CreateDescriptor("base.minVent.afterQuantityRect", "基础风量", "最小风量通风量修正后", analysis.ResolvedInput.MinVentBaseAfterQuantityRect, "m3/h", "MinimumVentilationBaseAfterRespiratoryRect + MiniVentilationQuantityRect", "resolved min ventilation base + VentilationQuantityRectification", nameof(Compute)),
+        CreateDescriptor("base.minVent.hasPreviousFinalDemand", "基础风量", "是否存在上一周期最终风量", analysis.BaseAirVolume.MiniVentHasPreviousFinalDemand, null, "Compute(configuration, scenario) 未接收历史 state", "current analysis input", nameof(Compute), "该方法没有上一拍状态输入，因此这里恒为 false。"),
+        CreateDescriptor("base.minVent.variationRatio", "基础风量", "最小通风变化量比例", analysis.BaseAirVolume.MiniVentVariationRatio, null, "requires PreviousFinalDemandAirVolume + PreviousIndoorAverageTemperature", "current state + current snapshot + ventilation strategy", nameof(Compute), "真实运行态的最小通风变化比例依赖上一拍风量与上一拍舍温；当前 Compute 只有 scenario，没有历史 state，因此该值无法准确求得。"),
+        CreateDescriptor("base.transitional.raw", "基础风量", "过渡通风基础风量", analysis.BaseAirVolume.TransitionalBaseAirVolumeRaw, "m3/h", "TranVentMinValue + (TranVentMaxValue - TranVentMinValue) * (IndoorAvgTemp - ComfortTemperature) / (StartLongWindTemperature - ComfortTemperature)", "Scenario + DayAgeVentilationCurve + DayAgeTemperatureCurve", nameof(ResolveTransitionalBaseAirVolume)),
+        CreateDescriptor("base.transitional.capped", "基础风量", "过渡通风限幅后风量", analysis.BaseAirVolume.TransitionalBaseAirVolumeCapped, "m3/h", "Min(TransitionalBaseAirVolume, MaxValueLimit)", "transitional base air volume + DayAgeVentilationCurve", nameof(CapAirVolume)),
+        CreateDescriptor("base.transitional.hasPreviousFinalDemand", "过渡平滑", "是否存在上一周期最终风量", analysis.BaseAirVolume.TransitionalHasPreviousFinalDemand, null, "runtime previous final demand availability", "current visualization runtime", nameof(Compute), "当前运行时未接入上一周期最终风量，因此平滑链路会退化为直接使用当前目标风量。"),
+        CreateDescriptor("base.transitional.requestedVariationRatio", "过渡平滑", "请求变化比例", analysis.BaseAirVolume.TransitionalRequestedVariationRatio, null, "Abs(TargetBaseAirVolume - PreviousFinalDemand) / PreviousFinalDemand", "transitional target + previous final demand", nameof(ResolveRequestedVariationRatio)),
+        CreateDescriptor("base.transitional.clampedVariationRatio", "过渡平滑", "限幅后变化比例", analysis.BaseAirVolume.TransitionalClampedVariationRatio, null, "Clamp(RequestedVariationRatio, MinVariation, MaxVariation)", "transitional strategy + requested variation ratio", nameof(ResolveSmoothedAirVolume)),
+        CreateDescriptor("base.transitional.smoothedAirVolume", "过渡平滑", "平滑后基础风量", analysis.BaseAirVolume.TransitionalSmoothedAirVolume, "m3/h", "if no PreviousFinalDemand then TransitionalBaseAirVolume else PreviousFinalDemand * (1 +/- ClampedVariationRatio)", "transitional strategy + previous final demand + target air volume", nameof(ResolveSmoothedAirVolume)),
+        CreateDescriptor("base.longitudinal.raw", "基础风量", "纵向通风基础风量", analysis.BaseAirVolume.LongitudinalBaseAirVolumeRaw, "m3/h", "SelectedLongitudinalLevel.LevelAirVolume", "LongitudinalVentilationConfig", nameof(VentilationLevelResolver.ResolveLongitudinalLevelByTemperature)),
+        CreateDescriptor("base.longitudinal.capped", "基础风量", "纵向通风限幅后风量", analysis.BaseAirVolume.LongitudinalBaseAirVolumeCapped, "m3/h", "Min(LongitudinalBaseAirVolume, MaxValueLimit)", "longitudinal level + DayAgeVentilationCurve", nameof(CapAirVolume)),
+        CreateDescriptor("base.current.raw", "基础风量", "当前模式基础风量", analysis.BaseAirVolume.BaseAirVolumeRaw, "m3/h", "switch(mode) => mini/transitional/longitudinal", "mode selection + resolved curves + levels", nameof(Compute)),
+        CreateDescriptor("base.current.final", "基础风量", "当前模式最终基础风量", analysis.BaseAirVolume.BaseAirVolumeFinal, "m3/h", "mode-specific capped/floor result", "mode selection + resolved curves + levels", nameof(Compute))
+    ];
+
+    private static IReadOnlyList<ResolvedValueDescriptor> BuildLevelDescriptors(
+        ComputationAnalysisSnapshot analysis) =>
+    [
+        CreateDescriptor("level.transitional.selectedName", "档位选择", "过渡档位名称", analysis.BaseAirVolume.SelectedTransitionalLevel?.LevelName, null, "select first matching air-volume range, fallback nearest midpoint", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
+        CreateDescriptor("level.transitional.selectedSort", "档位选择", "过渡档位序号", analysis.BaseAirVolume.SelectedTransitionalLevel?.Sort, null, "SelectedTransitionalLevel.Sort", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
+        CreateDescriptor("level.transitional.selectedMinAirVolume", "档位选择", "过渡档位最小风量", analysis.BaseAirVolume.SelectedTransitionalLevelMinAirVolume, "m3/h", "Min(SelectedTransitionalLevel.AirVolume)", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
+        CreateDescriptor("level.transitional.selectedMaxAirVolume", "档位选择", "过渡档位最大风量", analysis.BaseAirVolume.SelectedTransitionalLevelMaxAirVolume, "m3/h", "Max(SelectedTransitionalLevel.AirVolume)", "TransitionalVentilationLevelConfig", nameof(VentilationLevelResolver.ResolveTransitionalLevel)),
+        CreateDescriptor("level.transitional.selectedMidAirVolume", "档位选择", "过渡档位中值风量", analysis.BaseAirVolume.SelectedTransitionalLevelMidAirVolume, "m3/h", "(MinAirVolume + MaxAirVolume) / 2", "TransitionalVentilationLevelConfig", nameof(CalculateTransitionalLevelMidpoint)),
+        CreateDescriptor("level.transitional.controlPriority", "档位选择", "同档位调风优先级", analysis.BaseAirVolume.AirVolumeControlPriority, null, "VariableFan -> OpenDuration -> AlternateRunNum", "process document 1.3.5.4", nameof(Compute)),
+        CreateDescriptor("level.transitional.upgradeDelaySeconds", "档位选择", "升档延时", analysis.BaseAirVolume.UpgradeDelaySeconds, "s", "AirVolumeChangeLimit.UpgradeDelayTime", "VentilationStrategyConfig", nameof(Compute)),
+        CreateDescriptor("level.transitional.downgradeDelaySeconds", "档位选择", "降档延时", analysis.BaseAirVolume.DowngradeDelaySeconds, "s", "AirVolumeChangeLimit.DownGradeDelayTime", "VentilationStrategyConfig", nameof(Compute)),
+        CreateDescriptor("level.longitudinal.selectedName", "档位选择", "纵向档位名称", analysis.BaseAirVolume.SelectedLongitudinalLevel?.LevelName, null, "select highest level where IndoorAvgTemp >= ResolvedStartLongWindTemperature + StartTempDeviation and LevelIndex <= LongVentLevelLimit", "LongitudinalVentilationConfig + DayAgeVentilationCurve + DayAgeTemperatureCurve", nameof(VentilationLevelResolver.ResolveLongitudinalLevelByTemperature)),
+        CreateDescriptor("level.longitudinal.selectedAirVolume", "档位选择", "纵向档位风量", analysis.BaseAirVolume.SelectedLongitudinalLevel?.LevelAirVolume, "m3/h", "SelectedLongitudinalLevel.LevelAirVolume", "LongitudinalVentilationConfig", nameof(ResolveLongitudinalLevel)),
+        CreateDescriptor("level.longitudinal.selectedStartTempDeviation", "档位选择", "纵向档位启动温差", analysis.BaseAirVolume.SelectedLongitudinalLevel?.StartTempDeviation, "°C", "SelectedLongitudinalLevel.StartTempDeviation", "LongitudinalVentilationConfig", nameof(ResolveLongitudinalLevel))
+    ];
+
+    private static IReadOnlyList<ResolvedValueDescriptor> BuildGasDescriptors(
+        EnvironmentControlInput snapshot,
+        ComputationAnalysisSnapshot analysis) =>
+    [
+        CreateDescriptor("gas.co2.ruleDayAgeActive", "GasCorrection", "CO2 rule day-age active", analysis.Gas.Co2RuleDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "GasRuleConfiguration + current day-age", nameof(IsDayAgeInRange)),
+        CreateDescriptor("gas.co2.ruleTimeActive", "GasCorrection", "CO2 rule time active", analysis.Gas.Co2RuleTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "GasRuleConfiguration + snapshot timestamp", nameof(IsTimeWindowActive)),
+        CreateDescriptor("gas.co2.upperLimit", "GasCorrection", "CO2 upper limit", analysis.Gas.Co2UpperLimit, "ppm", "ResolvedCO2UpperLimit + UpperLimitDeviation", "DayAgeWeatherCurve + GasRuleConfiguration", nameof(Compute)),
+        CreateDescriptor("gas.co2.lowerLimit", "GasCorrection", "CO2 lower limit", analysis.Gas.Co2LowerLimit, "ppm", "ResolvedCO2LowerLimit + LowerLimitDeviation", "DayAgeWeatherCurve + GasRuleConfiguration", nameof(Compute)),
+        CreateDescriptor("gas.co2.highTriggered", "GasCorrection", "CO2 high triggered", analysis.Gas.Co2HighTriggered, null, "CO2 > CO2UpperLimit", "Scenario + gas rule + weather curve", nameof(Compute)),
+        CreateDescriptor("gas.co2.lowTriggered", "GasCorrection", "CO2 low triggered", analysis.Gas.Co2LowTriggered, null, "CO2 < CO2LowerLimit && mode != LongitudinalVentilation", "Scenario + gas rule + weather curve + mode", nameof(Compute)),
+        CreateDescriptor("gas.co2.correctedAirVolume", "GasCorrection", "CO2 corrected air volume", analysis.Gas.Co2AdjustedAirVolume, "m3/h", "base air volume * (1 +/- ratio)", "base air volume + CO2 gas rule", nameof(ResolveGasAdjustedAirVolume)),
+        CreateDescriptor("gas.nh3.ruleDayAgeActive", "GasCorrection", "NH3 rule day-age active", analysis.Gas.Nh3RuleDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "GasRuleConfiguration + current day-age", nameof(IsDayAgeInRange)),
+        CreateDescriptor("gas.nh3.ruleTimeActive", "GasCorrection", "NH3 rule time active", analysis.Gas.Nh3RuleTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "GasRuleConfiguration + snapshot timestamp", nameof(IsTimeWindowActive)),
+        CreateDescriptor("gas.nh3.upperLimit", "GasCorrection", "NH3 upper limit", analysis.Gas.Nh3UpperLimit, "ppm", "ResolvedNH3UpperLimit + UpperLimitDeviation", "DayAgeWeatherCurve + GasRuleConfiguration", nameof(Compute)),
+        CreateDescriptor("gas.nh3.highTriggered", "GasCorrection", "NH3 high triggered", analysis.Gas.Nh3HighTriggered, null, "NH3 > NH3UpperLimit", "Scenario + gas rule + weather curve", nameof(Compute)),
+        CreateDescriptor("gas.nh3.correctedAirVolume", "GasCorrection", "NH3 corrected air volume", analysis.Gas.Nh3AdjustedAirVolume, "m3/h", "base air volume * (1 + ratio)", "base air volume + NH3 gas rule", nameof(ResolveGasAdjustedAirVolume)),
+        CreateDescriptor("gas.current.triggered", "GasCorrection", "Gas correction triggered", analysis.Gas.GasCorrectionTriggered, null, "CO2High || CO2Low || NH3High", "gas correction chain", nameof(Compute)),
+        CreateDescriptor("gas.current.reason", "GasCorrection", "Gas correction reason", analysis.Gas.GasCorrectionReason, null, "CO2High / CO2Low / NH3High / None", "gas correction chain", nameof(Compute)),
+        CreateDescriptor("gas.current.correctedAirVolume", "GasCorrection", "Gas corrected air volume", analysis.Gas.GasCorrectedAirVolume, "m3/h", "selected gas-corrected air volume", "gas correction chain", nameof(ResolveFinalDemandAirVolume))
+    ];
+
+    private static IReadOnlyList<ResolvedValueDescriptor> BuildDehumidificationDescriptors(
+        EnvironmentControlInput snapshot,
+        ComputationAnalysisSnapshot analysis) =>
+    [
+        CreateDescriptor("dehumidification.dayAgeActive", "Dehumidification", "Dehumidification day-age active", analysis.Dehumidification.DehumidificationDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "DehumidificationConfig + current day-age", nameof(IsDayAgeInRange)),
+        CreateDescriptor("dehumidification.timeActive", "Dehumidification", "Dehumidification time active", analysis.Dehumidification.DehumidificationTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "DehumidificationConfig + snapshot timestamp", nameof(IsTimeWindowActive)),
+        CreateDescriptor("dehumidification.humidityTriggered", "Dehumidification", "Humidity threshold triggered", analysis.Dehumidification.DehumidificationHumidityTriggered, null, "HumidityDeviation >= StartDisposeHumidityDeviation", "Scenario + weather curve + dehumidification config", nameof(Compute)),
+        CreateDescriptor("dehumidification.blockedByWetCurtain", "Dehumidification", "Blocked by wet curtain", analysis.Dehumidification.DehumidificationBlockedByWetCurtain, null, "WHStopDisposeHumidity && WetCurtainActive", "Scenario + DehumidificationConfig", nameof(Compute)),
+        CreateDescriptor("dehumidification.blockedByHeating", "Dehumidification", "Blocked by heating", analysis.Dehumidification.DehumidificationBlockedByHeating, null, "UnderHeatStopDisposeHumidity && HeatingActive", "Scenario + DehumidificationConfig", nameof(Compute)),
+        CreateDescriptor("dehumidification.triggered", "Dehumidification", "Dehumidification triggered", analysis.Dehumidification.DehumidificationTriggered, null, "Enabled && age/time/humidity valid && !blocked && !gasCorrection", "dehumidification chain", nameof(Compute)),
+        CreateDescriptor("dehumidification.correctedAirVolume", "Dehumidification", "Dehumidified air volume", analysis.Dehumidification.DehumidifiedAirVolume, "m3/h", "base air volume * (1 + DisposeHumidityAirVolumeAdd)", "base air volume + dehumidification config", nameof(ResolveDehumidifiedAirVolume))
+    ];
+
+    private static IReadOnlyList<ResolvedValueDescriptor> BuildFinalDemandDescriptors(
+        ComputationAnalysisSnapshot analysis) =>
+    [
+        CreateDescriptor("finalDemand.airVolume", "FinalDemand", "Final demand air volume", analysis.FinalDemandAirVolume, "m3/h", "gas corrected > dehumidified > base air volume", "base air volume + gas correction + dehumidification", nameof(ResolveFinalDemandAirVolume))
+    ];
+
+    private static IReadOnlyList<ResolvedValueDescriptor> BuildNegativePressureDescriptors(
+        ComputationAnalysisSnapshot analysis) =>
+    [
+        CreateDescriptor("negativePressure.transitional.target", "NegativePressure", "Transitional target pressure", analysis.NegativePressure.TransitionalTargetPressure, "Pa", "interpolate by outdoor temp or indoor-outdoor temp delta", "NegativePressure.Transitional + scenario temperatures", nameof(ResolveTransitionalTargetPressure)),
+        CreateDescriptor("negativePressure.longitudinal.target", "NegativePressure", "Longitudinal target pressure", analysis.NegativePressure.LongitudinalTargetPressure, "Pa", "Longitudinal.TargetPressure", "NegativePressure.Longitudinal", nameof(Compute)),
+        CreateDescriptor("negativePressure.current.target", "NegativePressure", "Current target pressure", analysis.NegativePressure.CurrentTargetPressure, "Pa", "switch(mode) => transitional or longitudinal target pressure", "mode + negative pressure config", nameof(ResolveCurrentTargetPressure)),
+        CreateDescriptor("negativePressure.current.deviation", "NegativePressure", "Current pressure deviation", analysis.NegativePressure.PressureDeviation, "Pa", "Scenario.Pressure - TargetPressure", "Scenario + resolved pressure target", nameof(Compute)),
+        CreateDescriptor("negativePressure.current.lowerBound", "NegativePressure", "Pressure lower bound", analysis.NegativePressure.PressureLowerBound, "Pa", "TargetPressure - PressureHysteresis", "NegativePressureConfig", nameof(Compute)),
+        CreateDescriptor("negativePressure.current.upperBound", "NegativePressure", "Pressure upper bound", analysis.NegativePressure.PressureUpperBound, "Pa", "TargetPressure + PressureHysteresis", "NegativePressureConfig", nameof(Compute)),
+        CreateDescriptor("negativePressure.current.needOpenInlet", "NegativePressure", "Need open inlet", analysis.NegativePressure.PressureNeedsOpenInlet, null, "Pressure < LowerBound", "Scenario pressure + resolved pressure bounds", nameof(Compute)),
+        CreateDescriptor("negativePressure.current.needCloseInlet", "NegativePressure", "Need close inlet", analysis.NegativePressure.PressureNeedsCloseInlet, null, "Pressure > UpperBound", "Scenario pressure + resolved pressure bounds", nameof(Compute))
+    ];
+
+    private static IReadOnlyList<ResolvedValueDescriptor> BuildLongitudinalExitDescriptors(
+        ComputationAnalysisSnapshot analysis) =>
+    [
+        CreateDescriptor("mode.longitudinal.lowestStartTempDeviation", "ModeSelection", "纵向最低启动温差", analysis.LongitudinalExit.LowestLongitudinalStartTempDeviation, "°C", "Min(LongitudinalLevel.StartTempDeviation)", "LongitudinalVentilationConfig", nameof(Compute)),
+        CreateDescriptor("mode.longitudinal.exitIndoorTempThreshold", "ModeSelection", "纵向退出温度阈值", analysis.LongitudinalExit.LongitudinalExitIndoorTempThreshold, "°C", "ResolvedStartLongWindTemperature + Min(StartTempDeviation) + ExitTempDeviation", "DayAgeTemperatureCurve + longitudinal levels + strategy", nameof(Compute)),
+        CreateDescriptor("mode.longitudinal.exitIndoorTempCheck", "ModeSelection", "纵向退出条件", analysis.LongitudinalExit.LongitudinalExitIndoorTempCheck, null, "IndoorAverageTemperature < exit threshold", "Scenario + resolved exit threshold", nameof(Compute), "真实运行态只有在当前模式已经处于纵向时才会使用该退出条件；这里展示的是该阈值本身及其静态判断结果。")
+    ];
+
+    private ControlTruth BuildControlTruth(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlInput input)
+    {
+        var options = new EnvironmentControlPlannerOptions
+        {
+            CurveSelectionMode = DayAgeSelectionMode.LinearInterpolation
+        };
+        var planningResult = _controlService.Plan(
+            configuration,
+            input,
+            VentilationControlState.Empty,
+            currentPlan: null,
+            options);
+
+        return new ControlTruth(
+            options,
+            planningResult.Context,
+            planningResult.Decision,
+            planningResult.Decision.TriggeredRules);
+    }
+
+    private static ResolvedVentilationProfile BuildVentilationProfile(
+        ComputationAnalysisSnapshot analysis) =>
+        new()
+        {
+            CurrentDayAge = analysis.DayAge,
+            CurrentQuantity = analysis.CurrentQuantity,
+            ActiveTemperatureCurve = analysis.CurveMatch.ActiveTemperature,
+            ActiveWeatherCurve = analysis.CurveMatch.ActiveWeather,
+            ActiveVentilationCurve = analysis.CurveMatch.ActiveVentilation,
+            ActiveRespiratoryCurve = analysis.CurveMatch.ActiveRespiratoryCurve,
+            ActiveWeightCurve = analysis.CurveMatch.ActiveWeight,
+            ResolvedComfortTemperature = analysis.ResolvedInput.ResolvedComfortTemperature,
+            ResolvedStartLongWindTemperature = analysis.ResolvedInput.ResolvedStartLongWindTemperature,
+            ResolvedTranVentMinValue = analysis.ResolvedInput.ResolvedTranVentMinValue,
+            ResolvedTranVentMaxValue = analysis.ResolvedInput.ResolvedTranVentMaxValue,
+            ResolvedMinVentilationBase = analysis.ResolvedInput.ResolvedMinVentilationBase,
+            ResolvedCO2UpperLimit = analysis.Truth.Context.CO2UpperLimit,
+            ResolvedCO2LowerLimit = analysis.Truth.Context.CO2LowerLimit,
+            ResolvedNH3UpperLimit = analysis.Truth.Context.NH3UpperLimit,
+            ResolvedTargetHumidity = analysis.Truth.Context.TargetHumidity
+        };
 
     private static ResolvedValueDescriptor CreateDescriptor(
         string key,
@@ -1233,4 +1507,132 @@ public sealed class EnvironmentControlComputationService
             .OrderBy(item => Math.Abs(valueSelector(item) - targetValue))
             .ThenBy(valueSelector)
             .First();
+
+    private sealed record ComputationAnalysisSnapshot(
+        ControlTruth Truth,
+        int DayAge,
+        int CurrentQuantity,
+        CurveMatchAnalysis CurveMatch,
+        ResolvedInputAnalysis ResolvedInput,
+        DecisionCheckAnalysis DecisionChecks,
+        ModeAnalysis Mode,
+        BaseAirVolumeAnalysis BaseAirVolume,
+        GasAnalysis Gas,
+        DehumidificationAnalysis Dehumidification,
+        double? FinalDemandAirVolume,
+        LongitudinalExitAnalysis LongitudinalExit,
+        NegativePressureAnalysis NegativePressure);
+
+    private sealed record CurveMatchAnalysis(
+        DayAgeTemperatureCurveEntry? ActiveTemperature,
+        DayAgeWeatherCurveEntry? ActiveWeather,
+        DayAgeVentilationCurveEntry? ActiveVentilation,
+        DayAgeRespiratoryCurveEntry? ActiveRespiratoryCurve,
+        DayAgeWeightCurveEntry? ActiveWeight,
+        OutdoorRespiratoryPoint? ActiveRespiratoryPoint);
+
+    private sealed record ResolvedInputAnalysis(
+        double? Weight,
+        double? RespiratoryTarget,
+        double? TotalLiveWeight,
+        double? MinVentBaseRaw,
+        double? MinVentBaseAfterRespiratoryRect,
+        double? MinVentBaseAfterQuantityRect,
+        double? ResolvedMinVentilationBase,
+        double? ResolvedComfortTemperature,
+        double? ResolvedStartLongWindTemperature,
+        int? ResolvedTranVentMinValue,
+        int? ResolvedTranVentMaxValue,
+        int? ResolvedMaxValueLimit,
+        int? ResolvedLongVentLevelLimit,
+        double? HumidityDeviation,
+        double? TemperatureToComfortDelta,
+        double? TemperatureToLongitudinalDelta);
+
+    private sealed record DecisionCheckAnalysis(
+        bool ShouldDehumidify,
+        bool Co2Exceeded,
+        bool Nh3Exceeded);
+
+    private sealed record ModeAnalysis(
+        LongitudinalVentilationLevelConfiguration? FirstLongitudinalLevel,
+        bool LongitudinalWindSpeedCheck,
+        double? LongitudinalOutdoorTempThreshold,
+        bool LongitudinalOutdoorTempCheck,
+        double LongitudinalIndoorLowLimitThreshold,
+        bool LongitudinalIndoorLowLimitCheck,
+        double? LongitudinalIndoorTempThreshold,
+        bool LongitudinalIndoorTempCheck,
+        bool LongitudinalCandidate,
+        string VentilationMode,
+        string VentilationModeReason);
+
+    private sealed record BaseAirVolumeAnalysis(
+        double? MiniVentVariationRatio,
+        bool MiniVentHasPreviousFinalDemand,
+        double? TransitionalBaseAirVolumeRaw,
+        double? TransitionalBaseAirVolumeCapped,
+        bool TransitionalHasPreviousFinalDemand,
+        double? TransitionalRequestedVariationRatio,
+        double? TransitionalClampedVariationRatio,
+        double? TransitionalSmoothedAirVolume,
+        LongitudinalVentilationLevelConfiguration? SelectedLongitudinalLevel,
+        double? LongitudinalBaseAirVolumeRaw,
+        double? LongitudinalBaseAirVolumeCapped,
+        double? BaseAirVolumeRaw,
+        double? BaseAirVolumeFinal,
+        TransitionalVentilationLevelConfiguration? SelectedTransitionalLevel,
+        int? SelectedTransitionalLevelMinAirVolume,
+        int? SelectedTransitionalLevelMaxAirVolume,
+        double? SelectedTransitionalLevelMidAirVolume,
+        string AirVolumeControlPriority,
+        int UpgradeDelaySeconds,
+        int DowngradeDelaySeconds);
+
+    private sealed record GasAnalysis(
+        bool Co2RuleDayAgeActive,
+        bool Co2RuleTimeActive,
+        double? Co2UpperLimit,
+        double? Co2LowerLimit,
+        bool Co2HighTriggered,
+        bool Co2LowTriggered,
+        double? Co2AdjustedAirVolume,
+        bool Nh3RuleDayAgeActive,
+        bool Nh3RuleTimeActive,
+        double? Nh3UpperLimit,
+        bool Nh3HighTriggered,
+        double? Nh3AdjustedAirVolume,
+        bool GasCorrectionTriggered,
+        string GasCorrectionReason,
+        double? GasCorrectedAirVolume);
+
+    private sealed record DehumidificationAnalysis(
+        bool DehumidificationDayAgeActive,
+        bool DehumidificationTimeActive,
+        bool DehumidificationHumidityTriggered,
+        bool DehumidificationBlockedByWetCurtain,
+        bool DehumidificationBlockedByHeating,
+        bool DehumidificationTriggered,
+        double? DehumidifiedAirVolume);
+
+    private sealed record LongitudinalExitAnalysis(
+        double? LowestLongitudinalStartTempDeviation,
+        double? LongitudinalExitIndoorTempThreshold,
+        bool LongitudinalExitIndoorTempCheck);
+
+    private sealed record NegativePressureAnalysis(
+        double? TransitionalTargetPressure,
+        double? LongitudinalTargetPressure,
+        double? CurrentTargetPressure,
+        double? PressureDeviation,
+        double? PressureLowerBound,
+        double? PressureUpperBound,
+        bool PressureNeedsOpenInlet,
+        bool PressureNeedsCloseInlet);
+
+    private sealed record ControlTruth(
+        EnvironmentControlPlannerOptions Options,
+        ResolvedVentilationContext Context,
+        VentilationDecision Decision,
+        IReadOnlyList<string> TriggeredRules);
 }

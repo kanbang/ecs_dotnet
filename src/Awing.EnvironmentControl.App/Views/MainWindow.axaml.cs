@@ -164,6 +164,50 @@ public partial class MainWindow : Window
         vm.SimulationWorkbench.ApplySignalPreset(key);
     }
 
+    private void AddSimulationSignalEvent_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.SimulationWorkbench.AddSignalEvent();
+        }
+    }
+
+    private void RemoveSimulationSignalEvent_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm || sender is not Button button)
+        {
+            return;
+        }
+
+        if (button.Tag is Guid id)
+        {
+            vm.SimulationWorkbench.RemoveSignalEvent(id);
+            return;
+        }
+
+        if (button.Tag is string raw && Guid.TryParse(raw, out var parsed))
+        {
+            vm.SimulationWorkbench.RemoveSignalEvent(parsed);
+        }
+    }
+
+    private async void CopyCurrentState_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm)
+        {
+            return;
+        }
+
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null)
+        {
+            return;
+        }
+
+        var text = vm.SimulationWorkbench.BuildCurrentStateClipboardText();
+        await clipboard.SetTextAsync(text);
+    }
+
     private void TimelineZoomIn_Click(object? sender, RoutedEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm)

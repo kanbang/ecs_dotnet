@@ -9,7 +9,7 @@ public sealed class SimulationEnvironmentStatusService
     public SimulationEnvironmentStatusResult Build(
         EnvironmentControlTickResult? tick,
         DateTimeOffset now,
-        ScenarioEnvironmentInputSource inputSource)
+        SimulationEnvironmentInputSource inputSource)
     {
         var input = tick?.InputFrame ?? inputSource.CreateInputFrame(now);
         var environmentSummary =

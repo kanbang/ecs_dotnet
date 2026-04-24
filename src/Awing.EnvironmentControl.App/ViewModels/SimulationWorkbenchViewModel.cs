@@ -1,5 +1,9 @@
 ﻿using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
 using Awing.EnvironmentControl.App.Services;
 using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
@@ -16,6 +20,11 @@ namespace Awing.EnvironmentControl.App.ViewModels;
 
 public sealed class SimulationWorkbenchViewModel : ViewModelBase
 {
+    private static readonly JsonSerializerOptions ClipboardJsonOptions = new()
+    {
+        WriteIndented = true
+    };
+
     private readonly EnvironmentControlConfiguration _configuration;
     private readonly SimulationSessionAppService _sessionService;
     private readonly SimulationCycleSnapshotService _cycleSnapshotService;
@@ -611,6 +620,188 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         ApplyInput();
     }
 
+    public void AddSignalEvent()
+    {
+        SignalInput.AddEvent();
+        ApplyInput();
+    }
+
+    public void RemoveSignalEvent(Guid id)
+    {
+        SignalInput.RemoveEvent(id);
+        ApplyInput();
+    }
+
+    public string BuildCurrentStateClipboardText()
+    {
+        var tick = _session.LastTickResult;
+        var builder = new StringBuilder();
+        builder.AppendLine("# Environment Control Current State");
+        builder.AppendLine();
+        builder.AppendLine("请基于以下真实快照分析当前环控控制结果，重点解释模式、档位、风量、周期、触发规则和状态记忆。");
+        builder.AppendLine();
+
+        builder.AppendLine("## Session");
+        builder.AppendLine(SerializeForClipboard(new
+        {
+            _session.Status,
+            CurrentTime = _session.TimeSource.CurrentTime,
+            ExecutionClockTime = _executionClockTime,
+            _session.Options,
+            BaselineInput = _session.InputSource.BaselineInput,
+            SignalProfile = _session.InputSource.SignalProfile,
+            TickHistoryCount = _session.TickHistory.Count,
+            DispatchedCommandCount = _session.DispatchedCommands.Count,
+            SelectedSampleTime = SelectedSample?.Timestamp
+        }));
+        builder.AppendLine();
+
+        if (tick is null)
+        {
+            builder.AppendLine("## Note");
+            builder.AppendLine("当前还没有生成 Tick，可以先单步推进或启动模拟。");
+            return builder.ToString();
+        }
+
+        builder.AppendLine("## Tick");
+        builder.AppendLine(SerializeForClipboard(new
+        {
+            tick.Timestamp,
+            tick.DesiredMode,
+            tick.Mode,
+            tick.Level,
+            tick.RequestedLevel,
+            tick.ExecutionPhase,
+            tick.DemandAirVolume,
+            tick.PlannedAirVolume,
+            tick.Reason,
+            tick.TriggeredRules
+        }));
+        builder.AppendLine();
+
+        builder.AppendLine("## InputFrame");
+        builder.AppendLine(SerializeForClipboard(tick.InputFrame));
+        builder.AppendLine();
+
+        builder.AppendLine("## Context");
+        builder.AppendLine(SerializeForClipboard(tick.Context));
+        builder.AppendLine();
+
+        builder.AppendLine("## StateBefore");
+        builder.AppendLine(SerializeForClipboard(ProjectState(tick.StateBefore)));
+        builder.AppendLine();
+
+        builder.AppendLine("## StateAfter");
+        builder.AppendLine(SerializeForClipboard(ProjectState(tick.StateAfter)));
+        builder.AppendLine();
+
+        builder.AppendLine("## CurrentCycle");
+        builder.AppendLine(SerializeForClipboard(ProjectCycle(tick.CurrentCycle)));
+        builder.AppendLine();
+
+        builder.AppendLine("## PlannedCycles");
+        builder.AppendLine(SerializeForClipboard(tick.PlannedCycles.Select(ProjectCycle).ToList()));
+        builder.AppendLine();
+
+        builder.AppendLine("## Commands");
+        builder.AppendLine(SerializeForClipboard(tick.Commands.Select(ProjectCommand).ToList()));
+        builder.AppendLine();
+
+        builder.AppendLine("## Events");
+        builder.AppendLine(SerializeForClipboard(tick.Events.Select(ProjectEvent).ToList()));
+
+        return builder.ToString();
+    }
+
+    private static object ProjectState(EnvironmentControlState state) =>
+        new
+        {
+            state.CurrentMode,
+            state.CurrentLevel,
+            state.CurrentExecutionPhase,
+            state.CurrentCycleSequence,
+            state.CurrentCycleStartTime,
+            state.CurrentCycleEndTime,
+            state.FreezeLeadTime,
+            state.PreviousFinalDemandAirVolume,
+            state.PreviousIndoorAverageTemperature,
+            state.CurrentAirInletOpeningPercent,
+            state.CurrentVariableFanFrequency,
+            state.CurrentAlternateSlot,
+            state.CurrentPlanRevision,
+            state.LastModeOrLevelChangeTimestamp,
+            state.LastAirVolumeChangeTimestamp,
+            state.MiniTrend,
+            state.TranMiniAdjustmentTrend,
+            state.LongitudinalAdjustmentTrend,
+            state.CrossModeTransition,
+            PublishedCycles = state.PublishedCycles.Select(ProjectCycle).ToList(),
+            EquipmentStates = state.EquipmentStates.Select(item => new
+            {
+                item.EquipmentId,
+                item.IsRunning,
+                item.AccumulatedOpenTime,
+                item.AccumulatedCloseTime,
+                item.LastChangedAt
+            }).ToList()
+        };
+
+    private static object? ProjectCycle(VentilationCyclePlan? cycle) =>
+        cycle is null
+            ? null
+            : new
+            {
+                cycle.CycleId,
+                cycle.CycleSequence,
+                cycle.PlanRevision,
+                cycle.StartTime,
+                cycle.EndTime,
+                DurationSeconds = (cycle.EndTime - cycle.StartTime).TotalSeconds,
+                cycle.IsFrozen,
+                cycle.Mode,
+                cycle.Level,
+                cycle.TargetAirVolume,
+                cycle.PlannedAirVolume,
+                cycle.VariableFanFrequency,
+                cycle.FanOpenDurationSeconds,
+                cycle.AlternateRunCount,
+                cycle.AirInletOpeningPercent,
+                cycle.WasAdjustedInCycle,
+                cycle.OriginalFanOpenDurationSeconds,
+                OriginalEndTime = cycle.OriginalEndTime,
+                cycle.InCycleAdjustmentSummary,
+                Commands = cycle.Commands.Select(ProjectCommand).ToList()
+            };
+
+    private static object ProjectCommand(ControlCommand command) =>
+        new
+        {
+            command.Timestamp,
+            Kind = command.CommandType,
+            TargetType = command.EquipmentType,
+            TargetKey = command.EquipmentId,
+            Action = command.CommandType,
+            NumericValue = command.Value,
+            command.Unit,
+            command.Reason,
+            command.CycleId,
+            command.CycleSequence
+        };
+
+    private static object ProjectEvent(EnvironmentControlEvent item) =>
+        new
+        {
+            item.Timestamp,
+            item.Type,
+            item.Label,
+            item.Details,
+            item.CycleId,
+            item.CycleSequence
+        };
+
+    private static string SerializeForClipboard(object? value) =>
+        JsonSerializer.Serialize(value, ClipboardJsonOptions);
+
     public void ApplyInput()
     {
         _session.InputSource.Update(
@@ -1051,14 +1242,14 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             "default",
             "默认稳态",
             "适合作为人工微调起点，先看基础控制节奏。",
-            configuration => EnvironmentControlInputFactory.CreateDefault(configuration),
+            configuration => CreateQuickScenarioBaseInput(configuration),
             "steady"),
         new SimulationQuickScenarioOption(
             "morning-warmup",
             "清晨升温",
             "夜间结束后舍温偏低，观察从保温向过渡通风的恢复。",
             configuration => CloneInput(
-                EnvironmentControlInputFactory.CreateDefault(configuration),
+                CreateQuickScenarioBaseInput(configuration),
                 isDaytime: true,
                 heatingActive: true,
                 outdoorTemperature: 12,
@@ -1072,7 +1263,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             "午后高温高湿",
             "适合看过渡风量拉升、除湿条件和纵向切换窗口。",
             configuration => CloneInput(
-                EnvironmentControlInputFactory.CreateDefault(configuration),
+                CreateQuickScenarioBaseInput(configuration),
                 isDaytime: true,
                 outdoorTemperature: 33,
                 indoorAverageTemperature: 35,
@@ -1088,7 +1279,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             "高湿待除湿",
             "湿度高但温度不算极端，便于单看除湿增风。",
             configuration => CloneInput(
-                EnvironmentControlInputFactory.CreateDefault(configuration),
+                CreateQuickScenarioBaseInput(configuration),
                 isDaytime: false,
                 outdoorTemperature: 18,
                 indoorAverageTemperature: 26,
@@ -1105,7 +1296,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             "CO2 快速累积",
             "看气体规则是否优先增风，以及与当前模式的叠加效果。",
             configuration => CloneInput(
-                EnvironmentControlInputFactory.CreateDefault(configuration),
+                CreateQuickScenarioBaseInput(configuration),
                 isDaytime: false,
                 outdoorTemperature: 16,
                 indoorAverageTemperature: 25.5,
@@ -1120,7 +1311,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             "NH3 排氨",
             "适合验证氨气超限时的提风动作和事件流。",
             configuration => CloneInput(
-                EnvironmentControlInputFactory.CreateDefault(configuration),
+                CreateQuickScenarioBaseInput(configuration),
                 isDaytime: true,
                 outdoorTemperature: 21,
                 indoorAverageTemperature: 27,
@@ -1135,7 +1326,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             "夜间保温",
             "观察低温、禁纵向、加热开启时的小通风保持。",
             configuration => CloneInput(
-                EnvironmentControlInputFactory.CreateDefault(configuration),
+                CreateQuickScenarioBaseInput(configuration),
                 isDaytime: false,
                 outdoorTemperature: 6,
                 indoorAverageTemperature: 21,
@@ -1151,7 +1342,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             "纵向切换窗口",
             "室内外温度和风速都接近纵向门槛，适合调试切换边界。",
             configuration => CloneInput(
-                EnvironmentControlInputFactory.CreateDefault(configuration),
+                CreateQuickScenarioBaseInput(configuration),
                 isDaytime: true,
                 outdoorTemperature: 28,
                 indoorAverageTemperature: 31,
@@ -1164,10 +1355,10 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             "heat-rise"),
         new SimulationQuickScenarioOption(
             "in-cycle-upgrade",
-            "周期内调升",
-            "先以较低过渡档运行，风机停下后在同周期内突增需求，便于观察当前周期被提前结束。",
+            "停机后增风",
+            "先在较低过渡档运行，等风机停下后再抬高需求，便于观察当前周期被提前结束。",
             configuration => CloneInput(
-                EnvironmentControlInputFactory.CreateDefault(configuration),
+                CreateQuickScenarioBaseInput(configuration),
                 isDaytime: true,
                 outdoorTemperature: 22,
                 indoorAverageTemperature: 27.1,
@@ -1178,13 +1369,13 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 allowLongitudinalVentilation: false,
                 wetCurtainActive: false,
                 heatingActive: false),
-            "in-cycle-up"),
+            "post-stop-upgrade"),
         new SimulationQuickScenarioOption(
             "in-cycle-downgrade",
-            "周期内调降",
-            "已验证可触发：先缓慢升温爬升到下一周期，再在周期内突降需求，便于观察开机时长和周期结束时间被改写。",
+            "运行中减风",
+            "让固定风机仍在运行时降低需求，便于观察开机时长被缩短。",
             configuration => CloneInput(
-                EnvironmentControlInputFactory.CreateDefault(configuration),
+                CreateQuickScenarioBaseInput(configuration),
                 isDaytime: true,
                 outdoorTemperature: 22,
                 indoorAverageTemperature: 23,
@@ -1195,8 +1386,11 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 allowLongitudinalVentilation: false,
                 wetCurtainActive: false,
                 heatingActive: false),
-            "in-cycle-down")
+            "run-downgrade")
     ];
+
+    private static EnvironmentControlInput CreateQuickScenarioBaseInput(EnvironmentControlConfiguration configuration) =>
+        CloneInput(EnvironmentControlInputFactory.CreateDefault(configuration), overrideCurrentQuantity: 40000);
 
     private static EnvironmentControlInput CloneInput(
         EnvironmentControlInput source,
@@ -1283,30 +1477,94 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 HumidityRatePerMinute = 0.1
             })),
         new SimulationSignalPresetOption(
-            "in-cycle-up",
-            "周期内抬升",
-            "在风机已停后的同一周期内突增温度/湿度/CO2，触发提前结束当前周期。",
+            "post-stop-upgrade",
+            "停机后增风",
+            "循环风机已停后再抬高需求，触发当前周期提前结束，让下一周期更快到来。",
             input => input.Load(new EnvironmentSimulationSignalProfile
             {
-                StepAfterSeconds = 65,
-                IndoorTemperatureStepDelta = 4.2,
-                HumidityStepDelta = 8,
-                CO2StepDelta = 1800,
-                PressureStepDelta = 4
+                StepEvents =
+                [
+                    new EnvironmentSimulationStepEvent
+                    {
+                        AfterSeconds = 65,
+                        IndoorTemperatureDelta = 4.2,
+                        HumidityDelta = 8,
+                        CO2Delta = 1800,
+                        PressureDelta = 4
+                    }
+                ]
             })),
         new SimulationSignalPresetOption(
-            "in-cycle-down",
-            "周期内回落",
-            "已验证可触发：先按 1.8°C/min 升温，100s 时再突降，第二个周期内会出现开机段和周期结束时间调整。",
+            "run-upgrade",
+            "运行中增风",
+            "风机仍在运行时抬高需求，观察当前开机段被拉长。",
             input => input.Load(new EnvironmentSimulationSignalProfile
             {
-                IndoorTemperatureRatePerMinute = 1.8,
-                StepAfterSeconds = 100,
-                IndoorTemperatureStepDelta = -3.5,
-                HumidityStepDelta = -7,
-                CO2StepDelta = -1050,
-                PressureStepDelta = -3
-            }))
+                StepEvents =
+                [
+                    new EnvironmentSimulationStepEvent
+                    {
+                        AfterSeconds = 15,
+                        IndoorTemperatureDelta = 3.2,
+                        HumidityDelta = 6,
+                        CO2Delta = 1200,
+                        PressureDelta = 3
+                    }
+                ]
+            })),
+        new SimulationSignalPresetOption(
+            "run-downgrade",
+            "运行中减风",
+            "风机仍在运行时降低需求，观察当前开机段缩短到新的目标。",
+            input => input.Load(new EnvironmentSimulationSignalProfile
+            {
+                StepEvents =
+                [
+                    new EnvironmentSimulationStepEvent
+                    {
+                        AfterSeconds = 20,
+                        IndoorTemperatureDelta = -3.2,
+                        HumidityDelta = -6,
+                        CO2Delta = -900,
+                        PressureDelta = -2
+                    }
+                ]
+            })),
+        new SimulationSignalPresetOption(
+            "dehumidify-hit",
+            "湿度触发除湿",
+            "把湿度一步推高到除湿门槛以上，验证除湿加风链路。",
+            input => input.Load(new EnvironmentSimulationSignalProfile
+            {
+                StepEvents =
+                [
+                    new EnvironmentSimulationStepEvent
+                    {
+                        AfterSeconds = 25,
+                        HumidityDelta = 18
+                    }
+                ]
+            })),
+        new SimulationSignalPresetOption(
+            "co2-hit",
+            "CO2超限增风",
+            "把 CO2 一步推高到上限以上，验证气体规则加风。",
+            input => input.Load(new EnvironmentSimulationSignalProfile
+            {
+                StepEvents =
+                [
+                    new EnvironmentSimulationStepEvent
+                    {
+                        AfterSeconds = 25,
+                        CO2Delta = 2200
+                    }
+                ]
+            })),
+        new SimulationSignalPresetOption(
+            "clear-disturbance",
+            "清空事件",
+            "保留当前趋势，仅清空事件列表。",
+            input => input.ClearStageDisturbance())
     ];
 }
 
@@ -1319,32 +1577,30 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
     private double _nh3RatePerMinute;
     private double _windSpeedRatePerMinute;
     private double _pressureRatePerMinute;
-    private int? _stepAfterSeconds;
-    private double _outdoorTemperatureStepDelta;
-    private double _indoorTemperatureStepDelta;
-    private double _humidityStepDelta;
-    private double _co2StepDelta;
-    private double _nh3StepDelta;
-    private double _windSpeedStepDelta;
-    private double _pressureStepDelta;
 
-    public double OutdoorTemperatureRatePerMinute { get => _outdoorTemperatureRatePerMinute; set => SetProperty(ref _outdoorTemperatureRatePerMinute, value); }
-    public double IndoorTemperatureRatePerMinute { get => _indoorTemperatureRatePerMinute; set => SetProperty(ref _indoorTemperatureRatePerMinute, value); }
-    public double HumidityRatePerMinute { get => _humidityRatePerMinute; set => SetProperty(ref _humidityRatePerMinute, value); }
-    public double CO2RatePerMinute { get => _co2RatePerMinute; set => SetProperty(ref _co2RatePerMinute, value); }
-    public double NH3RatePerMinute { get => _nh3RatePerMinute; set => SetProperty(ref _nh3RatePerMinute, value); }
-    public double WindSpeedRatePerMinute { get => _windSpeedRatePerMinute; set => SetProperty(ref _windSpeedRatePerMinute, value); }
-    public double PressureRatePerMinute { get => _pressureRatePerMinute; set => SetProperty(ref _pressureRatePerMinute, value); }
-    public int? StepAfterSeconds { get => _stepAfterSeconds; set => SetProperty(ref _stepAfterSeconds, value); }
-    public double OutdoorTemperatureStepDelta { get => _outdoorTemperatureStepDelta; set => SetProperty(ref _outdoorTemperatureStepDelta, value); }
-    public double IndoorTemperatureStepDelta { get => _indoorTemperatureStepDelta; set => SetProperty(ref _indoorTemperatureStepDelta, value); }
-    public double HumidityStepDelta { get => _humidityStepDelta; set => SetProperty(ref _humidityStepDelta, value); }
-    public double CO2StepDelta { get => _co2StepDelta; set => SetProperty(ref _co2StepDelta, value); }
-    public double NH3StepDelta { get => _nh3StepDelta; set => SetProperty(ref _nh3StepDelta, value); }
-    public double WindSpeedStepDelta { get => _windSpeedStepDelta; set => SetProperty(ref _windSpeedStepDelta, value); }
-    public double PressureStepDelta { get => _pressureStepDelta; set => SetProperty(ref _pressureStepDelta, value); }
+    public double OutdoorTemperatureRatePerMinute { get => _outdoorTemperatureRatePerMinute; set => SetSignalProperty(ref _outdoorTemperatureRatePerMinute, value); }
+    public double IndoorTemperatureRatePerMinute { get => _indoorTemperatureRatePerMinute; set => SetSignalProperty(ref _indoorTemperatureRatePerMinute, value); }
+    public double HumidityRatePerMinute { get => _humidityRatePerMinute; set => SetSignalProperty(ref _humidityRatePerMinute, value); }
+    public double CO2RatePerMinute { get => _co2RatePerMinute; set => SetSignalProperty(ref _co2RatePerMinute, value); }
+    public double NH3RatePerMinute { get => _nh3RatePerMinute; set => SetSignalProperty(ref _nh3RatePerMinute, value); }
+    public double WindSpeedRatePerMinute { get => _windSpeedRatePerMinute; set => SetSignalProperty(ref _windSpeedRatePerMinute, value); }
+    public double PressureRatePerMinute { get => _pressureRatePerMinute; set => SetSignalProperty(ref _pressureRatePerMinute, value); }
+
+    public ObservableCollection<SimulationSignalEventItemViewModel> EventItems { get; } = [];
+
+    public string ContinuousSummary => BuildContinuousSummary();
+
+    public string DisturbanceSummary => BuildDisturbanceSummary();
+
+    public string PatternSummary => $"{ContinuousSummary} {DisturbanceSummary}".Trim();
 
     public void Load(EnvironmentSimulationSignalProfile profile)
+    {
+        LoadContinuous(profile);
+        LoadStageDisturbance(profile);
+    }
+
+    public void LoadContinuous(EnvironmentSimulationSignalProfile profile)
     {
         OutdoorTemperatureRatePerMinute = profile.OutdoorTemperatureRatePerMinute;
         IndoorTemperatureRatePerMinute = profile.IndoorTemperatureRatePerMinute;
@@ -1353,14 +1609,60 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
         NH3RatePerMinute = profile.NH3RatePerMinute;
         WindSpeedRatePerMinute = profile.WindSpeedRatePerMinute;
         PressureRatePerMinute = profile.PressureRatePerMinute;
-        StepAfterSeconds = profile.StepAfterSeconds;
-        OutdoorTemperatureStepDelta = profile.OutdoorTemperatureStepDelta;
-        IndoorTemperatureStepDelta = profile.IndoorTemperatureStepDelta;
-        HumidityStepDelta = profile.HumidityStepDelta;
-        CO2StepDelta = profile.CO2StepDelta;
-        NH3StepDelta = profile.NH3StepDelta;
-        WindSpeedStepDelta = profile.WindSpeedStepDelta;
-        PressureStepDelta = profile.PressureStepDelta;
+    }
+
+    public void LoadStageDisturbance(EnvironmentSimulationSignalProfile profile)
+    {
+        ClearStageDisturbance();
+
+        var events = profile.StepEvents.Count > 0
+            ? profile.StepEvents
+            : BuildLegacyEvents(profile);
+
+        foreach (var item in events)
+        {
+            AddEvent(new SimulationSignalEventItemViewModel(
+                item.AfterSeconds,
+                item.OutdoorTemperatureDelta,
+                item.IndoorTemperatureDelta,
+                item.HumidityDelta,
+                item.CO2Delta,
+                item.NH3Delta,
+                item.WindSpeedDelta,
+                item.PressureDelta));
+        }
+    }
+
+    public void ClearStageDisturbance()
+    {
+        foreach (var item in EventItems.ToList())
+        {
+            item.PropertyChanged -= EventItem_PropertyChanged;
+        }
+
+        EventItems.Clear();
+        RaiseEventSummariesChanged();
+    }
+
+    public void AddEvent()
+    {
+        var defaultSeconds = EventItems.Count == 0
+            ? 60
+            : EventItems.Max(item => item.AfterSeconds) + 30;
+        AddEvent(new SimulationSignalEventItemViewModel(defaultSeconds, 0, 0, 0, 0, 0, 0, 0));
+    }
+
+    public void RemoveEvent(Guid id)
+    {
+        var item = EventItems.FirstOrDefault(entry => entry.Id == id);
+        if (item is null)
+        {
+            return;
+        }
+
+        item.PropertyChanged -= EventItem_PropertyChanged;
+        EventItems.Remove(item);
+        RaiseEventSummariesChanged();
     }
 
     public EnvironmentSimulationSignalProfile ToSignalProfile() =>
@@ -1373,14 +1675,10 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
             NH3RatePerMinute = NH3RatePerMinute,
             WindSpeedRatePerMinute = WindSpeedRatePerMinute,
             PressureRatePerMinute = PressureRatePerMinute,
-            StepAfterSeconds = StepAfterSeconds,
-            OutdoorTemperatureStepDelta = OutdoorTemperatureStepDelta,
-            IndoorTemperatureStepDelta = IndoorTemperatureStepDelta,
-            HumidityStepDelta = HumidityStepDelta,
-            CO2StepDelta = CO2StepDelta,
-            NH3StepDelta = NH3StepDelta,
-            WindSpeedStepDelta = WindSpeedStepDelta,
-            PressureStepDelta = PressureStepDelta
+            StepEvents = EventItems
+                .OrderBy(item => item.AfterSeconds)
+                .Select(item => item.ToStepEvent())
+                .ToList()
         };
 
     public string BuildRateSummary()
@@ -1394,12 +1692,114 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
         Append(items, "NH3", NH3RatePerMinute, "ppm/min");
         Append(items, "风速", WindSpeedRatePerMinute, "m/s/min");
         Append(items, "静压", PressureRatePerMinute, "Pa/min");
-        AppendStep(items, StepAfterSeconds, "舍内温度", IndoorTemperatureStepDelta, "°C");
-        AppendStep(items, StepAfterSeconds, "湿度", HumidityStepDelta, "%");
-        AppendStep(items, StepAfterSeconds, "CO2", CO2StepDelta, "ppm");
-        AppendStep(items, StepAfterSeconds, "静压", PressureStepDelta, "Pa");
+        foreach (var item in EventItems.OrderBy(entry => entry.AfterSeconds))
+        {
+            AppendStep(items, item.AfterSeconds, "舍内温度", item.IndoorTemperatureDelta, "°C");
+            AppendStep(items, item.AfterSeconds, "湿度", item.HumidityDelta, "%");
+            AppendStep(items, item.AfterSeconds, "CO2", item.CO2Delta, "ppm");
+            AppendStep(items, item.AfterSeconds, "静压", item.PressureDelta, "Pa");
+        }
 
-        return items.Count == 0 ? "无动态漂移" : string.Join(" | ", items);
+        return items.Count == 0 ? "无连续漂移或阶段扰动" : string.Join(" | ", items);
+    }
+
+    private bool SetSignalProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+    {
+        if (!SetProperty(ref field, value, propertyName))
+        {
+            return false;
+        }
+
+        OnPropertyChanged(nameof(ContinuousSummary));
+        OnPropertyChanged(nameof(DisturbanceSummary));
+        OnPropertyChanged(nameof(PatternSummary));
+        return true;
+    }
+
+    private string BuildContinuousSummary()
+    {
+        var hasContinuousRise = IndoorTemperatureRatePerMinute > 0.01
+            || OutdoorTemperatureRatePerMinute > 0.01
+            || HumidityRatePerMinute > 0.01
+            || CO2RatePerMinute > 0.01;
+
+        if (hasContinuousRise)
+        {
+            return "趋势：当前处于持续抬升。";
+        }
+
+        var hasContinuousDrop = IndoorTemperatureRatePerMinute < -0.01
+            || OutdoorTemperatureRatePerMinute < -0.01
+            || HumidityRatePerMinute < -0.01
+            || CO2RatePerMinute < -0.01
+            || NH3RatePerMinute < -0.01
+            || WindSpeedRatePerMinute < -0.01
+            || PressureRatePerMinute < -0.01;
+
+        if (hasContinuousDrop)
+        {
+            return "趋势：当前处于持续回落。";
+        }
+
+        return "趋势：当前稳定。";
+    }
+
+    private string BuildDisturbanceSummary()
+    {
+        if (EventItems.Count == 0)
+        {
+            return "事件：未设置。";
+        }
+
+        return $"事件：已配置 {EventItems.Count} 条，最早 {EventItems.Min(item => item.AfterSeconds)}s，最晚 {EventItems.Max(item => item.AfterSeconds)}s。";
+    }
+
+    private void AddEvent(SimulationSignalEventItemViewModel item)
+    {
+        item.PropertyChanged += EventItem_PropertyChanged;
+        EventItems.Add(item);
+        RaiseEventSummariesChanged();
+    }
+
+    private void EventItem_PropertyChanged(object? sender, PropertyChangedEventArgs e) =>
+        RaiseEventSummariesChanged();
+
+    private void RaiseEventSummariesChanged()
+    {
+        OnPropertyChanged(nameof(EventItems));
+        OnPropertyChanged(nameof(DisturbanceSummary));
+        OnPropertyChanged(nameof(PatternSummary));
+    }
+
+    private static IReadOnlyList<EnvironmentSimulationStepEvent> BuildLegacyEvents(EnvironmentSimulationSignalProfile profile)
+    {
+        if (profile.StepAfterSeconds is null)
+        {
+            return Array.Empty<EnvironmentSimulationStepEvent>();
+        }
+
+        var item = new EnvironmentSimulationStepEvent
+        {
+            AfterSeconds = profile.StepAfterSeconds.Value,
+            OutdoorTemperatureDelta = profile.OutdoorTemperatureStepDelta,
+            IndoorTemperatureDelta = profile.IndoorTemperatureStepDelta,
+            HumidityDelta = profile.HumidityStepDelta,
+            CO2Delta = profile.CO2StepDelta,
+            NH3Delta = profile.NH3StepDelta,
+            WindSpeedDelta = profile.WindSpeedStepDelta,
+            PressureDelta = profile.PressureStepDelta
+        };
+
+        var hasAnyDelta =
+            Math.Abs(item.OutdoorTemperatureDelta) > double.Epsilon ||
+            Math.Abs(item.IndoorTemperatureDelta) > double.Epsilon ||
+            Math.Abs(item.HumidityDelta) > double.Epsilon ||
+            Math.Abs(item.CO2Delta) > double.Epsilon ||
+            Math.Abs(item.NH3Delta) > double.Epsilon ||
+            Math.Abs(item.WindSpeedDelta) > double.Epsilon ||
+            Math.Abs(item.PressureDelta) > double.Epsilon;
+
+        return hasAnyDelta ? [item] : Array.Empty<EnvironmentSimulationStepEvent>();
     }
 
     private static void Append(ICollection<string> target, string label, double value, string unit)
@@ -1412,14 +1812,14 @@ public sealed class SimulationSignalInputViewModel : ViewModelBase
         target.Add($"{label} {value:+0.###;-0.###;0} {unit}");
     }
 
-    private static void AppendStep(ICollection<string> target, int? stepAfterSeconds, string label, double value, string unit)
+    private static void AppendStep(ICollection<string> target, int stepAfterSeconds, string label, double value, string unit)
     {
-        if (stepAfterSeconds is null || Math.Abs(value) < double.Epsilon)
+        if (Math.Abs(value) < double.Epsilon)
         {
             return;
         }
 
-        target.Add($"{stepAfterSeconds.Value}s后 {label} {value:+0.###;-0.###;0} {unit}");
+        target.Add($"{stepAfterSeconds}s触发 {label} {value:+0.###;-0.###;0} {unit}");
     }
 }
 
@@ -1532,4 +1932,65 @@ public sealed record SimulationSignalPresetOption(
     string Title,
     string Description,
     Action<SimulationSignalInputViewModel> Apply);
+
+public sealed class SimulationSignalEventItemViewModel : ViewModelBase
+{
+    private int _afterSeconds;
+    private double _outdoorTemperatureDelta;
+    private double _indoorTemperatureDelta;
+    private double _humidityDelta;
+    private double _co2Delta;
+    private double _nh3Delta;
+    private double _windSpeedDelta;
+    private double _pressureDelta;
+
+    public SimulationSignalEventItemViewModel(
+        int afterSeconds,
+        double outdoorTemperatureDelta,
+        double indoorTemperatureDelta,
+        double humidityDelta,
+        double co2Delta,
+        double nh3Delta,
+        double windSpeedDelta,
+        double pressureDelta)
+    {
+        _afterSeconds = afterSeconds;
+        _outdoorTemperatureDelta = outdoorTemperatureDelta;
+        _indoorTemperatureDelta = indoorTemperatureDelta;
+        _humidityDelta = humidityDelta;
+        _co2Delta = co2Delta;
+        _nh3Delta = nh3Delta;
+        _windSpeedDelta = windSpeedDelta;
+        _pressureDelta = pressureDelta;
+    }
+
+    public Guid Id { get; } = Guid.NewGuid();
+
+    public int AfterSeconds
+    {
+        get => _afterSeconds;
+        set => SetProperty(ref _afterSeconds, Math.Max(0, value));
+    }
+
+    public double OutdoorTemperatureDelta { get => _outdoorTemperatureDelta; set => SetProperty(ref _outdoorTemperatureDelta, value); }
+    public double IndoorTemperatureDelta { get => _indoorTemperatureDelta; set => SetProperty(ref _indoorTemperatureDelta, value); }
+    public double HumidityDelta { get => _humidityDelta; set => SetProperty(ref _humidityDelta, value); }
+    public double CO2Delta { get => _co2Delta; set => SetProperty(ref _co2Delta, value); }
+    public double NH3Delta { get => _nh3Delta; set => SetProperty(ref _nh3Delta, value); }
+    public double WindSpeedDelta { get => _windSpeedDelta; set => SetProperty(ref _windSpeedDelta, value); }
+    public double PressureDelta { get => _pressureDelta; set => SetProperty(ref _pressureDelta, value); }
+
+    public EnvironmentSimulationStepEvent ToStepEvent() =>
+        new()
+        {
+            AfterSeconds = AfterSeconds,
+            OutdoorTemperatureDelta = OutdoorTemperatureDelta,
+            IndoorTemperatureDelta = IndoorTemperatureDelta,
+            HumidityDelta = HumidityDelta,
+            CO2Delta = CO2Delta,
+            NH3Delta = NH3Delta,
+            WindSpeedDelta = WindSpeedDelta,
+            PressureDelta = PressureDelta
+        };
+}
 

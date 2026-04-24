@@ -96,15 +96,6 @@ public class EnvironmentControlInput
         CurrentQuantity ?? configuration.Breeding.CurrentQuantity;
 }
 
-/// <summary>
-/// 旧的快照命名兼容层。
-/// 后续调用方应直接使用 <see cref="EnvironmentControlInput"/>。
-/// </summary>
-[Obsolete("Use EnvironmentControlInput instead.")]
-public sealed class EnvironmentControlSnapshot : EnvironmentControlInput
-{
-}
-
 public sealed class MiniVentilationTrendState
 {
     public int Direction { get; init; }
@@ -142,7 +133,7 @@ public sealed class EquipmentRunState
 
 /// <summary>
 /// 决策层需要的历史记忆。
-/// 与 Snapshot 分开建模，是因为很多渐变/趋势/冻结行为无法仅靠当前输入推导。
+/// 与当前输入分开建模，是因为很多渐变、趋势和冻结行为无法仅靠当前一拍输入推导。
 /// </summary>
 public sealed class VentilationControlState
 {
@@ -315,7 +306,4 @@ public sealed class VentilationPlanningResult
     public required VentilationPlan CandidatePlan { get; init; }
     public required VentilationPlan PublishedPlan { get; init; }
     public required VentilationControlState NextState { get; init; }
-
-    [Obsolete("Use Input instead.")]
-    public EnvironmentControlInput Snapshot => Input;
 }

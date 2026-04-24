@@ -38,9 +38,7 @@ public sealed class MainWindowViewModel : ViewModelBase
         FeedbackFilePath = feedbackFilePath;
         FeedbackText = feedbackDocument.Content;
         FeedbackStatus = $"反馈文件: {feedbackFilePath}";
-        EnvironmentInput = ScenarioInputViewModel.FromInput(EnvironmentControlInputFactory.CreateDefault(configuration));
         SimulationWorkbench = new SimulationWorkbenchViewModel(configuration);
-        ApplyDefaultTestOverrides(EnvironmentInput);
         SimulationWorkbench.ApplyDefaultTestOverrides();
         SimulationWorkbench.SimulationInput.PropertyChanged += OnSimulationInputPropertyChanged;
 
@@ -96,7 +94,6 @@ public sealed class MainWindowViewModel : ViewModelBase
         set => SetProperty(ref _feedbackText, value);
     }
 
-    public ScenarioInputViewModel EnvironmentInput { get; }
     public SimulationWorkbenchViewModel SimulationWorkbench { get; }
 
     public ObservableCollection<BusinessGroupViewModel> ParameterGroups { get; } = [];
@@ -134,14 +131,15 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     public void ResetScenario()
     {
-        EnvironmentInput.Load(EnvironmentControlInputFactory.CreateDefault(_configuration));
-        ApplyDefaultTestOverrides(EnvironmentInput);
+        SimulationWorkbench.SimulationInput.Load(EnvironmentControlInputFactory.CreateDefault(_configuration));
+        SimulationWorkbench.ApplyDefaultTestOverrides();
+        SimulationWorkbench.ApplyInput();
         RefreshComputation();
     }
 
     public void RefreshComputation()
     {
-        var input = EnvironmentInput.ToInput();
+        var input = SimulationWorkbench.SimulationInput.ToInput();
         var result = _computationService.Compute(_configuration, input);
 
         Summary =
@@ -169,11 +167,6 @@ public sealed class MainWindowViewModel : ViewModelBase
         Summary =
             $"数据库日龄 {_configuration.Breeding.DayAge}，测试日龄 {scenario.EffectiveDayAge(_configuration)}，" +
             $"数据库存栏 {_configuration.Breeding.CurrentQuantity}，测试存栏 {scenario.EffectiveCurrentQuantity(_configuration)}";
-    }
-
-    private static void ApplyDefaultTestOverrides(ScenarioInputViewModel input)
-    {
-        input.CurrentQuantity = 40000;
     }
 
     public void SaveFeedback()
@@ -1039,41 +1032,12 @@ public sealed class ScenarioInputViewModel : ViewModelBase
         set => Pressure = Math.Round(value, 1);
     }
 
-#pragma warning disable CS0618
-    public static ScenarioInputViewModel FromScenario(EnvironmentControlScenario scenario)
-    {
-        var viewModel = new ScenarioInputViewModel();
-        viewModel.Load(scenario);
-        return viewModel;
-    }
-#pragma warning restore CS0618
-
     public static ScenarioInputViewModel FromInput(EnvironmentControlInput input)
     {
         var viewModel = new ScenarioInputViewModel();
         viewModel.Load(input);
         return viewModel;
     }
-
-#pragma warning disable CS0618
-    public void Load(EnvironmentControlScenario scenario)
-    {
-        DayAge = scenario.OverrideDayAge;
-        CurrentQuantity = scenario.OverrideCurrentQuantity;
-        OutdoorTemperature = scenario.OutdoorTemperature;
-        IndoorAverageTemperature = scenario.IndoorAverageTemperature;
-        IndoorHumidity = scenario.IndoorHumidity;
-        CO2 = scenario.CO2;
-        NH3 = scenario.NH3;
-        WindSpeed = scenario.WindSpeed;
-        Pressure = scenario.Pressure;
-        IsDaytime = scenario.IsDaytime;
-        HeatingActive = scenario.HeatingActive;
-        AllowDehumidification = scenario.AllowDehumidification;
-        AllowLongitudinalVentilation = scenario.AllowLongitudinalVentilation;
-        WetCurtainActive = scenario.WetCurtainActive;
-    }
-#pragma warning restore CS0618
 
     public void Load(EnvironmentControlInput input)
     {
@@ -1092,27 +1056,6 @@ public sealed class ScenarioInputViewModel : ViewModelBase
         AllowLongitudinalVentilation = input.AllowLongitudinalVentilation;
         WetCurtainActive = input.WetCurtainActive;
     }
-
-#pragma warning disable CS0618
-    public EnvironmentControlScenario ToScenario() =>
-        new()
-        {
-            OverrideDayAge = DayAge,
-            OverrideCurrentQuantity = CurrentQuantity,
-            OutdoorTemperature = OutdoorTemperature,
-            IndoorAverageTemperature = IndoorAverageTemperature,
-            IndoorHumidity = IndoorHumidity,
-            CO2 = CO2,
-            NH3 = NH3,
-            WindSpeed = WindSpeed,
-            Pressure = Pressure,
-            IsDaytime = IsDaytime,
-            HeatingActive = HeatingActive,
-            AllowDehumidification = AllowDehumidification,
-            AllowLongitudinalVentilation = AllowLongitudinalVentilation,
-            WetCurtainActive = WetCurtainActive
-        };
-#pragma warning restore CS0618
 
     public EnvironmentControlInput ToInput(DateTimeOffset? timestamp = null) =>
         new()
