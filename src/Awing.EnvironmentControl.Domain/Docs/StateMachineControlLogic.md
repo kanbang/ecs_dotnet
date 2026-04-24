@@ -187,6 +187,9 @@
 - 纵向模式一般表现为整周期运行
 - 过渡/最小通风会把固定风机拆成常开、循环、交替三类分别计算
 
+此外，`StateMachineDecisionEngine` 会在进入“状态机解释”之前，先根据 `CurrentMode`、`CurrentLevel` 以及 `PreviousFinalDemandAirVolume` 计算 `ExecutionPhase`（增风 / 减风 / 保持 / 稳定）。
+也就是说，`ExecutionPhase` 是决策引擎先算出的运行语义，后面的 `VentilationStateMachine` 只负责在已有决策结果的基础上做解释，不单独决定 `ExecutionPhase`。
+
 ### 4.5 状态机解释
 
 由 `VentilationStateMachine.Evaluate` 完成。
@@ -297,6 +300,11 @@
 
 这正对应你前面提出的“周期内动态提高/降低通风量”的业务目标。
 
+- 当前周期的 `FanOpenDurationSeconds` 大于 0
+- 新旧 `PlannedAirVolume` 差值必须 >= 1，否则认为没有实质调整需要
+
+换句话说，“可调整的固定风机结构”在实际代码里还包含两个更具体的门槛：当前周期确实还有可改写的开机时长，并且新旧计划风量差异足够大。
+
 ### 8.2 为什么状态机和周期内调整要分开
 
 因为两者回答的问题不同：
@@ -383,8 +391,3 @@
 - 再由状态机做渐进落地和解释
 - 再由规划层生成命令时间轴
 - 最后由合并层决定当前周期和未来周期如何平滑发布
-
-如果后续要继续整理设计，最值得继续拆分的方向通常有两个：
-
-- 把 `StateMachineRuleServices` 继续拆成更小的业务规则对象
-- 把 `PlanMergeService` 的“计划合并”和“活动周期调整”拆成两个职责更单一的服务

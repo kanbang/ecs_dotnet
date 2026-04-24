@@ -56,6 +56,16 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="FontSize" Value="11" />
     </Style>
+    <Style Selector="Button.scenario-chip">
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Background" Value="#E3EEF7" />
+      <Setter Property="Foreground" Value="#1F3A56" />
+      <Setter Property="BorderBrush" Value="#AFC5D8" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+    </Style>
     <Style Selector="Button.drift-chip">
       <Setter Property="Background" Value="#EEF4F8" />
       <Setter Property="Foreground" Value="#29465F" />
@@ -122,12 +132,8 @@
                           </ItemsControl.ItemsPanel>
                           <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:SimulationQuickScenarioOption">
-                              <Button Margin="0,0,8,8"
-                                      Padding="12,6"
-                                      Background="#E3EEF7"
-                                      Foreground="#1F3A56"
-                                      BorderBrush="#AFC5D8"
-                                      BorderThickness="1"
+                              <Button Margin="0,0,4,4"
+                                      Classes="scenario-chip"
                                       Content="{Binding Title}"
                                       Tag="{Binding Key}"
                                       ToolTip.Tip="{Binding Description}"
@@ -165,7 +171,7 @@
                       <StackPanel Spacing="8">
                         <Grid ColumnDefinitions="110,*,72" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4">
                           <TextBlock Grid.Row="0" VerticalAlignment="Center" Foreground="#35516B" Text="日龄" />
-                          <Slider Grid.Row="0" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="1" Maximum="90" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SimulationInput.DayAgeValue}" />
+                          <Slider Grid.Row="0" Grid.Column="1" MinHeight="32" VerticalAlignment="Center" Minimum="1" Maximum="1000" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SimulationInput.DayAgeValue}" />
                           <TextBox Grid.Row="0" Grid.Column="2" Height="28" VerticalContentAlignment="Center" Text="{Binding SimulationInput.DayAge}" Background="#FFFFFF" />
 
                           <TextBlock Grid.Row="1" VerticalAlignment="Center" Foreground="#35516B" Text="存栏" />

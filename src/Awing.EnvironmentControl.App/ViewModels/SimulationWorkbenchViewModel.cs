@@ -585,6 +585,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     public void ApplyDefaultTestOverrides()
     {
         SimulationInput.CurrentQuantity = 40000;
+        SimulationInput.AllowLongitudinalVentilation = true;
     }
 
     public void ApplyQuickScenario(string key)
