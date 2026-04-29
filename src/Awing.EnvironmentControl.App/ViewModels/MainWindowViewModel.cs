@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Reflection;
 using Awing.EnvironmentControl.App.Services;
+using Awing.EnvironmentControl.Domain.Analysis;
 using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 using Awing.EnvironmentControl.Infrastructure;

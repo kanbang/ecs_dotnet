@@ -55,7 +55,7 @@ public sealed class CyclePlanner
                 IsFrozen = false,
                 Mode = decision.Mode,
                 Level = decision.TargetLevel,
-                TargetAirVolume = decision.FinalDemandAirVolume ?? 0,
+                TargetAirVolume = decision.SelectedDemandAirVolume ?? 0,
                 PlannedAirVolume = decision.ExecutionTarget.PlannedAirVolume,
                 VariableFanFrequency = decision.ExecutionTarget.VariableFanFrequency,
                 FanOpenDurationSeconds = decision.ExecutionTarget.FanOpenDurationSeconds,
@@ -71,7 +71,7 @@ public sealed class CyclePlanner
             startTime = cycleEnd;
             currentAirInletOpening = decision.ExecutionTarget.AirInletOpeningPercent;
             currentVariableFrequency = decision.ExecutionTarget.VariableFanFrequency;
-            currentAlternateSlot = UpdateAlternateSlot(currentAlternateSlot, decision.ExecutionTarget);
+            currentAlternateSlot = AlternateSlotPlanner.Advance(currentAlternateSlot, decision.ExecutionTarget);
         }
 
         return new VentilationPlan
@@ -342,21 +342,6 @@ public sealed class CyclePlanner
             CycleId = cycleId,
             CycleSequence = cycleSequence
         });
-    }
-
-    /// <summary>
-    /// 周期结束后推进交替槽位。
-    /// 用于让下一周期轮到另一批交替风机运行。
-    /// </summary>
-    private static int UpdateAlternateSlot(int currentAlternateSlot, VentilationExecutionTarget target)
-    {
-        var alternateFanCount = target.TransitionalLevel?.FanUnitList.Count(fan => fan.OperationMode == FanOperationMode.Alternately) ?? 0;
-        if (alternateFanCount == 0 || target.AlternateRunCount <= 0)
-        {
-            return currentAlternateSlot;
-        }
-
-        return (currentAlternateSlot + target.AlternateRunCount) % alternateFanCount;
     }
 
     /// <summary>

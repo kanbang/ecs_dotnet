@@ -129,13 +129,14 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
 
     /// <summary>
     /// Tick 线程主循环。
-    /// 每一拍执行：输入采集 -> 统一控制服务 Tick -> 更新命令时间线 -> 触发 TickCompleted。
+    /// 每一拍执行：输入采集 -> 统一控制服务 Tick -> 发布新的计划快照 -> 触发 TickCompleted。
+    /// 它不直接改写调度器游标，避免与 Dispatch 线程并发覆盖调度状态。
     /// </summary>
     private void RunTickLoop()
     {
         try
         {
-            while (TryGetSnapshot(out var snapshot))
+            while (TryGetTickSnapshot(out var snapshot))
             {
                 if (snapshot.CancellationToken.IsCancellationRequested)
                 {
@@ -154,10 +155,8 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
                     snapshot.Configuration,
                     input,
                     snapshot.ControllerState,
+                    snapshot.ExecutionSnapshot,
                     snapshot.Options.ToPlannerOptions());
-                var scheduleState = snapshot.ScheduleState.Commands.Count == 0
-                    ? _scheduler.Initialize(tick.PlannedCycles, now)
-                    : _scheduler.UpdatePlan(snapshot.ScheduleState, tick.PlannedCycles, now).NextState;
 
                 lock (_syncRoot)
                 {
@@ -167,7 +166,8 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
                     }
 
                     _context.ControllerState = tick.StateAfter;
-                    _context.ScheduleState = scheduleState;
+                    _context.PendingPublishedCycles = tick.PlannedCycles;
+                    _context.PendingPlanRevision = tick.StateAfter.CurrentPlanRevision;
                     _context.NextTickAt = snapshot.NextTickAt.Add(snapshot.Options.TickInterval);
                 }
 
@@ -183,24 +183,65 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
 
     /// <summary>
     /// Dispatch 线程主循环。
-    /// 它不重算计划，只按真实时钟推进调度器，并把到点命令通过事件抛给调用方。
+    /// 它独占控制命令调度状态：
+    /// 1. 吸收 Tick 线程发布的新计划
+    /// 2. 基于最新已应用计划推进显式命令状态
+    /// 执行线程是唯一消费者：它把命令从 Planned 推进到 Dispatched，
+    /// 不再依赖数组游标表达消费进度。
     /// </summary>
     private void RunDispatchLoop()
     {
         try
         {
-            while (TryGetSnapshot(out var snapshot))
+            while (TryGetDispatchSnapshot(out var snapshot))
             {
                 if (snapshot.CancellationToken.IsCancellationRequested)
                 {
                     return;
                 }
 
-                if (snapshot.ScheduleState.Commands.Count > 0)
+                var scheduleState = snapshot.ScheduleState;
+                if (snapshot.PendingPlanRevision > snapshot.AppliedPlanRevision)
+                {
+                    var rebuildAt = DateTimeOffset.Now;
+                    var update = _scheduler.UpdatePlan(
+                        scheduleState,
+                        snapshot.PendingPublishedCycles,
+                        rebuildAt,
+                        CommandCatchUpMode.DispatchDueCommands);
+                    scheduleState = update.NextState;
+
+                    lock (_syncRoot)
+                    {
+                        if (_context is null)
+                        {
+                            return;
+                        }
+
+                        if (_context.AppliedPlanRevision == snapshot.AppliedPlanRevision
+                            && _context.PendingPlanRevision == snapshot.PendingPlanRevision)
+                        {
+                            _context.ScheduleState = scheduleState;
+                            _context.AppliedPlanRevision = snapshot.PendingPlanRevision;
+                        }
+                        else
+                        {
+                            continue;
+                        }
+                    }
+
+                    if (update.DueCommands.Count > 0)
+                    {
+                        CommandsDispatched?.Invoke(update.DueCommands);
+                    }
+                }
+
+                if (scheduleState.Commands.Count > 0)
                 {
                     var now = DateTimeOffset.Now;
-                    var dispatch = _scheduler.AdvanceTo(snapshot.ScheduleState, now);
-                    if (dispatch.NextState.NextCommandIndex != snapshot.ScheduleState.NextCommandIndex)
+                    var dispatch = _scheduler.AdvanceTo(scheduleState, now);
+                    if (!string.Equals(dispatch.NextState.PlanFingerprint, scheduleState.PlanFingerprint, StringComparison.Ordinal)
+                        || dispatch.DueCommands.Count > 0)
                     {
                         lock (_syncRoot)
                         {
@@ -211,6 +252,8 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
 
                             _context.ScheduleState = dispatch.NextState;
                         }
+
+                        scheduleState = dispatch.NextState;
                     }
 
                     if (dispatch.DueCommands.Count > 0)
@@ -230,10 +273,11 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
     }
 
     /// <summary>
-    /// 读取一份当前运行快照。
-    /// 这里会复制运行所需状态，避免后台线程长时间持锁执行重逻辑。
+    /// 读取 Tick 线程需要的运行快照。
+    /// Tick 快照只包含控制计算真正需要的状态，不包含调度器游标，
+    /// 从而避免 Tick 线程基于旧游标重新覆盖 Dispatch 线程的推进结果。
     /// </summary>
-    private bool TryGetSnapshot(out RunnerSnapshot snapshot)
+    private bool TryGetTickSnapshot(out TickSnapshot snapshot)
     {
         lock (_syncRoot)
         {
@@ -243,13 +287,41 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
                 return false;
             }
 
-            snapshot = new RunnerSnapshot(
+            snapshot = new TickSnapshot(
                 _context.Configuration,
                 _context.InputSource,
                 _context.Options,
                 _context.ControllerState,
-                _context.ScheduleState,
+                new ControlCommandExecutionSnapshot
+                {
+                    Commands = _context.ScheduleState.Commands
+                },
                 _context.NextTickAt,
+                _cancellation.Token);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 读取 Dispatch 线程需要的运行快照。
+    /// Dispatch 线程是调度状态的唯一写入者；Tick 线程只能发布 pending plan。
+    /// </summary>
+    private bool TryGetDispatchSnapshot(out DispatchSnapshot snapshot)
+    {
+        lock (_syncRoot)
+        {
+            if (_context is null || _cancellation is null)
+            {
+                snapshot = default;
+                return false;
+            }
+
+            snapshot = new DispatchSnapshot(
+                _context.Options,
+                _context.ScheduleState,
+                _context.AppliedPlanRevision,
+                _context.PendingPlanRevision,
+                _context.PendingPublishedCycles,
                 _cancellation.Token);
             return true;
         }
@@ -274,15 +346,29 @@ public sealed class EnvironmentControlRunner : IEnvironmentControlRunner, IDispo
 
         public ControlCommandScheduleState ScheduleState { get; set; } = ControlCommandScheduleState.Empty;
 
+        public int AppliedPlanRevision { get; set; }
+
+        public int PendingPlanRevision { get; set; }
+
+        public IReadOnlyList<VentilationCyclePlan> PendingPublishedCycles { get; set; } = Array.Empty<VentilationCyclePlan>();
+
         public DateTimeOffset NextTickAt { get; set; } = DateTimeOffset.Now;
     }
 
-    private readonly record struct RunnerSnapshot(
+    private readonly record struct TickSnapshot(
         EnvironmentControlConfiguration Configuration,
         IEnvironmentControlInputSource InputSource,
         EnvironmentControlRunnerOptions Options,
         EnvironmentControlState ControllerState,
-        ControlCommandScheduleState ScheduleState,
+        ControlCommandExecutionSnapshot ExecutionSnapshot,
         DateTimeOffset NextTickAt,
+        CancellationToken CancellationToken);
+
+    private readonly record struct DispatchSnapshot(
+        EnvironmentControlRunnerOptions Options,
+        ControlCommandScheduleState ScheduleState,
+        int AppliedPlanRevision,
+        int PendingPlanRevision,
+        IReadOnlyList<VentilationCyclePlan> PendingPublishedCycles,
         CancellationToken CancellationToken);
 }

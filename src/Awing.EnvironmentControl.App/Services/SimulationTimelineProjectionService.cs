@@ -122,8 +122,8 @@ public sealed class SimulationTimelineProjectionService
         IReadOnlyList<VentilationCyclePlan> cycles)
     {
         var demandHistory = history
-            .Where(item => item.DemandAirVolume is not null)
-            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.DemandAirVolume!.Value))
+            .Where(item => item.SelectedDemandAirVolume is not null)
+            .Select(item => new DateTimePoint(item.Timestamp.LocalDateTime, item.SelectedDemandAirVolume!.Value))
             .ToArray();
 
         var plannedHistory = history
@@ -196,8 +196,8 @@ public sealed class SimulationTimelineProjectionService
         IReadOnlyList<VentilationCyclePlan> cycles)
     {
         var demandHistory = history
-            .Where(item => item.DemandAirVolume is not null)
-            .Select(item => item.DemandAirVolume!.Value);
+            .Where(item => item.SelectedDemandAirVolume is not null)
+            .Select(item => item.SelectedDemandAirVolume!.Value);
         var plannedHistory = history
             .Where(item => item.PlannedAirVolume is not null)
             .Select(item => item.PlannedAirVolume!.Value);
@@ -215,8 +215,8 @@ public sealed class SimulationTimelineProjectionService
     private static IReadOnlyList<SimulationTimelinePoint> BuildAirVolumeDemandPoints(
         IReadOnlyList<EnvironmentControlTickResult> history) =>
         history
-            .Where(item => item.DemandAirVolume is not null)
-            .Select(item => new SimulationTimelinePoint(item.Timestamp.LocalDateTime, item.DemandAirVolume!.Value))
+            .Where(item => item.SelectedDemandAirVolume is not null)
+            .Select(item => new SimulationTimelinePoint(item.Timestamp.LocalDateTime, item.SelectedDemandAirVolume!.Value))
             .ToList();
 
     private static IReadOnlyList<SimulationTimelinePoint> BuildAirVolumeExecutedPoints(

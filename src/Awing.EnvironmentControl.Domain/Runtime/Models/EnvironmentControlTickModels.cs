@@ -45,7 +45,8 @@ public sealed class EnvironmentControlState
     public DateTimeOffset? CurrentCycleStartTime { get; init; }
     public DateTimeOffset? CurrentCycleEndTime { get; init; }
     public TimeSpan FreezeLeadTime { get; init; } = TimeSpan.FromSeconds(15);
-    public double? PreviousFinalDemandAirVolume { get; init; }
+    public double? PreviousDemandAirVolume { get; init; }
+    public double? PreviousExecutedAirVolume { get; init; }
     public double? PreviousIndoorAverageTemperature { get; init; }
     public double CurrentAirInletOpeningPercent { get; init; }
     public int CurrentVariableFanFrequency { get; init; }
@@ -70,7 +71,7 @@ public sealed class EnvironmentControlState
 /// <summary>
 /// 一次 Tick 的完整输出快照。
 /// 审阅时建议优先看：
-/// StateBefore/StateAfter、DesiredMode/Mode、DemandAirVolume/PlannedAirVolume、PlannedCycles、Events。
+/// StateBefore/StateAfter、DesiredMode/Mode、SelectedDemandAirVolume/ExecutedAirVolume、PlannedCycles、Events。
 /// </summary>
 public sealed class EnvironmentControlTickResult
 {
@@ -84,7 +85,10 @@ public sealed class EnvironmentControlTickResult
     public string? Level { get; init; }
     public string? RequestedLevel { get; init; }
     public required VentilationExecutionPhase ExecutionPhase { get; init; }
-    public double? DemandAirVolume { get; init; }
+    public double? RawDemandAirVolume { get; init; }
+    public double? ConstrainedDemandAirVolume { get; init; }
+    public double? SelectedDemandAirVolume { get; init; }
+    public double? ExecutedAirVolume { get; init; }
     public double? PlannedAirVolume { get; init; }
     public VentilationCyclePlan? CurrentCycle { get; init; }
     public IReadOnlyList<VentilationCyclePlan> PlannedCycles { get; init; } = Array.Empty<VentilationCyclePlan>();

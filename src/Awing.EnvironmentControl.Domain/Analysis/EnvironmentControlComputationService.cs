@@ -1,5 +1,4 @@
 ﻿using System.Collections;
-using System.Globalization;
 using Awing.EnvironmentControl.Domain.Decisions.Shared;
 using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Controllers;
@@ -249,7 +248,7 @@ public sealed class EnvironmentControlComputationService
             baseAirVolumeAnalysis,
             gasAnalysis,
             dehumidificationAnalysis,
-            decision.FinalDemandAirVolume,
+            decision.SelectedDemandAirVolume,
             longitudinalExitAnalysis,
             pressureAnalysis);
     }
@@ -500,11 +499,11 @@ public sealed class EnvironmentControlComputationService
         bool gasCorrectionTriggered,
         double? baseAirVolume)
     {
-        var dehumidificationDayAgeActive = IsDayAgeInRange(
+        var dehumidificationDayAgeActive = VentilationCurveResolver.IsDayAgeInRange(
             dayAge,
             ventilation.Dehumidification.StartDayAge,
             ventilation.Dehumidification.StopDayAge);
-        var dehumidificationTimeActive = IsTimeWindowActive(
+        var dehumidificationTimeActive = VentilationCurveResolver.IsTimeWindowActive(
             ventilation.Dehumidification.StartTime,
             ventilation.Dehumidification.StopTime,
             currentClockTime);
@@ -633,16 +632,16 @@ public sealed class EnvironmentControlComputationService
         EnvironmentControlInput snapshot,
         ComputationAnalysisSnapshot analysis) =>
     [
-        CreateDescriptor("matched.temperatureCurve", "曲线命中", "温度曲线解析结构", analysis.CurveMatch.ActiveTemperature, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeTemperatureCurve", nameof(SelectByDayAge)),
-        CreateDescriptor("matched.weatherCurve", "曲线命中", "环境曲线解析结构", analysis.CurveMatch.ActiveWeather, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeWeatherCurve", nameof(SelectByDayAge)),
-        CreateDescriptor("matched.ventilationCurve", "曲线命中", "通风曲线解析结构", analysis.CurveMatch.ActiveVentilation, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeVentilationCurve", nameof(SelectByDayAge)),
+        CreateDescriptor("matched.temperatureCurve", "曲线命中", "温度曲线解析结构", analysis.CurveMatch.ActiveTemperature, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeTemperatureCurve", nameof(VentilationCurveResolver.SelectByDayAge)),
+        CreateDescriptor("matched.weatherCurve", "曲线命中", "环境曲线解析结构", analysis.CurveMatch.ActiveWeather, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeWeatherCurve", nameof(VentilationCurveResolver.SelectByDayAge)),
+        CreateDescriptor("matched.ventilationCurve", "曲线命中", "通风曲线解析结构", analysis.CurveMatch.ActiveVentilation, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeVentilationCurve", nameof(VentilationCurveResolver.SelectByDayAge)),
         CreateDescriptor("matched.respiratoryCurve", "曲线命中", "呼吸量日龄曲线解析结果", new
         {
             DayAge = analysis.CurveMatch.ActiveRespiratoryCurve?.DayAge,
             OutdoorTemp = snapshot.OutdoorTemp,
             TargetValue = analysis.CurveMatch.ActiveRespiratoryPoint?.TargetValue
         }, null, "呼吸量解析依赖日龄与室外温度；当前展示本次计算真正使用的日龄、室外温度与目标呼吸量", "DayAgeRespiratoryCapacityCurve + Scenario.OutdoorTemperature", nameof(ResolveRespiratoryPoint)),
-        CreateDescriptor("matched.weightCurve", "曲线命中", "体重曲线解析结构", analysis.CurveMatch.ActiveWeight, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeWeightCurve", nameof(SelectByDayAge)),
+        CreateDescriptor("matched.weightCurve", "曲线命中", "体重曲线解析结构", analysis.CurveMatch.ActiveWeight, null, "默认按日龄线性插值；若无法插值则按最近日龄兜底", "DayAgeWeightCurve", nameof(VentilationCurveResolver.SelectByDayAge)),
         CreateDescriptor("intermediate.weight", "中间变量", "命中单只体重", analysis.ResolvedInput.Weight, "kg", "ActiveWeightCurve.Weight", "DayAgeWeightCurve", nameof(Compute)),
         CreateDescriptor("intermediate.totalLiveWeight", "中间变量", "总活体重量", analysis.ResolvedInput.TotalLiveWeight, "kg", "CurrentQuantity * Weight", "Scenario + DayAgeWeightCurve", nameof(Compute)),
         CreateDescriptor("intermediate.respiratoryTarget", "中间变量", "呼吸量目标值", analysis.ResolvedInput.RespiratoryTarget, "m3/h/kg", "使用 dayAge + outdoorTemperature 共同解析，取 ActiveRespiratoryPoint.TargetValue", "DayAgeRespiratoryCapacityCurve + List + Scenario.OutdoorTemperature", nameof(ResolveRespiratoryPoint)),
@@ -721,15 +720,15 @@ public sealed class EnvironmentControlComputationService
         EnvironmentControlInput snapshot,
         ComputationAnalysisSnapshot analysis) =>
     [
-        CreateDescriptor("gas.co2.ruleDayAgeActive", "GasCorrection", "CO2 rule day-age active", analysis.Gas.Co2RuleDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "GasRuleConfiguration + current day-age", nameof(IsDayAgeInRange)),
-        CreateDescriptor("gas.co2.ruleTimeActive", "GasCorrection", "CO2 rule time active", analysis.Gas.Co2RuleTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "GasRuleConfiguration + snapshot timestamp", nameof(IsTimeWindowActive)),
+        CreateDescriptor("gas.co2.ruleDayAgeActive", "GasCorrection", "CO2 rule day-age active", analysis.Gas.Co2RuleDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "GasRuleConfiguration + current day-age", nameof(VentilationCurveResolver.IsDayAgeInRange)),
+        CreateDescriptor("gas.co2.ruleTimeActive", "GasCorrection", "CO2 rule time active", analysis.Gas.Co2RuleTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "GasRuleConfiguration + snapshot timestamp", nameof(VentilationCurveResolver.IsTimeWindowActive)),
         CreateDescriptor("gas.co2.upperLimit", "GasCorrection", "CO2 upper limit", analysis.Gas.Co2UpperLimit, "ppm", "ResolvedCO2UpperLimit + UpperLimitDeviation", "DayAgeWeatherCurve + GasRuleConfiguration", nameof(Compute)),
         CreateDescriptor("gas.co2.lowerLimit", "GasCorrection", "CO2 lower limit", analysis.Gas.Co2LowerLimit, "ppm", "ResolvedCO2LowerLimit + LowerLimitDeviation", "DayAgeWeatherCurve + GasRuleConfiguration", nameof(Compute)),
         CreateDescriptor("gas.co2.highTriggered", "GasCorrection", "CO2 high triggered", analysis.Gas.Co2HighTriggered, null, "CO2 > CO2UpperLimit", "Scenario + gas rule + weather curve", nameof(Compute)),
         CreateDescriptor("gas.co2.lowTriggered", "GasCorrection", "CO2 low triggered", analysis.Gas.Co2LowTriggered, null, "CO2 < CO2LowerLimit && mode != LongitudinalVentilation", "Scenario + gas rule + weather curve + mode", nameof(Compute)),
         CreateDescriptor("gas.co2.correctedAirVolume", "GasCorrection", "CO2 corrected air volume", analysis.Gas.Co2AdjustedAirVolume, "m3/h", "base air volume * (1 +/- ratio)", "base air volume + CO2 gas rule", nameof(ResolveGasAdjustedAirVolume)),
-        CreateDescriptor("gas.nh3.ruleDayAgeActive", "GasCorrection", "NH3 rule day-age active", analysis.Gas.Nh3RuleDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "GasRuleConfiguration + current day-age", nameof(IsDayAgeInRange)),
-        CreateDescriptor("gas.nh3.ruleTimeActive", "GasCorrection", "NH3 rule time active", analysis.Gas.Nh3RuleTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "GasRuleConfiguration + snapshot timestamp", nameof(IsTimeWindowActive)),
+        CreateDescriptor("gas.nh3.ruleDayAgeActive", "GasCorrection", "NH3 rule day-age active", analysis.Gas.Nh3RuleDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "GasRuleConfiguration + current day-age", nameof(VentilationCurveResolver.IsDayAgeInRange)),
+        CreateDescriptor("gas.nh3.ruleTimeActive", "GasCorrection", "NH3 rule time active", analysis.Gas.Nh3RuleTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "GasRuleConfiguration + snapshot timestamp", nameof(VentilationCurveResolver.IsTimeWindowActive)),
         CreateDescriptor("gas.nh3.upperLimit", "GasCorrection", "NH3 upper limit", analysis.Gas.Nh3UpperLimit, "ppm", "ResolvedNH3UpperLimit + UpperLimitDeviation", "DayAgeWeatherCurve + GasRuleConfiguration", nameof(Compute)),
         CreateDescriptor("gas.nh3.highTriggered", "GasCorrection", "NH3 high triggered", analysis.Gas.Nh3HighTriggered, null, "NH3 > NH3UpperLimit", "Scenario + gas rule + weather curve", nameof(Compute)),
         CreateDescriptor("gas.nh3.correctedAirVolume", "GasCorrection", "NH3 corrected air volume", analysis.Gas.Nh3AdjustedAirVolume, "m3/h", "base air volume * (1 + ratio)", "base air volume + NH3 gas rule", nameof(ResolveGasAdjustedAirVolume)),
@@ -742,8 +741,8 @@ public sealed class EnvironmentControlComputationService
         EnvironmentControlInput snapshot,
         ComputationAnalysisSnapshot analysis) =>
     [
-        CreateDescriptor("dehumidification.dayAgeActive", "Dehumidification", "Dehumidification day-age active", analysis.Dehumidification.DehumidificationDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "DehumidificationConfig + current day-age", nameof(IsDayAgeInRange)),
-        CreateDescriptor("dehumidification.timeActive", "Dehumidification", "Dehumidification time active", analysis.Dehumidification.DehumidificationTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "DehumidificationConfig + snapshot timestamp", nameof(IsTimeWindowActive)),
+        CreateDescriptor("dehumidification.dayAgeActive", "Dehumidification", "Dehumidification day-age active", analysis.Dehumidification.DehumidificationDayAgeActive, null, "StartDayAge <= DayAge <= StopDayAge", "DehumidificationConfig + current day-age", nameof(VentilationCurveResolver.IsDayAgeInRange)),
+        CreateDescriptor("dehumidification.timeActive", "Dehumidification", "Dehumidification time active", analysis.Dehumidification.DehumidificationTimeActive, null, "StartTime <= snapshot.Timestamp.TimeOfDay <= StopTime", "DehumidificationConfig + snapshot timestamp", nameof(VentilationCurveResolver.IsTimeWindowActive)),
         CreateDescriptor("dehumidification.humidityTriggered", "Dehumidification", "Humidity threshold triggered", analysis.Dehumidification.DehumidificationHumidityTriggered, null, "HumidityDeviation >= StartDisposeHumidityDeviation", "Scenario + weather curve + dehumidification config", nameof(Compute)),
         CreateDescriptor("dehumidification.blockedByWetCurtain", "Dehumidification", "Blocked by wet curtain", analysis.Dehumidification.DehumidificationBlockedByWetCurtain, null, "WHStopDisposeHumidity && WetCurtainActive", "Scenario + DehumidificationConfig", nameof(Compute)),
         CreateDescriptor("dehumidification.blockedByHeating", "Dehumidification", "Blocked by heating", analysis.Dehumidification.DehumidificationBlockedByHeating, null, "UnderHeatStopDisposeHumidity && HeatingActive", "Scenario + DehumidificationConfig", nameof(Compute)),
@@ -791,6 +790,7 @@ public sealed class EnvironmentControlComputationService
             input,
             VentilationControlState.Empty,
             currentPlan: null,
+            executionSnapshot: null,
             options);
 
         return new ControlTruth(
@@ -973,105 +973,6 @@ public sealed class EnvironmentControlComputationService
             || actualType == typeof(Guid);
     }
 
-    private static DayAgeTemperatureCurveEntry InterpolateTemperatureCurve(
-        DayAgeTemperatureCurveEntry lower,
-        DayAgeTemperatureCurveEntry upper,
-        double ratio) =>
-        new()
-        {
-            DayAge = InterpolateDayAge(lower.DayAge, upper.DayAge, ratio),
-            TargetTemperature = InterpolateDouble(lower.TargetTemperature, upper.TargetTemperature, ratio),
-            ComfortTemperatureDeviation = InterpolateDouble(lower.ComfortTemperatureDeviation, upper.ComfortTemperatureDeviation, ratio),
-            LowAlarmTemperatureDeviation = InterpolateDouble(lower.LowAlarmTemperatureDeviation, upper.LowAlarmTemperatureDeviation, ratio),
-            UpperAlarmTemperatureDeviation = InterpolateDouble(lower.UpperAlarmTemperatureDeviation, upper.UpperAlarmTemperatureDeviation, ratio),
-            LongUpperAlarmTemperatureDeviation = InterpolateDouble(lower.LongUpperAlarmTemperatureDeviation, upper.LongUpperAlarmTemperatureDeviation, ratio),
-            StartHeatingTemperatureDeviation = InterpolateDouble(lower.StartHeatingTemperatureDeviation, upper.StartHeatingTemperatureDeviation, ratio),
-            StartLongWindTemperatureDeviation = InterpolateDouble(lower.StartLongWindTemperatureDeviation, upper.StartLongWindTemperatureDeviation, ratio),
-            StartRefrigerationTemperatureDeviation = InterpolateDouble(lower.StartRefrigerationTemperatureDeviation, upper.StartRefrigerationTemperatureDeviation, ratio)
-        };
-
-    private static DayAgeWeatherCurveEntry InterpolateWeatherCurve(
-        DayAgeWeatherCurveEntry lower,
-        DayAgeWeatherCurveEntry upper,
-        double ratio) =>
-        new()
-        {
-            DayAge = InterpolateDayAge(lower.DayAge, upper.DayAge, ratio),
-            HumidityHeatCompCoefficient = InterpolateDouble(lower.HumidityHeatCompCoefficient, upper.HumidityHeatCompCoefficient, ratio),
-            AirCoolingCompCoefficient = InterpolateDouble(lower.AirCoolingCompCoefficient, upper.AirCoolingCompCoefficient, ratio),
-            CO2UpperLimit = InterpolateInt(lower.CO2UpperLimit, upper.CO2UpperLimit, ratio),
-            CO2LowerLimit = InterpolateInt(lower.CO2LowerLimit, upper.CO2LowerLimit, ratio),
-            NH3UpperLimit = InterpolateInt(lower.NH3UpperLimit, upper.NH3UpperLimit, ratio),
-            HeatStressIndex = InterpolateDouble(lower.HeatStressIndex, upper.HeatStressIndex, ratio),
-            TargetHumidity = InterpolateDouble(lower.TargetHumidity, upper.TargetHumidity, ratio)
-        };
-
-    private static DayAgeVentilationCurveEntry InterpolateVentilationCurve(
-        DayAgeVentilationCurveEntry lower,
-        DayAgeVentilationCurveEntry upper,
-        double ratio) =>
-        new()
-        {
-            DayAge = InterpolateDayAge(lower.DayAge, upper.DayAge, ratio),
-            TranVentMinValue = InterpolateInt(lower.TranVentMinValue, upper.TranVentMinValue, ratio),
-            TranVentMaxValue = InterpolateInt(lower.TranVentMaxValue, upper.TranVentMaxValue, ratio),
-            MaxValueLimit = InterpolateInt(lower.MaxValueLimit, upper.MaxValueLimit, ratio),
-            LongVentLevelLimit = InterpolateInt(lower.LongVentLevelLimit, upper.LongVentLevelLimit, ratio)
-        };
-
-    private static DayAgeWeightCurveEntry InterpolateWeightCurve(
-        DayAgeWeightCurveEntry lower,
-        DayAgeWeightCurveEntry upper,
-        double ratio) =>
-        new()
-        {
-            DayAge = InterpolateDayAge(lower.DayAge, upper.DayAge, ratio),
-            Weight = InterpolateDouble(lower.Weight, upper.Weight, ratio)
-        };
-
-    private static DayAgeRespiratoryCurveEntry InterpolateRespiratoryCurve(
-        DayAgeRespiratoryCurveEntry lower,
-        DayAgeRespiratoryCurveEntry upper,
-        double ratio)
-    {
-        if (lower.Points.Count != upper.Points.Count)
-        {
-            return ratio <= 0.5 ? lower : upper;
-        }
-
-        var points = new List<OutdoorRespiratoryPoint>(lower.Points.Count);
-        for (var i = 0; i < lower.Points.Count; i++)
-        {
-            var lowerPoint = lower.Points[i];
-            var upperPoint = upper.Points[i];
-            if (lowerPoint.OutdoorTemp != upperPoint.OutdoorTemp)
-            {
-                return ratio <= 0.5 ? lower : upper;
-            }
-
-            points.Add(new OutdoorRespiratoryPoint
-            {
-                OutdoorTemp = lowerPoint.OutdoorTemp,
-                TargetValue = InterpolateDouble(lowerPoint.TargetValue, upperPoint.TargetValue, ratio)
-            });
-        }
-
-        return new DayAgeRespiratoryCurveEntry
-        {
-            DayAge = InterpolateDayAge(lower.DayAge, upper.DayAge, ratio),
-            Points = points
-        };
-    }
-
-    private static int InterpolateDayAge(int lower, int upper, double ratio) =>
-        InterpolateInt(lower, upper, ratio);
-
-    private static int InterpolateInt(int lower, int upper, double ratio) =>
-        (int)Math.Round(InterpolateDouble(lower, upper, ratio), MidpointRounding.AwayFromZero);
-
-    private static double InterpolateDouble(double lower, double upper, double ratio) =>
-        lower + ((upper - lower) * ratio);
-
     private static string ResolveVentilationMode(
         bool longitudinalCandidate,
         double? indoorAverageTemperature,
@@ -1108,53 +1009,6 @@ public sealed class EnvironmentControlComputationService
         IReadOnlyList<GasRuleConfiguration> gasRules,
         string gasType) =>
         gasRules.FirstOrDefault(rule => string.Equals(rule.GasType, gasType, StringComparison.OrdinalIgnoreCase));
-
-    private static bool IsDayAgeInRange(int dayAge, int? startDayAge, int? stopDayAge)
-    {
-        if (startDayAge is not null && dayAge < startDayAge.Value)
-        {
-            return false;
-        }
-
-        if (stopDayAge is not null && dayAge > stopDayAge.Value)
-        {
-            return false;
-        }
-
-        return true;
-    }
-
-    private static bool IsTimeWindowActive(string? startTime, string? stopTime, TimeSpan currentTime)
-    {
-        var hasStart = TryParseClockTime(startTime, out var start);
-        var hasStop = TryParseClockTime(stopTime, out var stop);
-
-        if (!hasStart && !hasStop)
-        {
-            return true;
-        }
-
-        if (!hasStart)
-        {
-            return currentTime <= stop;
-        }
-
-        if (!hasStop)
-        {
-            return currentTime >= start;
-        }
-
-        return start <= stop
-            ? currentTime >= start && currentTime <= stop
-            : currentTime >= start || currentTime <= stop;
-    }
-
-    private static bool TryParseClockTime(string? value, out TimeSpan result) =>
-        TimeSpan.TryParseExact(
-            value,
-            @"hh\:mm",
-            CultureInfo.InvariantCulture,
-            out result);
 
     private static double? ResolveMiniVentVariationRatio(
         double? temperatureToComfortDelta,
@@ -1417,96 +1271,6 @@ public sealed class EnvironmentControlComputationService
 
     private static string FormatNullableNumber(double? value) =>
         value?.ToString("0.###") ?? "null";
-
-    private static T? SelectByDayAge<T>(
-        IReadOnlyList<T> items,
-        int dayAge,
-        Func<T, int> dayAgeSelector,
-        DayAgeSelectionMode mode = DayAgeSelectionMode.MaxBelowOrEqual,
-        Func<T, T, double, T>? interpolator = null)
-        where T : class
-        => SelectByNumeric(items, dayAge, item => (double)dayAgeSelector(item), mode, interpolator);
-
-    private static T? SelectByNumeric<T>(
-        IReadOnlyList<T> items,
-        double targetValue,
-        Func<T, double> valueSelector,
-        DayAgeSelectionMode mode,
-        Func<T, T, double, T>? interpolator = null)
-        where T : class
-    {
-        if (items.Count == 0)
-        {
-            return null;
-        }
-
-        var ordered = items
-            .OrderBy(valueSelector)
-            .ToList();
-
-        return mode switch
-        {
-            DayAgeSelectionMode.Nearest => FindNearest(ordered, targetValue, valueSelector),
-            DayAgeSelectionMode.MaxBelowOrEqual => ordered
-                .Where(item => valueSelector(item) <= targetValue)
-                .OrderByDescending(valueSelector)
-                .FirstOrDefault()
-                ?? FindNearest(ordered, targetValue, valueSelector),
-            DayAgeSelectionMode.MinAboveOrEqual => ordered
-                .Where(item => valueSelector(item) >= targetValue)
-                .OrderBy(valueSelector)
-                .FirstOrDefault()
-                ?? FindNearest(ordered, targetValue, valueSelector),
-            DayAgeSelectionMode.LinearInterpolation => SelectByLinearInterpolation(ordered, targetValue, valueSelector, interpolator),
-            _ => FindNearest(ordered, targetValue, valueSelector)
-        };
-    }
-
-    private static T SelectByLinearInterpolation<T>(
-        IReadOnlyList<T> ordered,
-        double targetValue,
-        Func<T, double> valueSelector,
-        Func<T, T, double, T>? interpolator)
-        where T : class
-    {
-        var exact = ordered.FirstOrDefault(item => valueSelector(item) == targetValue);
-        if (exact is not null)
-        {
-            return exact;
-        }
-
-        var lower = ordered
-            .Where(item => valueSelector(item) <= targetValue)
-            .OrderByDescending(valueSelector)
-            .FirstOrDefault();
-        var upper = ordered
-            .Where(item => valueSelector(item) >= targetValue)
-            .OrderBy(valueSelector)
-            .FirstOrDefault();
-
-        if (lower is null || upper is null)
-        {
-            return FindNearest(ordered, targetValue, valueSelector);
-        }
-
-        var lowerValue = valueSelector(lower);
-        var upperValue = valueSelector(upper);
-
-        if (lowerValue == upperValue || interpolator is null)
-        {
-            return FindNearest(ordered, targetValue, valueSelector);
-        }
-
-        var ratio = (targetValue - lowerValue) / (upperValue - lowerValue);
-        return interpolator(lower, upper, ratio);
-    }
-
-    private static T FindNearest<T>(IReadOnlyList<T> ordered, double targetValue, Func<T, double> valueSelector)
-        where T : class =>
-        ordered
-            .OrderBy(item => Math.Abs(valueSelector(item) - targetValue))
-            .ThenBy(valueSelector)
-            .First();
 
     private sealed record ComputationAnalysisSnapshot(
         ControlTruth Truth,

@@ -673,7 +673,10 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             tick.Level,
             tick.RequestedLevel,
             tick.ExecutionPhase,
-            tick.DemandAirVolume,
+            tick.RawDemandAirVolume,
+            tick.ConstrainedDemandAirVolume,
+            tick.SelectedDemandAirVolume,
+            tick.ExecutedAirVolume,
             tick.PlannedAirVolume,
             tick.Reason,
             tick.TriggeredRules
@@ -724,7 +727,8 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             state.CurrentCycleStartTime,
             state.CurrentCycleEndTime,
             state.FreezeLeadTime,
-            state.PreviousFinalDemandAirVolume,
+            state.PreviousDemandAirVolume,
+            state.PreviousExecutedAirVolume,
             state.PreviousIndoorAverageTemperature,
             state.CurrentAirInletOpeningPercent,
             state.CurrentVariableFanFrequency,
@@ -1072,7 +1076,6 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 _session.Status.ToString(),
                 _session.CommandScheduleState.Commands,
                 _session.CommandScheduleState.Commands.Count,
-                _session.CommandScheduleState.NextCommandIndex,
                 _session.DispatchedCommands.Count,
                 SignalInput.BuildRateSummary()));
     }

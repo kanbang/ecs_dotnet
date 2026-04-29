@@ -15,7 +15,8 @@ public interface IControlCommandScheduler
     /// </summary>
     ControlCommandScheduleState Initialize(
         IReadOnlyList<VentilationCyclePlan> publishedCycles,
-        DateTimeOffset clockStartTime);
+        DateTimeOffset clockStartTime,
+        CommandCatchUpMode catchUpMode);
 
     /// <summary>
     /// 用新一轮已发布周期更新调度状态。
@@ -24,7 +25,8 @@ public interface IControlCommandScheduler
     ControlCommandScheduleUpdate UpdatePlan(
         ControlCommandScheduleState state,
         IReadOnlyList<VentilationCyclePlan> publishedCycles,
-        DateTimeOffset updatedAt);
+        DateTimeOffset updatedAt,
+        CommandCatchUpMode catchUpMode);
 
     /// <summary>
     /// 把执行时钟推进到指定时间，并返回截至该时刻所有应派发但尚未派发的命令。

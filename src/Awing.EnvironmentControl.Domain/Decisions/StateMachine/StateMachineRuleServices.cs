@@ -106,12 +106,13 @@ internal sealed class StateMachineAirVolumePipeline
     {
         var requestedBaseAirVolume = ResolveRequestedBaseAirVolume(configuration, snapshot, currentState, context, desiredMode, out var miniTrend);
         var correctedAirVolume = ResolveCorrectedAirVolume(configuration, snapshot, context, desiredMode, requestedBaseAirVolume, triggeredRules);
-        var actualDemandAirVolume = ApplyAirVolumeChangeConstraint(configuration, snapshot, currentState, correctedAirVolume, desiredMode);
+        var constrainedDemandAirVolume = ApplyAirVolumeChangeConstraint(configuration, snapshot, currentState, correctedAirVolume, desiredMode);
 
         return new StateMachineAirVolumeResult(
             requestedBaseAirVolume,
+            requestedBaseAirVolume,
             correctedAirVolume,
-            actualDemandAirVolume,
+            constrainedDemandAirVolume,
             miniTrend);
     }
 
@@ -152,8 +153,8 @@ internal sealed class StateMachineAirVolumePipeline
         miniTrend = null;
 
         var baseAirVolume = context.MinimumVentilationBase ?? 0;
-        if (currentState.PreviousFinalDemandAirVolume is null
-            || currentState.PreviousFinalDemandAirVolume <= 0
+        if (currentState.PreviousDemandAirVolume is null
+            || currentState.PreviousDemandAirVolume <= 0
             || currentState.PreviousIndoorAverageTemperature is null
             || snapshot.IndoorAvgTemp is null
             || context.TargetTemperature is null
@@ -186,8 +187,8 @@ internal sealed class StateMachineAirVolumePipeline
 
             ratio = Math.Clamp(ratio, minVariation / 100.0, maxVariation / 100.0);
             return snapshot.IndoorAvgTemp.Value < currentState.PreviousIndoorAverageTemperature.Value
-                ? currentState.PreviousFinalDemandAirVolume.Value * (1 - ratio)
-                : currentState.PreviousFinalDemandAirVolume.Value * (1 + ratio);
+                ? currentState.PreviousDemandAirVolume.Value * (1 - ratio)
+                : currentState.PreviousDemandAirVolume.Value * (1 + ratio);
         }
 
         var direction = snapshot.IndoorAvgTemp.Value > currentState.PreviousIndoorAverageTemperature.Value ? 1 :
@@ -195,7 +196,7 @@ internal sealed class StateMachineAirVolumePipeline
         miniTrend = UpdateMiniTrend(currentState.MiniTrend, direction, snapshot.IndoorAvgTemp.Value);
         if (direction == 0)
         {
-            return currentState.PreviousFinalDemandAirVolume.Value;
+            return currentState.PreviousDemandAirVolume.Value;
         }
 
         if (miniTrend is not null && miniTrend.Temperatures.Count >= 3)
@@ -203,11 +204,11 @@ internal sealed class StateMachineAirVolumePipeline
             var ratio = minVariation / 100.0;
             miniTrend = null;
             return direction > 0
-                ? currentState.PreviousFinalDemandAirVolume.Value * (1 + ratio)
-                : currentState.PreviousFinalDemandAirVolume.Value * (1 - ratio);
+                ? currentState.PreviousDemandAirVolume.Value * (1 + ratio)
+                : currentState.PreviousDemandAirVolume.Value * (1 - ratio);
         }
 
-        return currentState.PreviousFinalDemandAirVolume.Value;
+        return currentState.PreviousDemandAirVolume.Value;
     }
 
     /// <summary>
@@ -406,12 +407,12 @@ internal sealed class StateMachineAirVolumePipeline
         double requestedAirVolume,
         VentilationMode desiredMode)
     {
-        if (currentState.PreviousFinalDemandAirVolume is null || currentState.PreviousFinalDemandAirVolume <= 0)
+        if (currentState.PreviousDemandAirVolume is null || currentState.PreviousDemandAirVolume <= 0)
         {
             return requestedAirVolume;
         }
 
-        var previous = currentState.PreviousFinalDemandAirVolume.Value;
+        var previous = currentState.PreviousDemandAirVolume.Value;
         var delta = requestedAirVolume - previous;
         if (Math.Abs(delta) < 1)
         {
@@ -485,8 +486,9 @@ internal sealed class StateMachineAirVolumePipeline
 
 internal sealed record StateMachineAirVolumeResult(
     double BaseAirVolume,
+    double RawDemandAirVolume,
     double CorrectedAirVolume,
-    double EffectiveDemandAirVolume,
+    double ConstrainedDemandAirVolume,
     MiniVentilationTrendState? MiniTrend);
 /// <summary>
 /// 状态机版模式/档位收敛器。
@@ -515,7 +517,7 @@ internal sealed class StateMachineSelectionResolver
         VentilationControlState currentState,
         ResolvedVentilationContext context,
         VentilationMode desiredMode,
-        double actualDemandAirVolume,
+        double constrainedDemandAirVolume,
         VentilationExecutionTarget requestedTarget,
         MiniVentilationTrendState? miniTrend)
     {
@@ -526,7 +528,7 @@ internal sealed class StateMachineSelectionResolver
                     VentilationMode.TransitionalVentilation,
                     VentilationLevelResolver.GetFirstTransitionalLevel(configuration),
                     VentilationLevelResolver.GetFirstTransitionalLevel(configuration),
-                    actualDemandAirVolume,
+                    constrainedDemandAirVolume,
                     miniTrend ?? currentState.MiniTrend,
                     null,
                     null,
@@ -535,7 +537,7 @@ internal sealed class StateMachineSelectionResolver
                     desiredMode,
                     requestedTarget.LevelName,
                     requestedTarget.LevelName,
-                    actualDemandAirVolume,
+                    constrainedDemandAirVolume,
                     miniTrend ?? currentState.MiniTrend,
                     null,
                     null,
@@ -545,11 +547,11 @@ internal sealed class StateMachineSelectionResolver
         if (currentState.CurrentMode == desiredMode)
         {
             return desiredMode == VentilationMode.LongitudinalVentilation
-                ? ResolveSameModeLongitudinalSelection(configuration, snapshot, currentState, context, actualDemandAirVolume, requestedTarget.LevelName, miniTrend)
-                : ResolveSameModeTranMiniSelection(configuration, snapshot, currentState, actualDemandAirVolume, requestedTarget.LevelName, miniTrend);
+                ? ResolveSameModeLongitudinalSelection(configuration, snapshot, currentState, context, constrainedDemandAirVolume, requestedTarget.LevelName, miniTrend)
+                : ResolveSameModeTranMiniSelection(configuration, snapshot, currentState, constrainedDemandAirVolume, requestedTarget.LevelName, miniTrend);
         }
 
-        return ResolveCrossModeSelection(configuration, snapshot, currentState, desiredMode, actualDemandAirVolume, miniTrend);
+        return ResolveCrossModeSelection(configuration, snapshot, currentState, desiredMode, constrainedDemandAirVolume, miniTrend);
     }
 
     /// <summary>
@@ -591,7 +593,7 @@ internal sealed class StateMachineSelectionResolver
                 currentState.CurrentMode ?? VentilationMode.TransitionalVentilation,
                 currentState.CurrentLevel,
                 requestedLevel,
-                currentState.PreviousFinalDemandAirVolume ?? requestedAirVolume,
+                currentState.PreviousDemandAirVolume ?? requestedAirVolume,
                 miniTrend ?? currentState.MiniTrend,
                 trend,
                 null,
@@ -655,7 +657,7 @@ internal sealed class StateMachineSelectionResolver
                 VentilationMode.LongitudinalVentilation,
                 currentState.CurrentLevel,
                 requestedLevel,
-                currentState.PreviousFinalDemandAirVolume ?? requestedAirVolume,
+                currentState.PreviousDemandAirVolume ?? requestedAirVolume,
                 miniTrend ?? currentState.MiniTrend,
                 null,
                 trend,
@@ -722,7 +724,7 @@ internal sealed class StateMachineSelectionResolver
                 currentMode,
                 currentState.CurrentLevel,
                 currentState.CurrentLevel,
-                currentState.PreviousFinalDemandAirVolume ?? requestedAirVolume,
+                currentState.PreviousDemandAirVolume ?? requestedAirVolume,
                 miniTrend ?? currentState.MiniTrend,
                 null,
                 null,
@@ -754,7 +756,7 @@ internal sealed class StateMachineSelectionResolver
         VentilationMode mode,
         string? levelName,
         string? requestedLevelName,
-        double effectiveDemandAirVolume,
+        double selectedDemandAirVolume,
         MiniVentilationTrendState? miniTrend,
         VentilationAdjustmentTrendState? tranMiniAdjustmentTrend,
         VentilationAdjustmentTrendState? longitudinalAdjustmentTrend,
@@ -763,7 +765,7 @@ internal sealed class StateMachineSelectionResolver
             mode,
             levelName,
             requestedLevelName,
-            effectiveDemandAirVolume,
+            selectedDemandAirVolume,
             miniTrend,
             tranMiniAdjustmentTrend,
             longitudinalAdjustmentTrend,
@@ -836,7 +838,7 @@ internal sealed record StateMachineSelectionResult(
     VentilationMode Mode,
     string? LevelName,
     string? RequestedLevelName,
-    double EffectiveDemandAirVolume,
+    double SelectedDemandAirVolume,
     MiniVentilationTrendState? MiniTrend,
     VentilationAdjustmentTrendState? TranMiniAdjustmentTrend,
     VentilationAdjustmentTrendState? LongitudinalAdjustmentTrend,

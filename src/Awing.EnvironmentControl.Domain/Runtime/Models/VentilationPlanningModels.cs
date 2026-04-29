@@ -137,7 +137,8 @@ public sealed class EquipmentRunState
 /// </summary>
 public sealed class VentilationControlState
 {
-    public double? PreviousFinalDemandAirVolume { get; init; }
+    public double? PreviousDemandAirVolume { get; init; }
+    public double? PreviousExecutedAirVolume { get; init; }
     public double? PreviousIndoorAverageTemperature { get; init; }
     public VentilationMode? CurrentMode { get; init; }
     public string? CurrentLevel { get; init; }
@@ -223,8 +224,11 @@ public sealed class VentilationDecision
     public required VentilationMode Mode { get; init; }
     public required VentilationMode DesiredMode { get; init; }
     public double? BaseAirVolume { get; init; }
+    public double? RawDemandAirVolume { get; init; }
     public double? CorrectedAirVolume { get; init; }
-    public double? FinalDemandAirVolume { get; init; }
+    public double? ConstrainedDemandAirVolume { get; init; }
+    public double? SelectedDemandAirVolume { get; init; }
+    public double? ExecutedAirVolume { get; init; }
     public string? TargetLevel { get; init; }
     public string? RequestedLevel { get; init; }
     public VentilationExecutionPhase ExecutionPhase { get; init; }
@@ -292,6 +296,31 @@ public sealed class VentilationPlan
     public DateTimeOffset GeneratedAt { get; init; }
     public TimeSpan FreezeLeadTime { get; init; }
     public IReadOnlyList<VentilationCyclePlan> Cycles { get; init; } = Array.Empty<VentilationCyclePlan>();
+}
+
+/// <summary>
+/// 活动周期调整结果。
+/// 它描述 Merge 阶段是否真的对当前活动周期做了周期内修正，以及修正后应被视为“实际执行结果”的关键字段。
+/// </summary>
+public sealed class ActiveCycleAdjustmentResult
+{
+    public bool WasAdjusted { get; init; }
+    public string Action { get; init; } = "Keep";
+    public string Reason { get; init; } = string.Empty;
+    public VentilationCyclePlan? FinalCycle { get; init; }
+    public double? EffectivePlannedAirVolume { get; init; }
+    public int? EffectiveFanOpenDurationSeconds { get; init; }
+    public DateTimeOffset? EffectiveEndTime { get; init; }
+}
+
+/// <summary>
+/// 计划合并结果。
+/// 除了新的发布时间轴，也会把活动周期的裁决结果一并暴露给运行态回写和日志层使用。
+/// </summary>
+public sealed class VentilationPlanMergeResult
+{
+    public required VentilationPlan PublishedPlan { get; init; }
+    public required ActiveCycleAdjustmentResult ActiveCycleResult { get; init; }
 }
 
 /// <summary>

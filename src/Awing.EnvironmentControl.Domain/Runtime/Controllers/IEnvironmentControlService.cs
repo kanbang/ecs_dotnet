@@ -1,4 +1,5 @@
 using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Runtime.Execution;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 
 namespace Awing.EnvironmentControl.Domain.Runtime.Controllers;
@@ -17,6 +18,7 @@ public interface IEnvironmentControlService
         EnvironmentControlConfiguration configuration,
         EnvironmentControlInput input,
         EnvironmentControlState state,
+        ControlCommandExecutionSnapshot? executionSnapshot = null,
         EnvironmentControlPlannerOptions? options = null);
 
     /// <summary>
@@ -28,5 +30,6 @@ public interface IEnvironmentControlService
         EnvironmentControlInput input,
         VentilationControlState? currentState = null,
         VentilationPlan? currentPlan = null,
+        ControlCommandExecutionSnapshot? executionSnapshot = null,
         EnvironmentControlPlannerOptions? options = null);
 }

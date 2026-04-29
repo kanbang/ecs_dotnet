@@ -148,7 +148,10 @@ internal static class Program
         EnqueueLine($"  Level: {tick.Level ?? "-"}");
         EnqueueLine($"  RequestedLevel: {tick.RequestedLevel ?? "-"}");
         EnqueueLine($"  Phase: {tick.ExecutionPhase}");
-        EnqueueLine($"  DemandAirVolume: {FormatNumber(tick.DemandAirVolume)} m3/h");
+        EnqueueLine($"  RawDemandAirVolume: {FormatNumber(tick.RawDemandAirVolume)} m3/h");
+        EnqueueLine($"  ConstrainedDemandAirVolume: {FormatNumber(tick.ConstrainedDemandAirVolume)} m3/h");
+        EnqueueLine($"  SelectedDemandAirVolume: {FormatNumber(tick.SelectedDemandAirVolume)} m3/h");
+        EnqueueLine($"  ExecutedAirVolume: {FormatNumber(tick.ExecutedAirVolume)} m3/h");
         EnqueueLine($"  PlannedAirVolume: {FormatNumber(tick.PlannedAirVolume)} m3/h");
         EnqueueLine($"  Rules: {(tick.TriggeredRules.Count == 0 ? "-" : string.Join(", ", tick.TriggeredRules))}");
         EnqueueLine($"  Reason: {tick.Reason ?? "-"}");

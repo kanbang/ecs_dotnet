@@ -1,68 +1,249 @@
 using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.Runtime.Execution;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 
 namespace Awing.EnvironmentControl.Domain.Runtime.Planning;
 
 /// <summary>
-/// 把“上一轮已发布计划”和“本轮候选计划”合并成新的发布计划。
-/// 合并时需要同时满足冻结窗口约束、当前活动周期保留语义，以及未来周期连续重排语义。
+/// 把“上一轮已发布计划”和“本轮候选计划”裁决成新的发布时间轴。
+/// 设计目标是把活动周期调整、冻结周期保留和未来周期替换拆开处理，
+/// 同时保证时间轴连续、无重叠，并把活动周期的最终实际执行结果显式输出。
 /// </summary>
 public sealed class PlanMergeService
 {
     /// <summary>
-    /// 将上一轮已发布计划与本轮候选计划合并成新的已发布计划。
-    /// 结果保证时间线连续、无重叠，并且冻结窗口内的周期不会被候选计划覆盖。
+    /// 合并当前计划和候选计划。
+    /// 规则为：
+    /// 1. 先识别活动周期、冻结未来周期和可替换未来周期；
+    /// 2. 再裁决活动周期是否允许做周期内调整；
+    /// 3. 最后重建一条连续、无空隙的发布时间轴。
     /// </summary>
-    public VentilationPlan Merge(
+    public VentilationPlanMergeResult Merge(
         EnvironmentControlConfiguration configuration,
         VentilationPlan? currentPlan,
         VentilationPlan candidatePlan,
         DateTimeOffset now,
+        TimeSpan freezeLeadTime,
+        ControlCommandExecutionSnapshot? executionSnapshot = null)
+    {
+        executionSnapshot ??= ControlCommandExecutionSnapshot.Empty;
+        var partition = PartitionPlan(currentPlan, now, freezeLeadTime);
+        var candidateCycle = candidatePlan.Cycles.OrderBy(cycle => cycle.StartTime).FirstOrDefault();
+        var activeResult = partition.ActiveCycle is null
+            ? CreateKeepResult(null, "NoActiveCycle")
+            : ApplyActiveCycleAdjustment(configuration, partition.ActiveCycle, candidateCycle, now, executionSnapshot);
+        var publishedPlan = RebuildPublishedPlan(currentPlan, partition, activeResult, candidatePlan, now, freezeLeadTime);
+
+        ValidatePublishedPlan(publishedPlan);
+
+        return new VentilationPlanMergeResult
+        {
+            PublishedPlan = publishedPlan,
+            ActiveCycleResult = activeResult
+        };
+    }
+
+    private static PlanPartition PartitionPlan(
+        VentilationPlan? currentPlan,
+        DateTimeOffset now,
         TimeSpan freezeLeadTime)
     {
-        var activeCycle = currentPlan?.Cycles
-            .Where(cycle => cycle.StartTime <= now && cycle.EndTime > now)
-            .OrderBy(cycle => cycle.StartTime)
-            .FirstOrDefault();
-
-        var preservedCycles = new List<VentilationCyclePlan>();
-        if (activeCycle is not null)
-        {
-            preservedCycles.Add(AdjustActiveCycle(configuration, activeCycle, candidatePlan.Cycles.FirstOrDefault(), now));
-        }
-
-        var frozenCycles = currentPlan?.Cycles
-            .Where(cycle => cycle.EndTime > now)
-            .Where(cycle => cycle.StartTime - now <= freezeLeadTime)
-            .Where(cycle => activeCycle is null || cycle.CycleId != activeCycle.CycleId)
+        var orderedCurrentCycles = currentPlan?.Cycles
             .OrderBy(cycle => cycle.StartTime)
             .ToList()
             ?? [];
 
-        var mergeStartTime = preservedCycles.Count == 0 && frozenCycles.Count == 0
-            ? now
-            : preservedCycles.Select(cycle => cycle.EndTime)
-                .Concat(frozenCycles.Select(cycle => cycle.EndTime))
-                .Max();
+        var activeCycle = orderedCurrentCycles
+            .FirstOrDefault(cycle => cycle.StartTime <= now && cycle.EndTime > now);
 
-        var replacementCycles = candidatePlan.Cycles
-            .Where(cycle => cycle.EndTime > mergeStartTime)
-            .OrderBy(cycle => cycle.StartTime)
+        var frozenFutureCycles = orderedCurrentCycles
+            .Where(cycle => cycle.EndTime > now)
+            .Where(cycle => activeCycle is null || cycle.CycleId != activeCycle.CycleId)
+            .Where(cycle => cycle.StartTime - now <= freezeLeadTime)
             .ToList();
 
-        var mergedCycles = new List<VentilationCyclePlan>(preservedCycles.Count + frozenCycles.Count + replacementCycles.Count);
-        mergedCycles.AddRange(preservedCycles.Select(cycle => CloneCycle(cycle, cycle.CycleSequence, candidatePlan.PlanRevision, isFrozen: true)));
-        mergedCycles.AddRange(frozenCycles.Select(cycle => CloneCycle(cycle, cycle.CycleSequence, candidatePlan.PlanRevision, isFrozen: true)));
+        var replaceableFutureCycles = orderedCurrentCycles
+            .Where(cycle => cycle.EndTime > now)
+            .Where(cycle => activeCycle is null || cycle.CycleId != activeCycle.CycleId)
+            .Where(cycle => cycle.StartTime - now > freezeLeadTime)
+            .ToList();
 
-        var nextSequence = mergedCycles.Count == 0
-            ? 1
-            : mergedCycles.Max(cycle => cycle.CycleSequence) + 1;
+        return new PlanPartition(activeCycle, frozenFutureCycles, replaceableFutureCycles);
+    }
 
-        foreach (var cycle in replacementCycles)
+    private static ActiveCycleAdjustmentResult ApplyActiveCycleAdjustment(
+        EnvironmentControlConfiguration configuration,
+        VentilationCyclePlan activeCycle,
+        VentilationCyclePlan? candidateCycle,
+        DateTimeOffset now,
+        ControlCommandExecutionSnapshot executionSnapshot)
+    {
+        if (candidateCycle is null)
         {
-            var adjustedCycle = RebaseCycle(cycle, mergeStartTime);
-            mergedCycles.Add(CloneCycle(adjustedCycle, nextSequence, candidatePlan.PlanRevision, isFrozen: false));
-            mergeStartTime = adjustedCycle.EndTime;
+            return CreateKeepResult(activeCycle, "NoCandidateCycle");
+        }
+
+        if (activeCycle.Mode == VentilationMode.LongitudinalVentilation)
+        {
+            return CreateKeepResult(activeCycle, "LongitudinalCycleIsNotAdjustable");
+        }
+
+        if (candidateCycle.Mode != activeCycle.Mode)
+        {
+            return CreateKeepResult(activeCycle, "ModeChanged");
+        }
+
+        var currentOpenDuration = Math.Max(activeCycle.FanOpenDurationSeconds, 0);
+        if (currentOpenDuration <= 0)
+        {
+            return CreateKeepResult(activeCycle, "NoOpenDuration");
+        }
+
+        var activePlannedAirVolume = Math.Max(activeCycle.PlannedAirVolume, 0);
+        var candidatePlannedAirVolume = Math.Max(candidateCycle.PlannedAirVolume, 0);
+        if (Math.Abs(candidatePlannedAirVolume - activePlannedAirVolume) < 1)
+        {
+            return CreateKeepResult(activeCycle, "DemandDifferenceTooSmall");
+        }
+
+        var currentCycleSeconds = Math.Max(1, (int)Math.Round((activeCycle.EndTime - activeCycle.StartTime).TotalSeconds, MidpointRounding.AwayFromZero));
+        var elapsedSeconds = Math.Clamp((int)Math.Ceiling((now - activeCycle.StartTime).TotalSeconds), 0, currentCycleSeconds);
+        var minimumOpenDuration = ResolveMinimumOpenDuration(configuration, activeCycle);
+        var minimumCloseDuration = Math.Max(configuration.Ventilation.Strategy.AirVolumeChangeLimit.FanUnitMinCloseTime, 0);
+        var maxOpenDuration = Math.Max(currentCycleSeconds - minimumCloseDuration, 0);
+        var isRunning = elapsedSeconds < currentOpenDuration;
+
+        var adjustedOpenDuration = currentOpenDuration;
+        var adjustedCycleSeconds = currentCycleSeconds;
+        var action = "Keep";
+        var reason = "NoAdjustmentNeeded";
+
+        if (candidatePlannedAirVolume > activePlannedAirVolume)
+        {
+            if (isRunning)
+            {
+                if (!CanRewriteTurnOffCommands(activeCycle, executionSnapshot))
+                {
+                    return CreateKeepResult(activeCycle, "TurnOffCommandAlreadyDispatched");
+                }
+
+                var desiredOpenDuration = ResolveDesiredOpenDuration(currentOpenDuration, activePlannedAirVolume, candidatePlannedAirVolume, maxOpenDuration);
+                var lowerBound = Math.Max(minimumOpenDuration, elapsedSeconds);
+                adjustedOpenDuration = Math.Clamp(desiredOpenDuration, lowerBound, Math.Max(lowerBound, maxOpenDuration));
+                action = adjustedOpenDuration != currentOpenDuration ? "ExtendOpenDuration" : "Keep";
+                reason = adjustedOpenDuration != currentOpenDuration ? "DemandUpWhileRunning" : "OpenDurationAlreadyAtLimit";
+            }
+            else
+            {
+                var desiredCycleSeconds = ResolveDesiredCycleSeconds(currentCycleSeconds, activePlannedAirVolume, candidatePlannedAirVolume);
+                var minimumCycleSeconds = currentOpenDuration + minimumCloseDuration;
+                adjustedCycleSeconds = Math.Clamp(desiredCycleSeconds, minimumCycleSeconds, currentCycleSeconds);
+                action = adjustedCycleSeconds != currentCycleSeconds ? "ShortenCycle" : "Keep";
+                reason = adjustedCycleSeconds != currentCycleSeconds ? "DemandUpAfterFansStopped" : "CycleDurationAlreadyAtLimit";
+            }
+        }
+        else if (isRunning)
+        {
+            if (!CanRewriteTurnOffCommands(activeCycle, executionSnapshot))
+            {
+                return CreateKeepResult(activeCycle, "TurnOffCommandAlreadyDispatched");
+            }
+
+            var desiredOpenDuration = ResolveDesiredOpenDuration(currentOpenDuration, activePlannedAirVolume, candidatePlannedAirVolume, maxOpenDuration);
+            var lowerBound = elapsedSeconds >= minimumOpenDuration
+                ? elapsedSeconds
+                : minimumOpenDuration;
+            adjustedOpenDuration = Math.Clamp(desiredOpenDuration, lowerBound, Math.Max(lowerBound, maxOpenDuration));
+            action = adjustedOpenDuration != currentOpenDuration ? "ShortenOpenDuration" : "Keep";
+            reason = adjustedOpenDuration != currentOpenDuration ? "DemandDownWhileRunning" : "OpenDurationAlreadyAtLimit";
+        }
+        else
+        {
+            reason = "DemandDownAfterFansStopped";
+        }
+
+        if (action == "Keep")
+        {
+            return CreateKeepResult(activeCycle, reason);
+        }
+
+        var adjustedEndTime = action == "ShortenCycle"
+            ? Max(now, activeCycle.StartTime.AddSeconds(adjustedCycleSeconds))
+            : activeCycle.EndTime;
+        var effectivePlannedAirVolume = ResolveEffectivePlannedAirVolume(
+            activePlannedAirVolume,
+            currentOpenDuration,
+            adjustedOpenDuration,
+            currentCycleSeconds,
+            adjustedCycleSeconds);
+
+        var finalCycle = new VentilationCyclePlan
+        {
+            CycleId = activeCycle.CycleId,
+            CycleSequence = activeCycle.CycleSequence,
+            PlanRevision = activeCycle.PlanRevision,
+            StartTime = activeCycle.StartTime,
+            EndTime = adjustedEndTime,
+            IsFrozen = activeCycle.IsFrozen,
+            Mode = activeCycle.Mode,
+            Level = activeCycle.Level,
+            TargetAirVolume = effectivePlannedAirVolume,
+            PlannedAirVolume = effectivePlannedAirVolume,
+            VariableFanFrequency = activeCycle.VariableFanFrequency,
+            FanOpenDurationSeconds = adjustedOpenDuration,
+            AlternateRunCount = activeCycle.AlternateRunCount,
+            AirInletOpeningPercent = activeCycle.AirInletOpeningPercent,
+            WasAdjustedInCycle = true,
+            OriginalFanOpenDurationSeconds = activeCycle.OriginalFanOpenDurationSeconds ?? activeCycle.FanOpenDurationSeconds,
+            OriginalEndTime = activeCycle.OriginalEndTime ?? activeCycle.EndTime,
+            InCycleAdjustmentSummary = BuildAdjustmentSummary(activeCycle, adjustedOpenDuration, adjustedEndTime, effectivePlannedAirVolume),
+            Commands = RewriteFixedFanCommands(activeCycle, adjustedOpenDuration)
+        };
+
+        return new ActiveCycleAdjustmentResult
+        {
+            WasAdjusted = true,
+            Action = action,
+            Reason = reason,
+            FinalCycle = finalCycle,
+            EffectivePlannedAirVolume = effectivePlannedAirVolume,
+            EffectiveFanOpenDurationSeconds = adjustedOpenDuration,
+            EffectiveEndTime = adjustedEndTime
+        };
+    }
+
+    private static VentilationPlan RebuildPublishedPlan(
+        VentilationPlan? currentPlan,
+        PlanPartition partition,
+        ActiveCycleAdjustmentResult activeResult,
+        VentilationPlan candidatePlan,
+        DateTimeOffset now,
+        TimeSpan freezeLeadTime)
+    {
+        var mergedCycles = new List<VentilationCyclePlan>();
+        var cursor = now;
+
+        if (partition.ActiveCycle is not null)
+        {
+            var activeCycle = activeResult.FinalCycle ?? partition.ActiveCycle;
+            var rebasedActiveCycle = CloneCycle(activeCycle, activeCycle.CycleSequence, candidatePlan.PlanRevision, isFrozen: true);
+            mergedCycles.Add(rebasedActiveCycle);
+            cursor = rebasedActiveCycle.EndTime;
+        }
+
+        foreach (var frozenCycle in partition.FrozenFutureCycles.OrderBy(cycle => cycle.StartTime))
+        {
+            var rebasedFrozenCycle = RebaseCycle(frozenCycle, cursor);
+            mergedCycles.Add(CloneCycle(rebasedFrozenCycle, frozenCycle.CycleSequence, candidatePlan.PlanRevision, isFrozen: true));
+            cursor = rebasedFrozenCycle.EndTime;
+        }
+
+        var nextSequence = ResolveReplacementSequenceStart(currentPlan, partition, mergedCycles);
+        foreach (var replacementCycle in ResolveReplacementCycles(candidatePlan, cursor))
+        {
+            var rebasedReplacementCycle = RebaseCycle(replacementCycle, cursor);
+            mergedCycles.Add(CloneCycle(rebasedReplacementCycle, nextSequence, candidatePlan.PlanRevision, isFrozen: false));
+            cursor = rebasedReplacementCycle.EndTime;
             nextSequence++;
         }
 
@@ -75,109 +256,135 @@ public sealed class PlanMergeService
         };
     }
 
-    /// <summary>
-    /// 尝试对当前正在执行的周期做“周期内调整”。
-    /// 只有在同模式、且当前周期仍具有可改写的固定风机开关结构时，才会修改开机时长或结束时间。
-    /// </summary>
-    private static VentilationCyclePlan AdjustActiveCycle(
-        EnvironmentControlConfiguration configuration,
-        VentilationCyclePlan activeCycle,
-        VentilationCyclePlan? candidateCycle,
-        DateTimeOffset now)
+    private static int ResolveReplacementSequenceStart(
+        VentilationPlan? currentPlan,
+        PlanPartition partition,
+        IReadOnlyList<VentilationCyclePlan> mergedCycles)
     {
-        if (candidateCycle is null
-            || activeCycle.Mode == VentilationMode.LongitudinalVentilation
-            || candidateCycle.Mode != activeCycle.Mode)
+        if (mergedCycles.Count > 0)
         {
-            return activeCycle;
+            return mergedCycles.Max(cycle => cycle.CycleSequence) + 1;
         }
 
-        var currentOpenDuration = Math.Max(activeCycle.FanOpenDurationSeconds, 0);
-        if (currentOpenDuration <= 0)
+        if (partition.ReplaceableFutureCycles.Count > 0)
         {
-            return activeCycle;
+            return partition.ReplaceableFutureCycles.Min(cycle => cycle.CycleSequence);
         }
 
-        var elapsedSeconds = Math.Max(0, (now - activeCycle.StartTime).TotalSeconds);
-        var activePlannedAirVolume = activeCycle.PlannedAirVolume;
-        var candidatePlannedAirVolume = candidateCycle.PlannedAirVolume;
-        if (Math.Abs(candidatePlannedAirVolume - activePlannedAirVolume) < 1)
+        if (currentPlan?.Cycles.Count > 0)
         {
-            return activeCycle;
+            return currentPlan.Cycles.Max(cycle => cycle.CycleSequence) + 1;
         }
 
-        var currentCycleSeconds = Math.Max(1, (int)Math.Round((activeCycle.EndTime - activeCycle.StartTime).TotalSeconds, MidpointRounding.AwayFromZero));
-        var minimumOpenDuration = ResolveMinimumOpenDuration(configuration, activeCycle);
-        var minimumCloseDuration = Math.Max(configuration.Ventilation.Strategy.AirVolumeChangeLimit.FanUnitMinCloseTime, 0);
-        var maxOpenDuration = Math.Max(currentCycleSeconds - minimumCloseDuration, 0);
-        var isRunning = elapsedSeconds < currentOpenDuration;
-        var desiredOpenDuration = ResolveDesiredOpenDuration(currentOpenDuration, activePlannedAirVolume, candidatePlannedAirVolume, maxOpenDuration);
-
-        var adjustedOpenDuration = currentOpenDuration;
-        var adjustedEndTime = activeCycle.EndTime;
-
-        if (candidatePlannedAirVolume > activePlannedAirVolume)
-        {
-            if (isRunning)
-            {
-                var lowerBound = Math.Max(minimumOpenDuration, (int)Math.Ceiling(elapsedSeconds));
-                adjustedOpenDuration = Math.Clamp(
-                    desiredOpenDuration,
-                    lowerBound,
-                    Math.Max(lowerBound, maxOpenDuration));
-            }
-            else
-            {
-                var desiredCycleSeconds = ResolveDesiredCycleSeconds(currentCycleSeconds, activePlannedAirVolume, candidatePlannedAirVolume);
-                var minimumCycleSeconds = currentOpenDuration + minimumCloseDuration;
-                var adjustedCycleSeconds = Math.Clamp(desiredCycleSeconds, minimumCycleSeconds, currentCycleSeconds);
-                adjustedEndTime = Max(now, activeCycle.StartTime.AddSeconds(adjustedCycleSeconds));
-            }
-        }
-        else if (isRunning)
-        {
-            var lowerBound = elapsedSeconds >= minimumOpenDuration
-                ? (int)Math.Ceiling(elapsedSeconds)
-                : minimumOpenDuration;
-            adjustedOpenDuration = Math.Clamp(
-                desiredOpenDuration,
-                lowerBound,
-                Math.Max(lowerBound, maxOpenDuration));
-        }
-
-        if (adjustedOpenDuration == currentOpenDuration && adjustedEndTime == activeCycle.EndTime)
-        {
-            return activeCycle;
-        }
-
-        return new VentilationCyclePlan
-        {
-            CycleId = activeCycle.CycleId,
-            CycleSequence = activeCycle.CycleSequence,
-            PlanRevision = activeCycle.PlanRevision,
-            StartTime = activeCycle.StartTime,
-            EndTime = adjustedEndTime,
-            IsFrozen = activeCycle.IsFrozen,
-            Mode = activeCycle.Mode,
-            Level = activeCycle.Level,
-            TargetAirVolume = candidateCycle.TargetAirVolume,
-            PlannedAirVolume = candidateCycle.PlannedAirVolume,
-            VariableFanFrequency = activeCycle.VariableFanFrequency,
-            FanOpenDurationSeconds = adjustedOpenDuration,
-            AlternateRunCount = activeCycle.AlternateRunCount,
-            AirInletOpeningPercent = activeCycle.AirInletOpeningPercent,
-            WasAdjustedInCycle = true,
-            OriginalFanOpenDurationSeconds = activeCycle.OriginalFanOpenDurationSeconds ?? activeCycle.FanOpenDurationSeconds,
-            OriginalEndTime = activeCycle.OriginalEndTime ?? activeCycle.EndTime,
-            InCycleAdjustmentSummary = BuildAdjustmentSummary(activeCycle, candidateCycle, adjustedOpenDuration, adjustedEndTime),
-            Commands = RewriteFixedFanCommands(activeCycle, adjustedOpenDuration)
-        };
+        return 1;
     }
 
-    /// <summary>
-    /// 根据风量变化比例估算新的开机时长。
-    /// 用于“风机仍在运行”时，通过拉长或缩短开机段来调整当前周期产能。
-    /// </summary>
+    private static IReadOnlyList<VentilationCyclePlan> ResolveReplacementCycles(VentilationPlan candidatePlan, DateTimeOffset cursor)
+    {
+        var candidateCycles = candidatePlan.Cycles
+            .OrderBy(cycle => cycle.StartTime)
+            .ToList();
+
+        var replacementCycles = new List<VentilationCyclePlan>();
+        foreach (var candidateCycle in candidateCycles)
+        {
+            if (replacementCycles.Count == 0 && candidateCycle.EndTime <= cursor)
+            {
+                continue;
+            }
+
+            replacementCycles.Add(candidateCycle);
+        }
+
+        return replacementCycles;
+    }
+
+    private static void ValidatePublishedPlan(VentilationPlan plan)
+    {
+        var orderedCycles = plan.Cycles.OrderBy(cycle => cycle.StartTime).ToList();
+        for (var index = 0; index < orderedCycles.Count; index++)
+        {
+            var cycle = orderedCycles[index];
+            if (cycle.EndTime <= cycle.StartTime)
+            {
+                throw new InvalidOperationException($"Cycle {cycle.CycleSequence} has non-positive duration.");
+            }
+
+            if (index > 0 && orderedCycles[index - 1].EndTime != cycle.StartTime)
+            {
+                throw new InvalidOperationException($"Cycle timeline is not continuous between sequence {orderedCycles[index - 1].CycleSequence} and {cycle.CycleSequence}.");
+            }
+
+            foreach (var command in cycle.Commands)
+            {
+                if (command.Timestamp < cycle.StartTime || command.Timestamp > cycle.EndTime)
+                {
+                    throw new InvalidOperationException($"Command {command.EquipmentId} in cycle {cycle.CycleSequence} is outside cycle bounds.");
+                }
+            }
+        }
+    }
+
+    private static ActiveCycleAdjustmentResult CreateKeepResult(VentilationCyclePlan? activeCycle, string reason) =>
+        new()
+        {
+            WasAdjusted = false,
+            Action = "Keep",
+            Reason = reason,
+            FinalCycle = activeCycle,
+            EffectivePlannedAirVolume = activeCycle?.PlannedAirVolume,
+            EffectiveFanOpenDurationSeconds = activeCycle?.FanOpenDurationSeconds,
+            EffectiveEndTime = activeCycle?.EndTime
+        };
+
+    private static bool CanRewriteTurnOffCommands(
+        VentilationCyclePlan cycle,
+        ControlCommandExecutionSnapshot executionSnapshot)
+    {
+        var turnOffCommands = cycle.Commands
+            .Where(command => command.EquipmentType == ControlledEquipmentType.FixedFanGroup
+                && command.CommandType == ControlCommandType.TurnOff)
+            .ToList();
+        if (turnOffCommands.Count == 0)
+        {
+            return false;
+        }
+
+        var stateByKey = executionSnapshot.Commands.ToDictionary(item => item.CommandKey, StringComparer.Ordinal);
+        foreach (var command in turnOffCommands)
+        {
+            var key = ControlCommandKeyBuilder.BuildCommandKey(command);
+            if (!stateByKey.TryGetValue(key, out var scheduled))
+            {
+                return false;
+            }
+
+            if (scheduled.State != ControlCommandLifecycleState.Planned)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static double ResolveEffectivePlannedAirVolume(
+        double activePlannedAirVolume,
+        int originalOpenDuration,
+        int adjustedOpenDuration,
+        int originalCycleSeconds,
+        int adjustedCycleSeconds)
+    {
+        if (activePlannedAirVolume <= 0)
+        {
+            return 0;
+        }
+
+        var openRatio = originalOpenDuration <= 0 ? 1 : adjustedOpenDuration / (double)originalOpenDuration;
+        var cycleRatio = adjustedCycleSeconds <= 0 ? 1 : originalCycleSeconds / (double)adjustedCycleSeconds;
+        return activePlannedAirVolume * openRatio * cycleRatio;
+    }
+
     private static int ResolveDesiredOpenDuration(
         int currentOpenDuration,
         double activePlannedAirVolume,
@@ -194,10 +401,6 @@ public sealed class PlanMergeService
         return Math.Clamp(desiredOpenDuration, 0, Math.Max(maxOpenDuration, 0));
     }
 
-    /// <summary>
-    /// 反推一个更适合新需求风量的周期总时长。
-    /// 用于“循环风机已经停止”时，通过提前结束当前周期来提升下一个周期的到来速度。
-    /// </summary>
     private static int ResolveDesiredCycleSeconds(
         int currentCycleSeconds,
         double activePlannedAirVolume,
@@ -212,40 +415,32 @@ public sealed class PlanMergeService
         return (int)Math.Round(currentCycleSeconds * Math.Clamp(ratio, 0, 1), MidpointRounding.AwayFromZero);
     }
 
-    /// <summary>
-    /// 生成周期内调整摘要文本。
-    /// 文本面向 UI 和日志，直观说明本次调整改写了哪些关键字段。
-    /// </summary>
     private static string BuildAdjustmentSummary(
         VentilationCyclePlan activeCycle,
-        VentilationCyclePlan candidateCycle,
         int adjustedOpenDuration,
-        DateTimeOffset adjustedEndTime)
+        DateTimeOffset adjustedEndTime,
+        double effectivePlannedAirVolume)
     {
         var items = new List<string>();
 
         if (adjustedOpenDuration != activeCycle.FanOpenDurationSeconds)
         {
-            items.Add($"开机 {activeCycle.FanOpenDurationSeconds}s -> {adjustedOpenDuration}s");
+            items.Add($"Open {activeCycle.FanOpenDurationSeconds}s -> {adjustedOpenDuration}s");
         }
 
         if (adjustedEndTime != activeCycle.EndTime)
         {
-            items.Add($"周期结束 {activeCycle.EndTime:HH:mm:ss} -> {adjustedEndTime:HH:mm:ss}");
+            items.Add($"End {activeCycle.EndTime:HH:mm:ss} -> {adjustedEndTime:HH:mm:ss}");
         }
 
-        if (Math.Abs(candidateCycle.PlannedAirVolume - activeCycle.PlannedAirVolume) >= 1)
+        if (Math.Abs(effectivePlannedAirVolume - activeCycle.PlannedAirVolume) >= 1)
         {
-            items.Add($"计划风量 {activeCycle.PlannedAirVolume:0.##} -> {candidateCycle.PlannedAirVolume:0.##}");
+            items.Add($"AirVolume {activeCycle.PlannedAirVolume:0.##} -> {effectivePlannedAirVolume:0.##}");
         }
 
-        return items.Count == 0 ? "周期内调整" : string.Join(" | ", items);
+        return items.Count == 0 ? "In-cycle adjustment" : string.Join(" | ", items);
     }
 
-    /// <summary>
-    /// 按新的开机时长重写固定风机关机命令。
-    /// 这里只改写关机时间，不改变设备集合、开启命令或其它命令类型。
-    /// </summary>
     private static IReadOnlyList<ControlCommand> RewriteFixedFanCommands(
         VentilationCyclePlan activeCycle,
         int adjustedOpenDurationSeconds)
@@ -261,18 +456,7 @@ public sealed class PlanMergeService
                     return command;
                 }
 
-                return new ControlCommand
-                {
-                    Timestamp = turnOffTime,
-                    EquipmentType = command.EquipmentType,
-                    EquipmentId = command.EquipmentId,
-                    CommandType = command.CommandType,
-                    Value = command.Value,
-                    Unit = command.Unit,
-                    Reason = command.Reason,
-                    CycleId = command.CycleId,
-                    CycleSequence = command.CycleSequence
-                };
+                return CopyCommand(command, timestamp: turnOffTime);
             })
             .OrderBy(command => command.Timestamp)
             .ThenBy(command => command.EquipmentType)
@@ -280,10 +464,6 @@ public sealed class PlanMergeService
             .ToList();
     }
 
-    /// <summary>
-    /// 解析当前周期允许的最小开机时长。
-    /// 过渡模式优先取当前档位的 MinOpenDuration，其余模式退回全局最小开机时间约束。
-    /// </summary>
     private static int ResolveMinimumOpenDuration(
         EnvironmentControlConfiguration configuration,
         VentilationCyclePlan activeCycle)
@@ -299,37 +479,50 @@ public sealed class PlanMergeService
             ?? configuration.Ventilation.Strategy.AirVolumeChangeLimit.FanUnitMinOpenTime;
     }
 
-    /// <summary>
-    /// 返回两个时间中的较大值。
-    /// 用于保证调整后的周期结束时间不会回退到当前时刻之前。
-    /// </summary>
     private static DateTimeOffset Max(DateTimeOffset left, DateTimeOffset right) =>
         left >= right ? left : right;
 
-    /// <summary>
-    /// 克隆一个周期并挂到新的 plan revision 和 cycle sequence 下。
-    /// 冻结保留周期虽然内容不变，但在对外视角上仍属于新的发布版本。
-    /// </summary>
+    private static ControlCommand CopyCommand(
+        ControlCommand command,
+        DateTimeOffset? timestamp = null,
+        Guid? cycleId = null,
+        int? cycleSequence = null) =>
+        new()
+        {
+            Timestamp = timestamp ?? command.Timestamp,
+            EquipmentType = command.EquipmentType,
+            EquipmentId = command.EquipmentId,
+            CommandType = command.CommandType,
+            Value = command.Value,
+            Unit = command.Unit,
+            Reason = command.Reason,
+            CycleId = cycleId ?? command.CycleId,
+            CycleSequence = cycleSequence ?? command.CycleSequence
+        };
+
+    private static IReadOnlyList<ControlCommand> CopyCommandsForCycle(
+        IReadOnlyList<ControlCommand> commands,
+        Guid cycleId,
+        int cycleSequence,
+        DateTimeOffset? sourceStartTime = null,
+        DateTimeOffset? targetStartTime = null) =>
+        commands
+            .Select(command => CopyCommand(
+                command,
+                timestamp: sourceStartTime is not null && targetStartTime is not null
+                    ? targetStartTime.Value + (command.Timestamp - sourceStartTime.Value)
+                    : command.Timestamp,
+                cycleId: cycleId,
+                cycleSequence: cycleSequence))
+            .ToList();
+
     private static VentilationCyclePlan CloneCycle(
         VentilationCyclePlan cycle,
         int cycleSequence,
         int planRevision,
         bool isFrozen)
     {
-        var remappedCommands = cycle.Commands
-            .Select(command => new ControlCommand
-            {
-                Timestamp = command.Timestamp,
-                EquipmentType = command.EquipmentType,
-                EquipmentId = command.EquipmentId,
-                CommandType = command.CommandType,
-                Value = command.Value,
-                Unit = command.Unit,
-                Reason = command.Reason,
-                CycleId = cycle.CycleId,
-                CycleSequence = cycleSequence
-            })
-            .ToList();
+        var remappedCommands = CopyCommandsForCycle(cycle.Commands, cycle.CycleId, cycleSequence);
 
         return new VentilationCyclePlan
         {
@@ -355,28 +548,15 @@ public sealed class PlanMergeService
         };
     }
 
-    /// <summary>
-    /// 把候选周期整体平移到新的起点。
-    /// 这里只平移时间轴，不改变模式、风量以及命令相对起点的偏移关系。
-    /// </summary>
     private static VentilationCyclePlan RebaseCycle(VentilationCyclePlan cycle, DateTimeOffset newStartTime)
     {
-        var originalStart = cycle.StartTime;
         var duration = cycle.EndTime - cycle.StartTime;
-        var rebasedCommands = cycle.Commands
-            .Select(command => new ControlCommand
-            {
-                Timestamp = newStartTime + (command.Timestamp - originalStart),
-                EquipmentType = command.EquipmentType,
-                EquipmentId = command.EquipmentId,
-                CommandType = command.CommandType,
-                Value = command.Value,
-                Unit = command.Unit,
-                Reason = command.Reason,
-                CycleId = cycle.CycleId,
-                CycleSequence = cycle.CycleSequence
-            })
-            .ToList();
+        var rebasedCommands = CopyCommandsForCycle(
+            cycle.Commands,
+            cycle.CycleId,
+            cycle.CycleSequence,
+            sourceStartTime: cycle.StartTime,
+            targetStartTime: newStartTime);
 
         return new VentilationCyclePlan
         {
@@ -401,4 +581,9 @@ public sealed class PlanMergeService
             Commands = rebasedCommands
         };
     }
+
+    private sealed record PlanPartition(
+        VentilationCyclePlan? ActiveCycle,
+        IReadOnlyList<VentilationCyclePlan> FrozenFutureCycles,
+        IReadOnlyList<VentilationCyclePlan> ReplaceableFutureCycles);
 }

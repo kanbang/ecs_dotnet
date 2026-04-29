@@ -1,5 +1,6 @@
 using System.Globalization;
 using Awing.EnvironmentControl.App.ViewModels;
+using Awing.EnvironmentControl.Domain.Runtime.Execution;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 
 namespace Awing.EnvironmentControl.App.Services;
@@ -12,10 +13,14 @@ public sealed class SimulationWorkbenchOverviewService
         DateTimeOffset executionNow,
         SimulationSessionSummaryContext context)
     {
-        var remainingCommands = Math.Max(context.CommandCount - context.NextCommandIndex, 0);
-        var nextCommand = context.NextCommandIndex >= 0 && context.NextCommandIndex < context.CommandCount
-            ? context.Commands[context.NextCommandIndex]
-            : null;
+        var pendingCommands = context.Commands
+            .Where(item => item.State == ControlCommandLifecycleState.Planned)
+            .OrderBy(item => item.Command.Timestamp)
+            .ThenBy(item => item.Command.EquipmentType)
+            .ThenBy(item => item.Command.EquipmentId, StringComparer.Ordinal)
+            .ToList();
+        var remainingCommands = pendingCommands.Count;
+        var nextCommand = pendingCommands.FirstOrDefault()?.Command;
 
         if (tick is null)
         {
@@ -24,7 +29,7 @@ public sealed class SimulationWorkbenchOverviewService
                 new("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
                 new("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
                 new("状态", context.Status),
-                new("说明", "尚未生成 Tick，可以先单步推进或启动模拟。"),
+                new("说明", "当前还没有生成 Tick，可以先单步推进或启动模拟。"),
                 new("待执行命令", remainingCommands.ToString()),
                 new("动态漂移", context.SignalSummary)
             ];
@@ -45,7 +50,10 @@ public sealed class SimulationWorkbenchOverviewService
             new("请求档位", tick.RequestedLevel ?? "-"),
             new("执行档位", tick.Level ?? "-"),
             new("执行阶段", FormatExecutionPhase(tick.ExecutionPhase)),
-            new("需求风量", FormatNumber(tick.DemandAirVolume)),
+            new("理论需求", FormatNumber(tick.RawDemandAirVolume)),
+            new("约束后需求", FormatNumber(tick.ConstrainedDemandAirVolume)),
+            new("采纳需求", FormatNumber(tick.SelectedDemandAirVolume)),
+            new("执行风量", FormatNumber(tick.ExecutedAirVolume)),
             new("计划风量", FormatNumber(tick.PlannedAirVolume)),
             new("当前周期", cycle is null ? "-" : $"#{cycle.CycleSequence} {cycle.StartTime:HH:mm:ss}-{cycle.EndTime:HH:mm:ss}"),
             new("周期内调整", cycle is null ? "-" : FormatCycleAdjustment(cycle)),
@@ -113,12 +121,12 @@ public sealed class SimulationWorkbenchOverviewService
         return new SimulationSelectedSampleDetails(
             cycle is null
                 ? $"采样 {tick.Timestamp:HH:mm:ss} | 模式 {FormatModeName(tick.Mode)} | 档位 {tick.Level ?? "-"}"
-                : $"采样 {tick.Timestamp:HH:mm:ss} | 模式 {FormatModeName(cycle.Mode)} | 执行档 {cycle.Level ?? "-"} | 请求档 {tick.RequestedLevel ?? "-"} | 周期 #{cycle.CycleSequence}",
+                : $"采样 {tick.Timestamp:HH:mm:ss} | 模式 {FormatModeName(cycle.Mode)} | 执行档位 {cycle.Level ?? "-"} | 请求档位 {tick.RequestedLevel ?? "-"} | 周期 #{cycle.CycleSequence}",
             tick.Reason ?? "当前样本没有额外原因说明。",
             cycle is null
                 ? "当前样本没有周期信息。"
                 : cycle.WasAdjustedInCycle
-                    ? $"周期内调整：{cycle.InCycleAdjustmentSummary ?? "已动态改写当前周期"}"
+                    ? $"周期内调整：{cycle.InCycleAdjustmentSummary ?? "已动态改写当前周期。"}"
                     : "当前样本没有周期内调整。");
     }
 
@@ -163,9 +171,8 @@ public sealed class SimulationWorkbenchOverviewService
 
 public sealed record SimulationSessionSummaryContext(
     string Status,
-    IReadOnlyList<ControlCommand> Commands,
+    IReadOnlyList<ScheduledControlCommand> Commands,
     int CommandCount,
-    int NextCommandIndex,
     int DispatchedCommandCount,
     string SignalSummary);
 

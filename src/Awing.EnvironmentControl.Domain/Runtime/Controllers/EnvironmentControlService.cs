@@ -1,6 +1,7 @@
 using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Decisions.StateMachine;
 using Awing.EnvironmentControl.Domain.Runtime.Context;
+using Awing.EnvironmentControl.Domain.Runtime.Execution;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 using Awing.EnvironmentControl.Domain.Runtime.Planning;
 
@@ -43,20 +44,23 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
         EnvironmentControlConfiguration configuration,
         EnvironmentControlInput input,
         EnvironmentControlState state,
+        ControlCommandExecutionSnapshot? executionSnapshot = null,
         EnvironmentControlPlannerOptions? options = null)
     {
         options ??= new EnvironmentControlPlannerOptions();
+        executionSnapshot ??= ControlCommandExecutionSnapshot.Empty;
 
         var planningState = ToPlanningState(state);
         var currentPlan = ToPlan(state);
-        var composition = Compose(configuration, input, planningState, currentPlan, options);
-        var publishedCycles = composition.PublishedPlan.Cycles;
+        var composition = Compose(configuration, input, planningState, currentPlan, executionSnapshot, options);
+        var publishedCycles = composition.MergeResult.PublishedPlan.Cycles;
         var currentCycle = ResolveCurrentCycle(publishedCycles, input.Timestamp);
         var nextState = BuildRuntimeState(
+            configuration,
             state,
             input,
             composition.Decision,
-            composition.PublishedPlan,
+            composition.MergeResult,
             publishedCycles,
             currentCycle);
         var events = EnvironmentControlEventBuilder.BuildEvents(
@@ -65,7 +69,7 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
             publishedCycles,
             currentCycle,
             composition.CandidatePlan,
-            composition.PublishedPlan,
+            composition.MergeResult.PublishedPlan,
             input.Timestamp,
             composition.Decision.TriggeredRules);
 
@@ -81,11 +85,16 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
             Level = composition.Decision.TargetLevel,
             RequestedLevel = composition.Decision.RequestedLevel,
             ExecutionPhase = composition.Decision.ExecutionPhase,
-            DemandAirVolume = composition.Decision.FinalDemandAirVolume,
+            RawDemandAirVolume = composition.Decision.RawDemandAirVolume,
+            ConstrainedDemandAirVolume = composition.Decision.ConstrainedDemandAirVolume,
+            SelectedDemandAirVolume = composition.Decision.SelectedDemandAirVolume,
+            ExecutedAirVolume = currentCycle?.PlannedAirVolume
+                ?? composition.MergeResult.ActiveCycleResult.EffectivePlannedAirVolume
+                ?? composition.Decision.ExecutedAirVolume,
             PlannedAirVolume = currentCycle?.PlannedAirVolume ?? publishedCycles.FirstOrDefault()?.PlannedAirVolume,
             CurrentCycle = currentCycle,
             PlannedCycles = publishedCycles,
-            Commands = composition.PublishedPlan.Cycles.SelectMany(cycle => cycle.Commands).OrderBy(command => command.Timestamp).ToList(),
+            Commands = composition.MergeResult.PublishedPlan.Cycles.SelectMany(cycle => cycle.Commands).OrderBy(command => command.Timestamp).ToList(),
             Events = events,
             TriggeredRules = composition.Decision.TriggeredRules,
             Reason = composition.Decision.Reason
@@ -98,13 +107,15 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
         EnvironmentControlInput input,
         VentilationControlState? currentState = null,
         VentilationPlan? currentPlan = null,
+        ControlCommandExecutionSnapshot? executionSnapshot = null,
         EnvironmentControlPlannerOptions? options = null)
     {
         currentState ??= VentilationControlState.Empty;
         options ??= new EnvironmentControlPlannerOptions();
+        executionSnapshot ??= ControlCommandExecutionSnapshot.Empty;
 
-        var composition = Compose(configuration, input, currentState, currentPlan, options);
-        var nextState = BuildPlanningState(currentState, input, composition.Decision, composition.PublishedPlan);
+        var composition = Compose(configuration, input, currentState, currentPlan, executionSnapshot, options);
+        var nextState = BuildPlanningState(currentState, input, composition.Decision, composition.MergeResult);
 
         return new VentilationPlanningResult
         {
@@ -112,7 +123,7 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
             Context = composition.Context,
             Decision = composition.Decision,
             CandidatePlan = composition.CandidatePlan,
-            PublishedPlan = composition.PublishedPlan,
+            PublishedPlan = composition.MergeResult.PublishedPlan,
             NextState = nextState
         };
     }
@@ -126,15 +137,16 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
         EnvironmentControlInput input,
         VentilationControlState currentState,
         VentilationPlan? currentPlan,
+        ControlCommandExecutionSnapshot executionSnapshot,
         EnvironmentControlPlannerOptions options)
     {
         var context = _contextResolver.Resolve(configuration, input, options);
         var decision = _decisionEngine.Decide(configuration, input, currentState, context);
         var nextPlanRevision = Math.Max(currentState.CurrentPlanRevision, currentPlan?.PlanRevision ?? 0) + 1;
         var candidatePlan = _cyclePlanner.BuildCandidatePlan(configuration, input, currentState, decision, options, nextPlanRevision);
-        var publishedPlan = _planMergeService.Merge(configuration, currentPlan, candidatePlan, input.Timestamp, options.FreezeLeadTime);
+        var mergeResult = _planMergeService.Merge(configuration, currentPlan, candidatePlan, input.Timestamp, options.FreezeLeadTime, executionSnapshot);
 
-        return new CompositionResult(context, decision, candidatePlan, publishedPlan);
+        return new CompositionResult(context, decision, candidatePlan, mergeResult);
     }
 
     /// <summary>
@@ -143,7 +155,8 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
     private static VentilationControlState ToPlanningState(EnvironmentControlState state) =>
         new()
         {
-            PreviousFinalDemandAirVolume = state.PreviousFinalDemandAirVolume,
+            PreviousDemandAirVolume = state.PreviousDemandAirVolume,
+            PreviousExecutedAirVolume = state.PreviousExecutedAirVolume,
             PreviousIndoorAverageTemperature = state.PreviousIndoorAverageTemperature,
             CurrentMode = state.CurrentMode,
             CurrentLevel = state.CurrentLevel,
@@ -187,34 +200,41 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
         VentilationControlState currentState,
         EnvironmentControlInput input,
         VentilationDecision decision,
-        VentilationPlan publishedPlan)
+        VentilationPlanMergeResult mergeResult)
     {
+        var publishedPlan = mergeResult.PublishedPlan;
         var firstCycle = publishedPlan.Cycles
             .OrderBy(cycle => cycle.StartTime)
             .FirstOrDefault();
+        var selectedDemandAirVolume = decision.SelectedDemandAirVolume;
+        var effectiveExecutedAirVolume = mergeResult.ActiveCycleResult.EffectivePlannedAirVolume ?? decision.ExecutedAirVolume;
+        var writeback = BuildCommonWritebackState(
+            input,
+            decision,
+            currentState.PreviousDemandAirVolume,
+            selectedDemandAirVolume);
 
         return new VentilationControlState
         {
-            PreviousFinalDemandAirVolume = decision.FinalDemandAirVolume,
+            PreviousDemandAirVolume = selectedDemandAirVolume,
+            PreviousExecutedAirVolume = effectiveExecutedAirVolume,
             PreviousIndoorAverageTemperature = input.IndoorAvgTemp ?? currentState.PreviousIndoorAverageTemperature,
             CurrentMode = decision.Mode,
             CurrentLevel = decision.TargetLevel,
             CurrentExecutionPhase = decision.ExecutionPhase,
             CurrentVariableFanFrequency = firstCycle?.VariableFanFrequency ?? currentState.CurrentVariableFanFrequency,
             CurrentAirInletOpening = firstCycle?.AirInletOpeningPercent ?? currentState.CurrentAirInletOpening,
-            CurrentAlternateSlot = ResolveNextAlternateSlot(currentState.CurrentAlternateSlot, decision.ExecutionTarget),
+            CurrentAlternateSlot = currentState.CurrentAlternateSlot,
             CurrentPlanRevision = publishedPlan.PlanRevision,
             LastModeOrLevelChangeTimestamp = !string.Equals(currentState.CurrentLevel, decision.TargetLevel, StringComparison.Ordinal)
                 || currentState.CurrentMode != decision.Mode
                 ? firstCycle?.StartTime
                 : currentState.LastModeOrLevelChangeTimestamp,
-            LastAirVolumeChangeTimestamp = HasDemandChanged(currentState.PreviousFinalDemandAirVolume, decision.FinalDemandAirVolume)
-                ? input.Timestamp
-                : currentState.LastAirVolumeChangeTimestamp,
-            MiniTrend = decision.MiniTrend,
-            TranMiniAdjustmentTrend = decision.TranMiniAdjustmentTrend,
-            LongitudinalAdjustmentTrend = decision.LongitudinalAdjustmentTrend,
-            CrossModeTransition = decision.CrossModeTransition,
+            LastAirVolumeChangeTimestamp = writeback.LastAirVolumeChangeTimestamp ?? currentState.LastAirVolumeChangeTimestamp,
+            MiniTrend = writeback.MiniTrend,
+            TranMiniAdjustmentTrend = writeback.TranMiniAdjustmentTrend,
+            LongitudinalAdjustmentTrend = writeback.LongitudinalAdjustmentTrend,
+            CrossModeTransition = writeback.CrossModeTransition,
             EquipmentStates = currentState.EquipmentStates
         };
     }
@@ -223,13 +243,36 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
     /// 将本轮决策结果沉淀回运行态。
     /// </summary>
     private static EnvironmentControlState BuildRuntimeState(
+        EnvironmentControlConfiguration configuration,
         EnvironmentControlState previousState,
         EnvironmentControlInput input,
         VentilationDecision decision,
-        VentilationPlan publishedPlan,
+        VentilationPlanMergeResult mergeResult,
         IReadOnlyList<VentilationCyclePlan> publishedCycles,
         VentilationCyclePlan? currentCycle)
     {
+        var publishedPlan = mergeResult.PublishedPlan;
+        var activeCycleAfterMerge = mergeResult.ActiveCycleResult.FinalCycle;
+        var currentCycleMatchesAdjustedCycle = currentCycle is not null
+            && activeCycleAfterMerge is not null
+            && currentCycle.CycleId == activeCycleAfterMerge.CycleId;
+        var effectiveExecutedAirVolume = currentCycleMatchesAdjustedCycle
+            ? mergeResult.ActiveCycleResult.EffectivePlannedAirVolume ?? currentCycle?.PlannedAirVolume ?? decision.ExecutedAirVolume
+            : currentCycle?.PlannedAirVolume
+                ?? mergeResult.ActiveCycleResult.EffectivePlannedAirVolume
+                ?? decision.ExecutedAirVolume;
+        var effectiveEndTime = currentCycleMatchesAdjustedCycle
+            ? mergeResult.ActiveCycleResult.EffectiveEndTime ?? currentCycle?.EndTime ?? previousState.CurrentCycleEndTime
+            : currentCycle?.EndTime
+                ?? mergeResult.ActiveCycleResult.EffectiveEndTime
+                ?? previousState.CurrentCycleEndTime;
+        var writeback = BuildCommonWritebackState(
+            input,
+            decision,
+            previousState.PreviousDemandAirVolume,
+            decision.SelectedDemandAirVolume);
+        var nextAlternateSlot = ResolveNextRuntimeAlternateSlot(configuration, previousState, currentCycle, input.Timestamp);
+
         return new EnvironmentControlState
         {
             CurrentMode = decision.Mode,
@@ -237,24 +280,23 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
             CurrentExecutionPhase = decision.ExecutionPhase,
             CurrentCycleSequence = currentCycle?.CycleSequence ?? previousState.CurrentCycleSequence,
             CurrentCycleStartTime = currentCycle?.StartTime ?? previousState.CurrentCycleStartTime,
-            CurrentCycleEndTime = currentCycle?.EndTime ?? previousState.CurrentCycleEndTime,
+            CurrentCycleEndTime = effectiveEndTime,
             FreezeLeadTime = publishedPlan.FreezeLeadTime,
-            PreviousFinalDemandAirVolume = decision.FinalDemandAirVolume,
+            PreviousDemandAirVolume = decision.SelectedDemandAirVolume,
+            PreviousExecutedAirVolume = effectiveExecutedAirVolume,
             PreviousIndoorAverageTemperature = input.IndoorAvgTemp ?? previousState.PreviousIndoorAverageTemperature,
             CurrentAirInletOpeningPercent = currentCycle?.AirInletOpeningPercent ?? previousState.CurrentAirInletOpeningPercent,
             CurrentVariableFanFrequency = currentCycle?.VariableFanFrequency ?? previousState.CurrentVariableFanFrequency,
-            CurrentAlternateSlot = ResolveNextAlternateSlot(previousState.CurrentAlternateSlot, decision.ExecutionTarget),
+            CurrentAlternateSlot = nextAlternateSlot,
             CurrentPlanRevision = publishedPlan.PlanRevision,
             LastModeOrLevelChangeTimestamp = HasModeOrLevelChanged(previousState, decision)
                 ? currentCycle?.StartTime ?? previousState.CurrentCycleStartTime ?? DateTimeOffset.MinValue
                 : previousState.LastModeOrLevelChangeTimestamp,
-            LastAirVolumeChangeTimestamp = HasDemandChanged(previousState.PreviousFinalDemandAirVolume, decision.FinalDemandAirVolume)
-                ? input.Timestamp
-                : previousState.LastAirVolumeChangeTimestamp,
-            MiniTrend = decision.MiniTrend,
-            TranMiniAdjustmentTrend = decision.TranMiniAdjustmentTrend,
-            LongitudinalAdjustmentTrend = decision.LongitudinalAdjustmentTrend,
-            CrossModeTransition = decision.CrossModeTransition,
+            LastAirVolumeChangeTimestamp = writeback.LastAirVolumeChangeTimestamp ?? previousState.LastAirVolumeChangeTimestamp,
+            MiniTrend = writeback.MiniTrend,
+            TranMiniAdjustmentTrend = writeback.TranMiniAdjustmentTrend,
+            LongitudinalAdjustmentTrend = writeback.LongitudinalAdjustmentTrend,
+            CrossModeTransition = writeback.CrossModeTransition,
             PublishedCycles = publishedCycles,
             EquipmentStates = previousState.EquipmentStates
         };
@@ -272,16 +314,44 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
     /// <summary>
     /// 计算下一拍交替风机槽位。
     /// </summary>
-    private static int ResolveNextAlternateSlot(int currentAlternateSlot, VentilationExecutionTarget target)
+    private static CommonWritebackState BuildCommonWritebackState(
+        EnvironmentControlInput input,
+        VentilationDecision decision,
+        double? previousDemand,
+        double? currentDemand) =>
+        new(
+            HasDemandChanged(previousDemand, currentDemand) ? input.Timestamp : null,
+            decision.MiniTrend,
+            decision.TranMiniAdjustmentTrend,
+            decision.LongitudinalAdjustmentTrend,
+            decision.CrossModeTransition);
+
+    private static int ResolveNextRuntimeAlternateSlot(
+        EnvironmentControlConfiguration configuration,
+        EnvironmentControlState previousState,
+        VentilationCyclePlan? currentCycle,
+        DateTimeOffset now)
     {
-        var alternateFanCount = target.TransitionalLevel?.FanUnitList.Count(fan => fan.OperationMode == FanOperationMode.Alternately) ?? 0;
-        if (alternateFanCount == 0 || target.AlternateRunCount <= 0)
+        var previousCycle = ResolveRecordedCurrentCycle(previousState);
+        if (previousCycle is null || currentCycle is null)
         {
-            return currentAlternateSlot;
+            return previousState.CurrentAlternateSlot;
         }
 
-        return (currentAlternateSlot + target.AlternateRunCount) % alternateFanCount;
+        if (previousCycle.CycleId == currentCycle.CycleId || previousState.CurrentCycleEndTime is null || now < previousState.CurrentCycleEndTime.Value)
+        {
+            return previousState.CurrentAlternateSlot;
+        }
+
+        var alternateFanCount = AlternateSlotPlanner.ResolveAlternatingFanCount(configuration, previousCycle);
+        return AlternateSlotPlanner.Advance(previousState.CurrentAlternateSlot, alternateFanCount, previousCycle.AlternateRunCount);
     }
+
+    private static VentilationCyclePlan? ResolveRecordedCurrentCycle(EnvironmentControlState state) =>
+        state.PublishedCycles.FirstOrDefault(cycle =>
+            cycle.StartTime == state.CurrentCycleStartTime
+            && cycle.EndTime == state.CurrentCycleEndTime
+            && cycle.CycleSequence == state.CurrentCycleSequence);
 
     /// <summary>
     /// 判断本拍是否发生模式或档位切换。
@@ -303,9 +373,16 @@ public sealed class EnvironmentControlService : IEnvironmentControlService
         return Math.Abs(previousDemand.Value - nextDemand.Value) > 1;
     }
 
+    private sealed record CommonWritebackState(
+        DateTimeOffset? LastAirVolumeChangeTimestamp,
+        MiniVentilationTrendState? MiniTrend,
+        VentilationAdjustmentTrendState? TranMiniAdjustmentTrend,
+        VentilationAdjustmentTrendState? LongitudinalAdjustmentTrend,
+        CrossModeTransitionState? CrossModeTransition);
+
     private sealed record CompositionResult(
         ResolvedVentilationContext Context,
         VentilationDecision Decision,
         VentilationPlan CandidatePlan,
-        VentilationPlan PublishedPlan);
+        VentilationPlanMergeResult MergeResult);
 }

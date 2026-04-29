@@ -62,27 +62,27 @@ public sealed class StateMachineDecisionEngine
 
         var desiredMode = _desiredModeResolver.Resolve(configuration, input, currentState, context, triggeredRules);
         var airVolume = _airVolumePipeline.Calculate(configuration, input, currentState, context, desiredMode, triggeredRules);
-        var requestedExecutionTarget = _executionTargetResolver.Resolve(configuration, desiredMode, airVolume.EffectiveDemandAirVolume, context);
+        var requestedExecutionTarget = _executionTargetResolver.Resolve(configuration, desiredMode, airVolume.ConstrainedDemandAirVolume, context);
         var selection = _selectionResolver.Resolve(
             configuration,
             input,
             currentState,
             context,
             desiredMode,
-            airVolume.EffectiveDemandAirVolume,
+            airVolume.ConstrainedDemandAirVolume,
             requestedExecutionTarget,
             airVolume.MiniTrend);
         var finalExecutionTarget = _executionTargetResolver.Resolve(
             configuration,
             selection.Mode,
-            selection.EffectiveDemandAirVolume,
+            selection.SelectedDemandAirVolume,
             context,
             selection.LevelName);
         var finalExecutionPhase = ResolveExecutionPhase(
             currentState,
             finalExecutionTarget.Mode,
             finalExecutionTarget.LevelName,
-            selection.EffectiveDemandAirVolume);
+            selection.SelectedDemandAirVolume);
 
         var machineContext = new StateMachineDecisionContext(
             configuration,
@@ -91,8 +91,11 @@ public sealed class StateMachineDecisionEngine
             context,
             desiredMode,
             airVolume.BaseAirVolume,
+            airVolume.RawDemandAirVolume,
             airVolume.CorrectedAirVolume,
-            selection.EffectiveDemandAirVolume,
+            airVolume.ConstrainedDemandAirVolume,
+            selection.SelectedDemandAirVolume,
+            finalExecutionTarget.PlannedAirVolume,
             triggeredRules,
             selection.MiniTrend,
             requestedExecutionTarget,
@@ -107,8 +110,11 @@ public sealed class StateMachineDecisionEngine
             Mode = selection.Mode,
             DesiredMode = desiredMode,
             BaseAirVolume = airVolume.BaseAirVolume,
+            RawDemandAirVolume = airVolume.RawDemandAirVolume,
             CorrectedAirVolume = airVolume.CorrectedAirVolume,
-            FinalDemandAirVolume = selection.EffectiveDemandAirVolume,
+            ConstrainedDemandAirVolume = airVolume.ConstrainedDemandAirVolume,
+            SelectedDemandAirVolume = selection.SelectedDemandAirVolume,
+            ExecutedAirVolume = finalExecutionTarget.PlannedAirVolume,
             TargetLevel = selection.LevelName,
             RequestedLevel = selection.RequestedLevelName ?? requestedExecutionTarget.LevelName,
             ExecutionPhase = finalExecutionPhase,
@@ -142,13 +148,13 @@ public sealed class StateMachineDecisionEngine
             return VentilationExecutionPhase.Stabilizing;
         }
 
-        if (currentState.PreviousFinalDemandAirVolume is null)
+        if (currentState.PreviousDemandAirVolume is null)
         {
             return VentilationExecutionPhase.Holding;
         }
 
-        var delta = finalDemandAirVolume - currentState.PreviousFinalDemandAirVolume.Value;
-        var tolerance = Math.Max(currentState.PreviousFinalDemandAirVolume.Value * 0.01, 1);
+        var delta = finalDemandAirVolume - currentState.PreviousDemandAirVolume.Value;
+        var tolerance = Math.Max(currentState.PreviousDemandAirVolume.Value * 0.01, 1);
         if (delta > tolerance)
         {
             return VentilationExecutionPhase.Upgrading;
@@ -174,8 +180,11 @@ internal sealed record StateMachineDecisionContext(
     ResolvedVentilationContext Context,
     VentilationMode DesiredMode,
     double? BaseAirVolume,
+    double? RawDemandAirVolume,
     double? CorrectedAirVolume,
-    double EffectiveDemandAirVolume,
+    double ConstrainedDemandAirVolume,
+    double SelectedDemandAirVolume,
+    double ExecutedAirVolume,
     IReadOnlyList<string> TriggeredRules,
     MiniVentilationTrendState? MiniTrend,
     VentilationExecutionTarget RequestedExecutionTarget,

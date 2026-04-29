@@ -45,18 +45,25 @@ public sealed class EnvironmentSimulationEngine
     public EnvironmentControlTickResult Step(EnvironmentSimulationSession session)
     {
         var input = session.InputSource.CreateInputFrame(session.TimeSource.CurrentTime);
+        var executionSnapshot = session.CommandScheduleState.Commands.Count == 0
+            ? ControlCommandExecutionSnapshot.Empty
+            : new ControlCommandExecutionSnapshot
+            {
+                Commands = session.CommandScheduleState.Commands
+            };
         var tick = _service.Tick(
             session.Configuration,
             input,
             session.CurrentState,
+            executionSnapshot,
             session.Options.ToPlannerOptions());
 
         session.LastInputFrame = input;
         session.LastTickResult = tick;
         session.CurrentState = tick.StateAfter;
         session.CommandScheduleState = session.CommandScheduleState.Commands.Count == 0
-            ? session.CommandScheduler.Initialize(tick.PlannedCycles, tick.Timestamp)
-            : session.CommandScheduler.UpdatePlan(session.CommandScheduleState, tick.PlannedCycles, tick.Timestamp).NextState;
+            ? session.CommandScheduler.Initialize(tick.PlannedCycles, tick.Timestamp, CommandCatchUpMode.DispatchDueCommands)
+            : session.CommandScheduler.UpdatePlan(session.CommandScheduleState, tick.PlannedCycles, tick.Timestamp, CommandCatchUpMode.DispatchDueCommands).NextState;
         session.TickHistory.Add(tick);
 
         while (session.TickHistory.Count > session.Options.MaxHistoryEntries)

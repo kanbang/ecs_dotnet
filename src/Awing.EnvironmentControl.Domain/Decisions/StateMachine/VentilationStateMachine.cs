@@ -150,7 +150,7 @@ internal sealed class MiniVentilationStateNode : VentilationStateNodeBase
     {
         var explanation =
             $"处于最小通风状态内收敛；{DescribeLevelDelta(context.CurrentLevel, context.RequestedExecutionTarget.LevelName, context.FinalLevel)}；" +
-            $"需求风量 {context.EffectiveDemandAirVolume:0.##}。";
+            $"需求风量 {context.SelectedDemandAirVolume:0.##}。";
         return new StateMachineEvaluation(nameof(MiniVentilationStateNode), "SameModeStabilization", explanation);
     }
 }
@@ -166,7 +166,7 @@ internal sealed class TransitionalVentilationStateNode : VentilationStateNodeBas
     {
         var explanation =
             $"处于过渡通风状态内收敛；{DescribeLevelDelta(context.CurrentLevel, context.RequestedExecutionTarget.LevelName, context.FinalLevel)}；" +
-            $"最终风量 {context.EffectiveDemandAirVolume:0.##}。";
+            $"最终执行风量 {context.ExecutedAirVolume:0.##}。";
         return new StateMachineEvaluation(nameof(TransitionalVentilationStateNode), "SameModeStabilization", explanation);
     }
 }
@@ -182,7 +182,7 @@ internal sealed class LongitudinalVentilationStateNode : VentilationStateNodeBas
     {
         var explanation =
             $"处于纵向通风状态内收敛；{DescribeLevelDelta(context.CurrentLevel, context.RequestedExecutionTarget.LevelName, context.FinalLevel)}；" +
-            $"最终风量 {context.EffectiveDemandAirVolume:0.##}。";
+            $"最终执行风量 {context.ExecutedAirVolume:0.##}。";
         return new StateMachineEvaluation(nameof(LongitudinalVentilationStateNode), "SameModeStabilization", explanation);
     }
 }
