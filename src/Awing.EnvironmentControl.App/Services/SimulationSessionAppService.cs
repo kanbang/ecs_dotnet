@@ -1,4 +1,5 @@
 using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.AIECCS.Runtime;
 using Awing.EnvironmentControl.Domain.Runtime.Execution;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 using Awing.EnvironmentControl.Simulation.Models;
@@ -9,6 +10,15 @@ namespace Awing.EnvironmentControl.App.Services;
 public sealed class SimulationSessionAppService
 {
     private readonly EnvironmentSimulationEngine _engine = new();
+    private readonly AieccsSimulationEngine _aieccsEngine = new(
+        new AieccsCycleEngine(
+            new PassThroughEnvironmentStateEstimator(),
+            new V1PhysicsStateCalculator(),
+            new V1PerceivedTemperatureCalculator(),
+            new V1DynamicParameterEstimator(),
+            new V1DemandCoordinator(new V1VentilationDemandGenerator()),
+            new V1ControlSolver(),
+            new ApproveFirstCandidateSafetyJudge()));
 
     public EnvironmentSimulationSession CreateSession(
         EnvironmentControlConfiguration configuration,
@@ -60,16 +70,23 @@ public sealed class SimulationSessionAppService
     }
 
     public EnvironmentControlTickResult Step(EnvironmentSimulationSession session) =>
-        _engine.Step(session);
+        StepBoth(session);
 
     public void Advance(EnvironmentSimulationSession session, int steps)
     {
         for (var index = 0; index < steps; index++)
         {
-            _engine.Step(session);
+            StepBoth(session);
         }
     }
 
     public IReadOnlyList<ControlCommand> AdvanceExecution(EnvironmentSimulationSession session, DateTimeOffset targetTime) =>
         _engine.AdvanceExecution(session, targetTime);
+
+    private EnvironmentControlTickResult StepBoth(EnvironmentSimulationSession session)
+    {
+        var tick = _engine.Step(session);
+        _aieccsEngine.Step(session);
+        return tick;
+    }
 }

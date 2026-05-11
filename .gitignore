@@ -46,4 +46,39 @@ Desktop.ini
 *.db-shm
 *.db-wal
 
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+*.pyo
+.Python
+.python-version
+
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python packaging
+build/
+dist/
+site/
+*.egg
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# Python tooling caches
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.pyre/
+.hypothesis/
+.tox/
+.nox/
+htmlcov/
+
+# Jupyter
+.ipynb_checkpoints/
 参考/

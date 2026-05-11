@@ -164,6 +164,43 @@ public partial class MainWindow : Window
         vm.SimulationWorkbench.ApplySignalPreset(key);
     }
 
+    private void ApplySimulationAieccsPreset_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm || sender is not Button button || button.Tag is not string key)
+        {
+            return;
+        }
+
+        vm.SimulationWorkbench.ApplyAieccsPreset(key);
+    }
+
+    private void CaptureSimulationAieccsParameters_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.SimulationWorkbench.CaptureCurrentAieccsParameters();
+        }
+    }
+
+    private void ApplySelectedSimulationAieccsParameters_Click(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.SimulationWorkbench.ApplySelectedAieccsParameters();
+        }
+    }
+
+    private void ResetReplaySimulationAieccsParameters_Click(object? sender, RoutedEventArgs e)
+    {
+        _simulationTimer.Stop();
+        _instructionTimer.Stop();
+
+        if (DataContext is MainWindowViewModel vm)
+        {
+            vm.SimulationWorkbench.ResetAndReplaySelectedAieccsParameters();
+        }
+    }
+
     private void AddSimulationSignalEvent_Click(object? sender, RoutedEventArgs e)
     {
         if (DataContext is MainWindowViewModel vm)

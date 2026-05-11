@@ -1,0 +1,525 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Awing.EnvironmentControl.App.ViewModels"
+             x:Class="Awing.EnvironmentControl.App.Views.AieccsFlowView"
+             x:DataType="vm:SimulationWorkbenchViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.surface-root">
+      <Setter Property="Background" Value="#111417" />
+      <Setter Property="BorderBrush" Value="#31373D" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="18" />
+    </Style>
+    <Style Selector="Border.surface-panel">
+      <Setter Property="Background" Value="#171B1F" />
+      <Setter Property="BorderBrush" Value="#30363D" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="16" />
+    </Style>
+    <Style Selector="Border.surface-soft">
+      <Setter Property="Background" Value="#1B2025" />
+      <Setter Property="BorderBrush" Value="#363D45" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="14" />
+    </Style>
+    <Style Selector="TextBlock.page-title">
+      <Setter Property="FontSize" Value="24" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#FBF7F0" />
+    </Style>
+    <Style Selector="TextBlock.section-title">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#F4EFE7" />
+    </Style>
+    <Style Selector="TextBlock.section-subtitle">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="#B9C0C8" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.body-text">
+      <Setter Property="Foreground" Value="#EAE4DA" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Border.metric-block">
+      <Setter Property="Background" Value="#20262C" />
+      <Setter Property="BorderBrush" Value="#3A424B" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="Margin" Value="0,0,10,10" />
+      <Setter Property="MinHeight" Value="56" />
+    </Style>
+    <Style Selector="TextBlock.metric-name">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="#A5AFB8" />
+    </Style>
+    <Style Selector="TextBlock.metric-value">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#F7F2EA" />
+    </Style>
+    <Style Selector="Border.stage-card">
+      <Setter Property="Background" Value="#1A2025" />
+      <Setter Property="BorderBrush" Value="#37414A" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,18,14" />
+      <Setter Property="Width" Value="324" />
+    </Style>
+    <Style Selector="Border.stage-accent">
+      <Setter Property="Height" Value="5" />
+      <Setter Property="CornerRadius" Value="10,10,0,0" />
+    </Style>
+    <Style Selector="Border.status-pill">
+      <Setter Property="Background" Value="#242B31" />
+      <Setter Property="BorderBrush" Value="#46515C" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="10,4" />
+    </Style>
+    <Style Selector="TextBlock.status-pill-text">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="#DAD3C8" />
+    </Style>
+    <Style Selector="Border.comparison-card">
+      <Setter Property="Background" Value="#1F252B" />
+      <Setter Property="BorderBrush" Value="#39414A" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="12" />
+      <Setter Property="Margin" Value="0,0,12,12" />
+      <Setter Property="Width" Value="248" />
+    </Style>
+    <Style Selector="ListBox.history-list">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.history-list ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ListBox.history-list ListBoxItem:selected Border.history-row">
+      <Setter Property="Background" Value="#252D34" />
+      <Setter Property="BorderBrush" Value="#708292" />
+    </Style>
+    <Style Selector="Border.history-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="#313840" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Padding" Value="11,10" />
+    </Style>
+  </UserControl.Styles>
+
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Border Classes="surface-root">
+      <StackPanel Spacing="16">
+        <Grid ColumnDefinitions="*,430" ColumnSpacing="16">
+          <Border Classes="surface-soft">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="page-title" Text="AIECCS 机理观测台" />
+              <TextBlock Classes="body-text" Text="{Binding AieccsVisualHeadline}" />
+              <TextBlock Classes="section-subtitle" Text="{Binding AieccsVisualSafetyHeadline}" />
+              <ItemsControl ItemsSource="{Binding AieccsVisualStateRows}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SimulationKeyValueRowViewModel">
+                    <Border Classes="metric-block" Width="122">
+                      <StackPanel Spacing="2">
+                        <TextBlock Classes="metric-name" Text="{Binding Name}" />
+                        <TextBlock Classes="metric-value" Text="{Binding Value}" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Grid.Column="1" Classes="surface-soft" MinWidth="430">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="section-title" Text="观测焦点" />
+              <TextBlock Classes="section-subtitle" Text="这一页优先回答三件事：当前环境状态如何、AIECCS 如何推导、最终为何这样执行。" />
+              <ItemsControl ItemsSource="{Binding AieccsVisualDynamicParameterRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SimulationKeyValueRowViewModel">
+                    <Grid ColumnDefinitions="94,*" Margin="0,0,0,6">
+                      <TextBlock Classes="metric-name" Text="{Binding Name}" />
+                      <TextBlock Grid.Column="1"
+                                 Foreground="#EDE7DC"
+                                 FontWeight="SemiBold"
+                                 Text="{Binding Value}"
+                                 TextWrapping="Wrap" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <Border Classes="surface-panel">
+          <Grid RowDefinitions="Auto,12,*">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="section-title" Text="实时求解链" />
+              <TextBlock Classes="section-subtitle" Text="从环境状态估计到最终执行命令，按控制器真实的计算顺序横向展开。" />
+            </StackPanel>
+
+            <ScrollViewer Grid.Row="2"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Disabled"
+                          Padding="0,6,0,10">
+              <Border Padding="8,0,18,6" Background="Transparent">
+                <ItemsControl ItemsSource="{Binding AieccsVisualStages}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AieccsVisualizationStageViewModel">
+                    <Border Classes="stage-card">
+                      <Grid RowDefinitions="Auto,*">
+                        <Border Classes="stage-accent" Background="{Binding AccentBrush}" />
+                        <StackPanel Grid.Row="1" Spacing="10" Margin="14">
+                          <StackPanel Spacing="6">
+                            <TextBlock Classes="section-title" FontSize="15" Text="{Binding Title}" />
+                            <TextBlock Classes="section-subtitle" Text="{Binding Subtitle}" />
+                            <Border Classes="status-pill" HorizontalAlignment="Left">
+                              <TextBlock Classes="status-pill-text" Text="{Binding Status}" />
+                            </Border>
+                          </StackPanel>
+
+                          <TextBlock Classes="body-text" FontSize="12" Text="{Binding Summary}" />
+
+                          <ItemsControl ItemsSource="{Binding Metrics}" Margin="2,2,0,0">
+                            <ItemsControl.ItemsPanel>
+                              <ItemsPanelTemplate>
+                                <WrapPanel ItemWidth="142" />
+                              </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:SimulationKeyValueRowViewModel">
+                                <Border Classes="metric-block" Width="132">
+                                  <StackPanel Spacing="2">
+                                    <TextBlock Classes="metric-name" Text="{Binding Name}" />
+                                    <TextBlock Classes="metric-value" Text="{Binding Value}" TextWrapping="Wrap" />
+                                  </StackPanel>
+                                </Border>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+
+                          <ItemsControl ItemsSource="{Binding Notes}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate>
+                                <TextBlock Classes="section-subtitle" Margin="0,0,0,2" Text="{Binding}" TextWrapping="Wrap" />
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              </Border>
+            </ScrollViewer>
+          </Grid>
+        </Border>
+
+        <Grid ColumnDefinitions="360,16,*">
+          <Border Classes="surface-panel">
+            <Grid RowDefinitions="Auto,10,*">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="section-title" Text="历史锚点" />
+                <TextBlock Classes="section-subtitle" Text="选一条历史周期，右侧差异卡片和下方剖面会同步切换。" />
+              </StackPanel>
+
+              <Border Grid.Row="2" Classes="surface-soft" Padding="0">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              MaxHeight="520">
+                  <ListBox Classes="history-list"
+                           ItemsSource="{Binding AieccsSampleRows}"
+                           AutoScrollToSelectedItem="False"
+                           IsTabStop="False"
+                           SelectedItem="{Binding SelectedAieccsHistoricalSample}">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SimulationAieccsSampleRowViewModel">
+                        <Border Classes="history-row">
+                          <Grid ColumnDefinitions="70,*,88" ColumnSpacing="8">
+                            <TextBlock Foreground="#F0EBDD" FontWeight="Bold" Text="{Binding Time}" />
+                            <StackPanel Grid.Column="1" Spacing="2">
+                              <TextBlock Foreground="#EFE9DD" Text="{Binding Mode}" TextWrapping="Wrap" />
+                              <TextBlock Classes="section-subtitle" Text="{Binding Safety}" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="2"
+                                       HorizontalAlignment="Right"
+                                       Foreground="#7ED6BF"
+                                       FontWeight="SemiBold"
+                                       Text="{Binding TargetAirflow}"
+                                       TextWrapping="Wrap" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </ScrollViewer>
+              </Border>
+            </Grid>
+          </Border>
+
+          <Border Grid.Column="2" Classes="surface-panel">
+            <Grid RowDefinitions="Auto,10,*">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="section-title" Text="当前 vs 历史" />
+                <TextBlock Classes="section-subtitle" Text="先看差异卡片，再回到下方剖面理解为什么会变。" />
+              </StackPanel>
+
+              <ScrollViewer Grid.Row="2"
+                            VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled"
+                            MaxHeight="520">
+                <ItemsControl ItemsSource="{Binding AieccsVisualComparisonRows}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AieccsVisualizationComparisonRowViewModel">
+                      <Border Classes="comparison-card">
+                        <StackPanel Spacing="10">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Foreground="#F2EEE8"
+                                       FontWeight="Bold"
+                                       Text="{Binding Metric}"
+                                       TextWrapping="Wrap" />
+                            <Border Grid.Column="1"
+                                    Classes="status-pill"
+                                    BorderBrush="{Binding DeltaBrush}">
+                              <TextBlock Classes="status-pill-text"
+                                         Foreground="{Binding DeltaBrush}"
+                                         Text="{Binding Delta}" />
+                            </Border>
+                          </Grid>
+
+                          <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                            <Border Classes="surface-soft" Padding="10">
+                              <StackPanel Spacing="2">
+                                <TextBlock Classes="metric-name" Text="当前" />
+                                <TextBlock Classes="metric-value" FontSize="16" Text="{Binding CurrentValue}" TextWrapping="Wrap" />
+                              </StackPanel>
+                            </Border>
+                            <Border Grid.Column="1" Classes="surface-soft" Padding="10">
+                              <StackPanel Spacing="2">
+                                <TextBlock Classes="metric-name" Text="历史" />
+                                <TextBlock Classes="metric-value" FontSize="16" Foreground="#D0C7BA" Text="{Binding HistoricalValue}" TextWrapping="Wrap" />
+                              </StackPanel>
+                            </Border>
+                          </Grid>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </Grid>
+          </Border>
+        </Grid>
+
+        <Border Classes="surface-panel">
+          <Grid RowDefinitions="Auto,12,*">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="section-title" Text="双剖面对照" />
+              <TextBlock Classes="section-subtitle" Text="把当前周期和历史样本放进同一空间语义里，先看气流，再看节点，最后对应上面的差异卡片。" />
+            </StackPanel>
+
+            <Grid Grid.Row="2" ColumnDefinitions="*,20,*">
+              <Border Classes="surface-soft">
+                <Grid RowDefinitions="Auto,8,*">
+                  <StackPanel Spacing="2">
+                    <TextBlock Foreground="#F1ECE2" FontWeight="Bold" Text="当前周期" />
+                    <TextBlock Classes="section-subtitle" Text="最新一次 AIECCS 周期结果" />
+                  </StackPanel>
+
+                  <Viewbox Grid.Row="2"
+                           Stretch="Uniform"
+                           StretchDirection="DownOnly"
+                           HorizontalAlignment="Center"
+                           MaxHeight="450"
+                           Margin="8,8,8,0">
+                    <Canvas Width="840" Height="460">
+                      <Border Width="770" Height="300" Canvas.Left="34" Canvas.Top="78" BorderBrush="#4D4437" BorderThickness="2" CornerRadius="14" Background="#131618" />
+                      <Border Width="788" Height="22" Canvas.Left="26" Canvas.Top="54" Background="#2C261F" CornerRadius="12" />
+                      <Border Width="610" Height="98" Canvas.Left="118" Canvas.Top="186" Background="#302816" BorderBrush="#6E5A22" BorderThickness="1" CornerRadius="42" />
+                      <TextBlock Canvas.Left="378" Canvas.Top="226" Foreground="#DDBB63" FontSize="15" FontWeight="Bold" Text="禽群区" />
+
+                      <ItemsControl ItemsSource="{Binding AieccsSpatialLinks}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <Grid Width="840" Height="460" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:AieccsSpatialLinkViewModel">
+                            <Canvas Width="840" Height="460">
+                              <Border Width="{Binding Width}"
+                                      Height="{Binding Height}"
+                                      Canvas.Left="{Binding Left}"
+                                      Canvas.Top="{Binding Top}"
+                                      Background="{Binding Background}"
+                                      BorderBrush="{Binding Border}"
+                                      BorderThickness="1"
+                                      CornerRadius="999" />
+                              <TextBlock Width="{Binding LabelWidth}"
+                                         Canvas.Left="{Binding LabelLeft}"
+                                         Canvas.Top="{Binding LabelTop}"
+                                         TextAlignment="Center"
+                                         FontSize="10"
+                                         FontWeight="SemiBold"
+                                         Foreground="#70808F"
+                                         Background="#18121416"
+                                         Text="{Binding Label}" />
+                            </Canvas>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+
+                      <ItemsControl ItemsSource="{Binding AieccsSpatialNodes}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <Grid Width="840" Height="460" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:AieccsSpatialNodeViewModel">
+                            <Canvas Width="840" Height="460">
+                              <Border Width="{Binding Width}"
+                                      Height="{Binding Height}"
+                                      Canvas.Left="{Binding Left}"
+                                      Canvas.Top="{Binding Top}"
+                                      Background="{Binding Background}"
+                                      BorderBrush="{Binding Border}"
+                                      BorderThickness="1"
+                                      CornerRadius="8"
+                                      Padding="10,9,10,10">
+                                <StackPanel Spacing="3">
+                                  <TextBlock Foreground="#1A1B1D" FontSize="12.5" FontWeight="Bold" Text="{Binding Title}" />
+                                  <TextBlock Foreground="#111315" FontSize="16" FontWeight="Bold" Text="{Binding Value}" />
+                                  <TextBlock Foreground="#2B3035" FontSize="10.5" LineHeight="13" TextWrapping="Wrap" Text="{Binding Detail}" />
+                                </StackPanel>
+                              </Border>
+                            </Canvas>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Canvas>
+                  </Viewbox>
+                </Grid>
+              </Border>
+
+              <Border Grid.Column="2" Classes="surface-soft">
+                <Grid RowDefinitions="Auto,8,*">
+                  <StackPanel Spacing="2">
+                    <TextBlock Foreground="#F1ECE2" FontWeight="Bold" Text="历史周期" />
+                    <TextBlock Classes="section-subtitle"
+                               MaxWidth="380"
+                               Text="{Binding AieccsHistoricalSpatialHeadline}"
+                               TextWrapping="Wrap" />
+                  </StackPanel>
+
+                  <Viewbox Grid.Row="2"
+                           Stretch="Uniform"
+                           StretchDirection="DownOnly"
+                           HorizontalAlignment="Center"
+                           MaxHeight="450"
+                           Margin="8,8,8,0">
+                    <Canvas Width="840" Height="460">
+                      <Border Width="770" Height="300" Canvas.Left="34" Canvas.Top="78" BorderBrush="#4D4437" BorderThickness="2" CornerRadius="14" Background="#131618" />
+                      <Border Width="788" Height="22" Canvas.Left="26" Canvas.Top="54" Background="#2C261F" CornerRadius="12" />
+                      <Border Width="610" Height="98" Canvas.Left="118" Canvas.Top="186" Background="#302816" BorderBrush="#6E5A22" BorderThickness="1" CornerRadius="42" />
+                      <TextBlock Canvas.Left="378" Canvas.Top="226" Foreground="#DDBB63" FontSize="15" FontWeight="Bold" Text="禽群区" />
+
+                      <ItemsControl ItemsSource="{Binding AieccsHistoricalSpatialLinks}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <Grid Width="840" Height="460" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:AieccsSpatialLinkViewModel">
+                            <Canvas Width="840" Height="460">
+                              <Border Width="{Binding Width}"
+                                      Height="{Binding Height}"
+                                      Canvas.Left="{Binding Left}"
+                                      Canvas.Top="{Binding Top}"
+                                      Background="{Binding Background}"
+                                      BorderBrush="{Binding Border}"
+                                      BorderThickness="1"
+                                      CornerRadius="999" />
+                              <TextBlock Width="{Binding LabelWidth}"
+                                         Canvas.Left="{Binding LabelLeft}"
+                                         Canvas.Top="{Binding LabelTop}"
+                                         TextAlignment="Center"
+                                         FontSize="10"
+                                         FontWeight="SemiBold"
+                                         Foreground="#70808F"
+                                         Background="#18121416"
+                                         Text="{Binding Label}" />
+                            </Canvas>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+
+                      <ItemsControl ItemsSource="{Binding AieccsHistoricalSpatialNodes}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <Grid Width="840" Height="460" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:AieccsSpatialNodeViewModel">
+                            <Canvas Width="840" Height="460">
+                              <Border Width="{Binding Width}"
+                                      Height="{Binding Height}"
+                                      Canvas.Left="{Binding Left}"
+                                      Canvas.Top="{Binding Top}"
+                                      Background="{Binding Background}"
+                                      BorderBrush="{Binding Border}"
+                                      BorderThickness="1"
+                                      CornerRadius="8"
+                                      Padding="10,9,10,10">
+                                <StackPanel Spacing="3">
+                                  <TextBlock Foreground="#1A1B1D" FontSize="12.5" FontWeight="Bold" Text="{Binding Title}" />
+                                  <TextBlock Foreground="#111315" FontSize="16" FontWeight="Bold" Text="{Binding Value}" />
+                                  <TextBlock Foreground="#2B3035" FontSize="10.5" LineHeight="13" TextWrapping="Wrap" Text="{Binding Detail}" />
+                                </StackPanel>
+                              </Border>
+                            </Canvas>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Canvas>
+                  </Viewbox>
+                </Grid>
+              </Border>
+            </Grid>
+          </Grid>
+        </Border>
+      </StackPanel>
+    </Border>
+  </ScrollViewer>
+</UserControl>

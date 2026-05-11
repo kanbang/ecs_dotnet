@@ -14,7 +14,6 @@ namespace Awing.EnvironmentControl.App.Views;
 public partial class TimelineChartsView : UserControl
 {
     private static readonly TimeSpan PanThrottle = TimeSpan.FromMilliseconds(40);
-    private const string ChineseFontName = "Microsoft YaHei UI";
     private static readonly Color AxisTextColor = Color.FromHex("#5F5142");
     private const float UnifiedLeftAxisSize = 104f;
     private static readonly Color CurrentTimeLineColor = Color.FromHex("#B42318");
@@ -687,15 +686,7 @@ public partial class TimelineChartsView : UserControl
         plot.Legend.BackgroundColor = Color.FromHex("#FFF7EA");
         plot.Legend.OutlineColor = Color.FromHex("#D7D0C3");
         plot.Legend.FontColor = AxisTextColor;
-        plot.Legend.FontName = ChineseFontName;
-        plot.Legend.SetBestFontOnEachRender = false;
-
-        ApplyChineseFont(plot.Axes.Bottom);
-        ApplyChineseFont(plot.Axes.Left);
-        foreach (var panel in plot.Axes.GetPanels())
-        {
-            ApplyChineseFont(panel);
-        }
+        ScottPlotFontHelper.ApplyPlotChineseText(plot, includeLegend: true);
     }
 
     private static void SetLeftAxisTitle(Plot plot, string title)
@@ -724,7 +715,7 @@ public partial class TimelineChartsView : UserControl
         plot.Axes.SetLimitsY(Math.Min(minFloor, bottom - padding), top + padding);
         plot.Axes.Left.IsVisible = showAxis;
         ApplyUnifiedLeftAxisLayout(plot.Axes.Left);
-        ApplyChineseFont(plot.Axes.Left);
+        ScottPlotFontHelper.ApplyChineseFont(plot.Axes.Left);
     }
 
     private static void ConfigureDiscreteAxis(
@@ -740,7 +731,7 @@ public partial class TimelineChartsView : UserControl
         plot.Axes.Left.TickGenerator = new ScottPlot.TickGenerators.NumericManual(ticks, labels);
         ApplyUnifiedLeftAxisLayout(plot.Axes.Left);
         ForceAxisTickFont(plot.Axes.Left, labels);
-        ApplyChineseFont(plot.Axes.Left);
+        ScottPlotFontHelper.ApplyChineseFont(plot.Axes.Left);
     }
 
     private static void ApplyUnifiedLeftAxisLayout(object axis)
@@ -835,24 +826,9 @@ public partial class TimelineChartsView : UserControl
         };
     }
 
-    private static void ApplyChineseFont(object? target)
-    {
-        if (target is null)
-        {
-            return;
-        }
-
-        var type = target.GetType();
-        type.GetProperty("FontName")?.SetValue(target, ChineseFontName);
-        ApplyChineseFont(type.GetProperty("Label")?.GetValue(target));
-        ApplyChineseFont(type.GetProperty("LabelStyle")?.GetValue(target));
-        ApplyChineseFont(type.GetProperty("TickLabelStyle")?.GetValue(target));
-        type.GetMethod("SetBestFont", Type.EmptyTypes)?.Invoke(target, null);
-    }
-
     private static void ApplyAxisTitleStyle(object axis)
     {
-        ApplyChineseFont(axis);
+        ScottPlotFontHelper.ApplyChineseFont(axis);
 
         var axisType = axis.GetType();
         var label = axisType.GetProperty("Label")?.GetValue(axis);
@@ -877,7 +853,7 @@ public partial class TimelineChartsView : UserControl
             return;
         }
 
-        ApplyChineseFont(target);
+        ScottPlotFontHelper.ApplyChineseFont(target);
         TrySetProperty(target, "FontSize", fontSize);
         TrySetProperty(target, "TextSize", fontSize);
         TrySetProperty(target, "FontColor", color);
@@ -892,7 +868,7 @@ public partial class TimelineChartsView : UserControl
             return;
         }
 
-        ApplyChineseFont(line);
+        ScottPlotFontHelper.ApplyChineseFont(line);
         ApplyTextStyle(line, fontSize, fontColor);
         ApplyTextStyle(line.GetType().GetProperty("LabelStyle")?.GetValue(line), fontSize, fontColor);
         TrySetProperty(line, "LabelBackgroundColor", backgroundColor);
@@ -1029,7 +1005,7 @@ public partial class TimelineChartsView : UserControl
 
     private static void ForceAxisTickFont(object axis, IEnumerable<string> labels)
     {
-        ApplyChineseFont(axis);
+        ScottPlotFontHelper.ApplyChineseFont(axis);
 
         var tickLabelStyle = axis.GetType().GetProperty("TickLabelStyle")?.GetValue(axis);
         if (tickLabelStyle is null)
@@ -1038,7 +1014,7 @@ public partial class TimelineChartsView : UserControl
         }
 
         var sampleText = string.Join(" ", labels);
-        tickLabelStyle.GetType().GetProperty("FontName")?.SetValue(tickLabelStyle, ChineseFontName);
+        tickLabelStyle.GetType().GetProperty("FontName")?.SetValue(tickLabelStyle, ScottPlotFontHelper.DefaultChineseFontName);
         tickLabelStyle.GetType().GetProperty("Text")?.SetValue(tickLabelStyle, sampleText);
         tickLabelStyle.GetType().GetMethod("SetBestFont", Type.EmptyTypes)?.Invoke(tickLabelStyle, null);
     }

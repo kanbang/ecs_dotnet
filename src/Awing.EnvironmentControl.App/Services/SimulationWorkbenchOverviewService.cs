@@ -1,5 +1,6 @@
 using System.Globalization;
 using Awing.EnvironmentControl.App.ViewModels;
+using Awing.EnvironmentControl.Domain.AIECCS.Models;
 using Awing.EnvironmentControl.Domain.Runtime.Execution;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 
@@ -22,26 +23,25 @@ public sealed class SimulationWorkbenchOverviewService
         var remainingCommands = pendingCommands.Count;
         var nextCommand = pendingCommands.FirstOrDefault()?.Command;
 
+        var rows = new List<SimulationKeyValueRowViewModel>
+        {
+            new("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
+            new("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
+            new("状态", context.Status)
+        };
+
         if (tick is null)
         {
-            return
-            [
-                new("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
-                new("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
-                new("状态", context.Status),
-                new("说明", "当前还没有生成 Tick，可以先单步推进或启动模拟。"),
-                new("待执行命令", remainingCommands.ToString()),
-                new("动态漂移", context.SignalSummary)
-            ];
+            rows.Add(new("说明", "当前还没有生成 Tick，可以先单步推进或启动模拟。"));
+            rows.Add(new("待执行命令", remainingCommands.ToString(CultureInfo.InvariantCulture)));
+            rows.Add(new("动态漂移", context.SignalSummary));
+            AppendAieccsRows(rows, context.LastAieccsResult);
+            return rows;
         }
 
         var cycle = tick.CurrentCycle;
-
-        return
+        rows.AddRange(
         [
-            new("模拟时间", now.ToString("yyyy-MM-dd HH:mm:ss")),
-            new("执行时钟", executionNow.ToString("yyyy-MM-dd HH:mm:ss.fff")),
-            new("状态", context.Status),
             new("目标温度", FormatNumber(tick.Context.TargetTemperature)),
             new("舒适温度", FormatNumber(tick.Context.ComfortTemperature)),
             new("纵向启动温度", FormatNumber(tick.Context.StartLongWindTemperature)),
@@ -64,12 +64,15 @@ public sealed class SimulationWorkbenchOverviewService
             new("过渡最大风量", FormatNumber(tick.Context.TransitionalMaxAirVolume)),
             new("最小通风基准", FormatNumber(tick.Context.MinimumVentilationBase)),
             new("延时状态", DescribeTransitionDelay(tick)),
-            new("待执行命令", remainingCommands.ToString()),
+            new("待执行命令", remainingCommands.ToString(CultureInfo.InvariantCulture)),
             new("下条指令", nextCommand is null ? "-" : $"{nextCommand.Timestamp:HH:mm:ss.fff} {SimulationInstructionLogService.FormatCommandLabel(nextCommand)}"),
-            new("已显示指令", context.DispatchedCommandCount.ToString()),
+            new("已显示指令", context.DispatchedCommandCount.ToString(CultureInfo.InvariantCulture)),
             new("动态漂移", context.SignalSummary),
             new("原因", tick.Reason ?? "-")
-        ];
+        ]);
+
+        AppendAieccsRows(rows, context.LastAieccsResult);
+        return rows;
     }
 
     public IReadOnlyList<SimulationEventRowViewModel> BuildEventRows(IReadOnlyList<EnvironmentControlTickResult> history) =>
@@ -167,6 +170,28 @@ public sealed class SimulationWorkbenchOverviewService
     }
 
     private static string FormatNumber(double? value) => value?.ToString("0.##", CultureInfo.InvariantCulture) ?? "-";
+
+    private static void AppendAieccsRows(
+        ICollection<SimulationKeyValueRowViewModel> rows,
+        AieccsCycleResult? result)
+    {
+        if (result is null)
+        {
+            rows.Add(new SimulationKeyValueRowViewModel("AIECCS", "尚未运行"));
+            return;
+        }
+
+        rows.Add(new SimulationKeyValueRowViewModel("AIECCS模式", result.SafetyDecision.Decision.Mode));
+        rows.Add(new SimulationKeyValueRowViewModel("AIECCS体感温度", FormatNumber(result.PerceivedTemperature.ValueC)));
+        rows.Add(new SimulationKeyValueRowViewModel("AIECCS目标风量", FormatNumber(result.CoordinatedDemand.Ventilation.TargetAirflowCubicMetersPerHour)));
+        rows.Add(new SimulationKeyValueRowViewModel("AIECCS冷却需求kW", FormatNumber(result.CoordinatedDemand.Cooling.TargetCoolingPowerKw)));
+        rows.Add(new SimulationKeyValueRowViewModel("AIECCS漏风率L_f", FormatNumber(result.DynamicParameterEstimates.GetValueOrDefault("L_f")?.Value)));
+        rows.Add(new SimulationKeyValueRowViewModel("AIECCS流量系数C_d", FormatNumber(result.DynamicParameterEstimates.GetValueOrDefault("C_d")?.Value)));
+        rows.Add(new SimulationKeyValueRowViewModel("AIECCS产湿系数M", FormatNumber(result.DynamicParameterEstimates.GetValueOrDefault("MoistureProductionCoefficient")?.Value)));
+        rows.Add(new SimulationKeyValueRowViewModel("AIECCS湿帘效率η", FormatNumber(result.DynamicParameterEstimates.GetValueOrDefault("WetPadEfficiency")?.Value)));
+        rows.Add(new SimulationKeyValueRowViewModel("AIECCS候选数", result.Candidates.Count.ToString(CultureInfo.InvariantCulture)));
+        rows.Add(new SimulationKeyValueRowViewModel("AIECCS安全裁决", result.SafetyDecision.Approved ? "已批准" : "已拒绝"));
+    }
 }
 
 public sealed record SimulationSessionSummaryContext(
@@ -174,7 +199,8 @@ public sealed record SimulationSessionSummaryContext(
     IReadOnlyList<ScheduledControlCommand> Commands,
     int CommandCount,
     int DispatchedCommandCount,
-    string SignalSummary);
+    string SignalSummary,
+    AieccsCycleResult? LastAieccsResult);
 
 public sealed record SimulationSelectedSampleDetails(
     string SelectionSummary,

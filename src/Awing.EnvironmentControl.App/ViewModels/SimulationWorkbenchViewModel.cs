@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Awing.EnvironmentControl.App.Services;
+using Awing.EnvironmentControl.Domain.AIECCS.Models;
 using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 using Awing.EnvironmentControl.Simulation.Models;
@@ -55,11 +56,21 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private string _timelineRangeLabel = string.Empty;
     private string _environmentSnapshotSummary = string.Empty;
     private string _driftStatusSummary = string.Empty;
+    private string _activeAieccsPresetTitle = "平衡";
+    private string _aieccsParameterComparisonSummary = "还没有参数快照，可先保存当前参数。";
     private string _sampleSelectionSummary = "还没有采样点，先单步推进或启动模拟。";
     private string _selectedSampleReason = "生成采样点后，这里会显示当前样本的控制原因。";
     private string _selectedSampleAdjustmentSummary = "当前样本没有周期内调整。";
     private string _selectedCycleVisualSummary = "选中采样点后，这里会显示当前周期的时序快照。";
     private string _selectedCycleKeyFacts = string.Empty;
+    private string _aieccsStatusSummary = "AIECCS 尚未运行。先应用输入并推进仿真。";
+    private int _aieccsMinimumEnabledHoldCycles = AieccsControlParameters.Default.CoolingConstraints.MinimumEnabledHoldCycles;
+    private double _aieccsWetPadHumiditySuppressionPercent = AieccsControlParameters.Default.CoolingConstraints.WetPadHumiditySuppressionPercent;
+    private double _aieccsWetPadMinimumInletOpeningPercent = AieccsControlParameters.Default.CoolingConstraints.WetPadMinimumInletOpeningPercent;
+    private double _aieccsWetPadMinimumFanFrequencyPercent = AieccsControlParameters.Default.CoolingConstraints.WetPadMinimumFanFrequencyPercent;
+    private int _aieccsSnapshotSequence = 1;
+    private SimulationAieccsParameterSnapshotViewModel? _selectedAieccsParameterSnapshot;
+    private SimulationAieccsSampleRowViewModel? _selectedAieccsHistoricalSample;
     private SimulationCycleBandViewModel? _selectedCycleBand;
     private DateTimeOffset? _lastCenteredTime;
     private long? _timelineDataMinTicks;
@@ -84,7 +95,14 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     private IReadOnlyList<SimulationTimelinePoint> _airVolumeDemandPoints = Array.Empty<SimulationTimelinePoint>();
     private IReadOnlyList<SimulationTimelinePoint> _airVolumeExecutedPoints = Array.Empty<SimulationTimelinePoint>();
     private IReadOnlyList<SimulationTimelinePoint> _airVolumePlannedPoints = Array.Empty<SimulationTimelinePoint>();
+    private IReadOnlyList<SimulationTimelinePoint> _aieccsPerceivedTemperaturePoints = Array.Empty<SimulationTimelinePoint>();
+    private IReadOnlyList<SimulationTimelinePoint> _aieccsTargetAirflowPoints = Array.Empty<SimulationTimelinePoint>();
+    private IReadOnlyList<SimulationTimelinePoint> _aieccsCoolingDemandPoints = Array.Empty<SimulationTimelinePoint>();
+    private IReadOnlyList<SimulationTimelinePoint> _aieccsWetPadEfficiencyPoints = Array.Empty<SimulationTimelinePoint>();
     private IReadOnlyList<SimulationCycleBoundaryViewModel> _timelineCycleBoundaries = Array.Empty<SimulationCycleBoundaryViewModel>();
+    private string _aieccsVisualHeadline = "AIECCS 尚未运行。";
+    private string _aieccsVisualSafetyHeadline = "等待仿真产生可视分析结果。";
+    private string _aieccsHistoricalSpatialHeadline = "请选择一条历史样本进行剖面对照。";
     private string _activeQuickScenarioTitle = "默认稳态";
     private string _activeSignalPresetTitle = "稳定";
 
@@ -189,6 +207,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         _overviewService = new SimulationWorkbenchOverviewService();
         _instructionLogService = new SimulationInstructionLogService();
         _environmentStatusService = new SimulationEnvironmentStatusService();
+        SeedAieccsParameterSnapshots();
 
         _session = CreateSession(SimulationInput.ToInput(), SignalInput.ToSignalProfile());
         RebuildProjection(resetViewport: true);
@@ -201,6 +220,8 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     public IReadOnlyList<SimulationQuickScenarioOption> QuickScenarios { get; } = BuildQuickScenarios();
 
     public IReadOnlyList<SimulationSignalPresetOption> SignalPresets { get; } = BuildSignalPresets();
+
+    public IReadOnlyList<SimulationAieccsPresetOption> AieccsPresets { get; } = BuildAieccsPresets();
 
     public double PlaybackSpeed
     {
@@ -342,6 +363,18 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         private set => SetProperty(ref _driftStatusSummary, value);
     }
 
+    public string ActiveAieccsPresetTitle
+    {
+        get => _activeAieccsPresetTitle;
+        private set => SetProperty(ref _activeAieccsPresetTitle, value);
+    }
+
+    public string AieccsParameterComparisonSummary
+    {
+        get => _aieccsParameterComparisonSummary;
+        private set => SetProperty(ref _aieccsParameterComparisonSummary, value);
+    }
+
     public string SampleSelectionSummary
     {
         get => _sampleSelectionSummary;
@@ -370,6 +403,36 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
     {
         get => _selectedCycleKeyFacts;
         private set => SetProperty(ref _selectedCycleKeyFacts, value);
+    }
+
+    public string AieccsStatusSummary
+    {
+        get => _aieccsStatusSummary;
+        private set => SetProperty(ref _aieccsStatusSummary, value);
+    }
+
+    public int AieccsMinimumEnabledHoldCycles
+    {
+        get => _aieccsMinimumEnabledHoldCycles;
+        set => SetProperty(ref _aieccsMinimumEnabledHoldCycles, Math.Max(1, value));
+    }
+
+    public double AieccsWetPadHumiditySuppressionPercent
+    {
+        get => _aieccsWetPadHumiditySuppressionPercent;
+        set => SetProperty(ref _aieccsWetPadHumiditySuppressionPercent, Math.Clamp(value, 40, 100));
+    }
+
+    public double AieccsWetPadMinimumInletOpeningPercent
+    {
+        get => _aieccsWetPadMinimumInletOpeningPercent;
+        set => SetProperty(ref _aieccsWetPadMinimumInletOpeningPercent, Math.Clamp(value, 0, 100));
+    }
+
+    public double AieccsWetPadMinimumFanFrequencyPercent
+    {
+        get => _aieccsWetPadMinimumFanFrequencyPercent;
+        set => SetProperty(ref _aieccsWetPadMinimumFanFrequencyPercent, Math.Clamp(value, 0, 100));
     }
 
     public SimulationCycleBandViewModel? SelectedCycleBand
@@ -510,10 +573,47 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         private set => SetProperty(ref _timelineCycleBoundaries, value);
     }
 
+    public IReadOnlyList<SimulationTimelinePoint> AieccsPerceivedTemperaturePoints
+    {
+        get => _aieccsPerceivedTemperaturePoints;
+        private set => SetProperty(ref _aieccsPerceivedTemperaturePoints, value);
+    }
+
+    public IReadOnlyList<SimulationTimelinePoint> AieccsTargetAirflowPoints
+    {
+        get => _aieccsTargetAirflowPoints;
+        private set => SetProperty(ref _aieccsTargetAirflowPoints, value);
+    }
+
+    public IReadOnlyList<SimulationTimelinePoint> AieccsCoolingDemandPoints
+    {
+        get => _aieccsCoolingDemandPoints;
+        private set => SetProperty(ref _aieccsCoolingDemandPoints, value);
+    }
+
+    public IReadOnlyList<SimulationTimelinePoint> AieccsWetPadEfficiencyPoints
+    {
+        get => _aieccsWetPadEfficiencyPoints;
+        private set => SetProperty(ref _aieccsWetPadEfficiencyPoints, value);
+    }
+
     public ObservableCollection<SimulationKeyValueRowViewModel> SummaryRows { get; } = [];
     public ObservableCollection<SimulationEventRowViewModel> EventRows { get; } = [];
     public ObservableCollection<SimulationInstructionLogRowViewModel> InstructionRows { get; } = [];
     public ObservableCollection<SimulationSampleRowViewModel> SampleRows { get; } = [];
+    public ObservableCollection<SimulationKeyValueRowViewModel> AieccsSummaryRows { get; } = [];
+    public ObservableCollection<SimulationAieccsDecisionRowViewModel> AieccsDecisionRows { get; } = [];
+    public ObservableCollection<SimulationAieccsSampleRowViewModel> AieccsSampleRows { get; } = [];
+    public ObservableCollection<SimulationAieccsParameterSnapshotViewModel> AieccsParameterSnapshots { get; } = [];
+    public ObservableCollection<SimulationKeyValueRowViewModel> AieccsVisualStateRows { get; } = [];
+    public ObservableCollection<SimulationKeyValueRowViewModel> AieccsVisualDynamicParameterRows { get; } = [];
+    public ObservableCollection<AieccsVisualizationStageViewModel> AieccsVisualStages { get; } = [];
+    public ObservableCollection<AieccsVisualizationCandidateViewModel> AieccsVisualCandidateCards { get; } = [];
+    public ObservableCollection<AieccsVisualizationComparisonRowViewModel> AieccsVisualComparisonRows { get; } = [];
+    public ObservableCollection<AieccsSpatialNodeViewModel> AieccsSpatialNodes { get; } = [];
+    public ObservableCollection<AieccsSpatialLinkViewModel> AieccsSpatialLinks { get; } = [];
+    public ObservableCollection<AieccsSpatialNodeViewModel> AieccsHistoricalSpatialNodes { get; } = [];
+    public ObservableCollection<AieccsSpatialLinkViewModel> AieccsHistoricalSpatialLinks { get; } = [];
     public ObservableCollection<SimulationFanZoneViewModel> FanZones { get; } = [];
     public ObservableCollection<SimulationInletCardViewModel> AirInletCards { get; } = [];
     public ObservableCollection<SimulationCycleMetricViewModel> SelectedCycleMetrics { get; } = [];
@@ -524,6 +624,24 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
 
     public bool IsRunning => _session.Status == EnvironmentSimulationStatus.Running;
     public bool IsStopped => _session.Status == EnvironmentSimulationStatus.Stopped;
+
+    public string AieccsVisualHeadline
+    {
+        get => _aieccsVisualHeadline;
+        private set => SetProperty(ref _aieccsVisualHeadline, value);
+    }
+
+    public string AieccsVisualSafetyHeadline
+    {
+        get => _aieccsVisualSafetyHeadline;
+        private set => SetProperty(ref _aieccsVisualSafetyHeadline, value);
+    }
+
+    public string AieccsHistoricalSpatialHeadline
+    {
+        get => _aieccsHistoricalSpatialHeadline;
+        private set => SetProperty(ref _aieccsHistoricalSpatialHeadline, value);
+    }
 
     public SimulationSampleRowViewModel? SelectedSample
     {
@@ -553,6 +671,32 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         }
     }
 
+    public SimulationAieccsParameterSnapshotViewModel? SelectedAieccsParameterSnapshot
+    {
+        get => _selectedAieccsParameterSnapshot;
+        set
+        {
+            if (SetProperty(ref _selectedAieccsParameterSnapshot, value))
+            {
+                RefreshAieccsParameterComparisonSummary();
+            }
+        }
+    }
+
+    public SimulationAieccsSampleRowViewModel? SelectedAieccsHistoricalSample
+    {
+        get => _selectedAieccsHistoricalSample;
+        set
+        {
+            if (!SetProperty(ref _selectedAieccsHistoricalSample, value))
+            {
+                return;
+            }
+
+            RefreshAieccsComparisonProjection();
+        }
+    }
+
     public void Start()
     {
         EnsureSessionOptions();
@@ -578,6 +722,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         ClearExecutionAnchor();
         ApplyDefaultTestOverrides();
         _session = CreateSession(SimulationInput.ToInput(), SignalInput.ToSignalProfile());
+        _session.AieccsControlParameters = BuildAieccsControlParameters();
         RaiseSessionFlags();
         RebuildProjection(resetViewport: true);
     }
@@ -619,6 +764,73 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         option.Apply(SignalInput);
         ActiveSignalPresetTitle = option.Title;
         ApplyInput();
+    }
+
+    public void ApplyAieccsPreset(string key)
+    {
+        var option = AieccsPresets.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase));
+        if (option is null)
+        {
+            return;
+        }
+
+        AieccsMinimumEnabledHoldCycles = option.Parameters.CoolingConstraints.MinimumEnabledHoldCycles;
+        AieccsWetPadHumiditySuppressionPercent = option.Parameters.CoolingConstraints.WetPadHumiditySuppressionPercent;
+        AieccsWetPadMinimumInletOpeningPercent = option.Parameters.CoolingConstraints.WetPadMinimumInletOpeningPercent;
+        AieccsWetPadMinimumFanFrequencyPercent = option.Parameters.CoolingConstraints.WetPadMinimumFanFrequencyPercent;
+        ActiveAieccsPresetTitle = option.Title;
+        ApplyInput();
+    }
+
+    public void CaptureCurrentAieccsParameters()
+    {
+        var parameters = BuildAieccsControlParameters();
+        var snapshot = new SimulationAieccsParameterSnapshotViewModel(
+            $"实验 {_aieccsSnapshotSequence++}",
+            BuildAieccsSnapshotSummary(parameters),
+            BuildAieccsResultSummary(_session.AieccsState.History),
+            parameters);
+        AieccsParameterSnapshots.Add(snapshot);
+        SelectedAieccsParameterSnapshot = snapshot;
+    }
+
+    public void ApplySelectedAieccsParameters()
+    {
+        if (SelectedAieccsParameterSnapshot is null)
+        {
+            return;
+        }
+
+        var cooling = SelectedAieccsParameterSnapshot.Parameters.CoolingConstraints;
+        AieccsMinimumEnabledHoldCycles = cooling.MinimumEnabledHoldCycles;
+        AieccsWetPadHumiditySuppressionPercent = cooling.WetPadHumiditySuppressionPercent;
+        AieccsWetPadMinimumInletOpeningPercent = cooling.WetPadMinimumInletOpeningPercent;
+        AieccsWetPadMinimumFanFrequencyPercent = cooling.WetPadMinimumFanFrequencyPercent;
+        ActiveAieccsPresetTitle = SelectedAieccsParameterSnapshot.Title;
+        ApplyInput();
+    }
+
+    public void ResetAndReplaySelectedAieccsParameters()
+    {
+        if (SelectedAieccsParameterSnapshot is null)
+        {
+            return;
+        }
+
+        var cooling = SelectedAieccsParameterSnapshot.Parameters.CoolingConstraints;
+        AieccsMinimumEnabledHoldCycles = cooling.MinimumEnabledHoldCycles;
+        AieccsWetPadHumiditySuppressionPercent = cooling.WetPadHumiditySuppressionPercent;
+        AieccsWetPadMinimumInletOpeningPercent = cooling.WetPadMinimumInletOpeningPercent;
+        AieccsWetPadMinimumFanFrequencyPercent = cooling.WetPadMinimumFanFrequencyPercent;
+        ActiveAieccsPresetTitle = SelectedAieccsParameterSnapshot.Title;
+
+        _carryOverSteps = 0;
+        _executionClockTime = null;
+        ClearExecutionAnchor();
+        _session = CreateSession(SimulationInput.ToInput(), SignalInput.ToSignalProfile());
+        _session.AieccsControlParameters = BuildAieccsControlParameters();
+        RaiseSessionFlags();
+        RebuildProjection(resetViewport: true);
     }
 
     public void AddSignalEvent()
@@ -813,6 +1025,7 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             SimulationInput.ToInput(_session.TimeSource.CurrentTime),
             SignalInput.ToSignalProfile(),
             _session.TimeSource.CurrentTime);
+        _session.AieccsControlParameters = BuildAieccsControlParameters();
         RebuildProjection();
     }
 
@@ -965,7 +1178,9 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         EnvironmentSimulationSignalProfile signalProfile)
     {
         var startTime = DateTimeOffset.Now;
-        return _sessionService.CreateSession(_configuration, input, signalProfile, SimulationStepSeconds, PlaybackSpeed, PlanningCycleCount, startTime);
+        var session = _sessionService.CreateSession(_configuration, input, signalProfile, SimulationStepSeconds, PlaybackSpeed, PlanningCycleCount, startTime);
+        session.AieccsControlParameters = BuildAieccsControlParameters();
+        return session;
     }
 
     private void EnsureSessionOptions()
@@ -1013,6 +1228,26 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         Replace(SummaryRows, BuildSummaryRows(tick, now));
         Replace(EventRows, BuildEventRows(history));
         Replace(SampleRows, BuildSampleRows(history, _session.Options.StartTime));
+        Replace(AieccsSummaryRows, BuildAieccsSummaryRows(_session.AieccsState.LastResult));
+        Replace(AieccsDecisionRows, BuildAieccsDecisionRows(_session.AieccsState.LastResult));
+        UpdateAieccsSampleRows(_session.AieccsState.History);
+        Replace(AieccsVisualStateRows, BuildAieccsVisualStateRows(_session.AieccsState.LastResult));
+        Replace(AieccsVisualDynamicParameterRows, BuildAieccsVisualDynamicParameterRows(_session.AieccsState.LastResult));
+        Replace(AieccsVisualStages, BuildAieccsVisualStages(_session.AieccsState.LastResult));
+        Replace(AieccsVisualCandidateCards, BuildAieccsVisualCandidateCards(_session.AieccsState.LastResult));
+        Replace(AieccsSpatialNodes, BuildAieccsSpatialNodes(_session.AieccsState.LastResult));
+        Replace(AieccsSpatialLinks, BuildAieccsSpatialLinks(_session.AieccsState.LastResult));
+        Replace(AieccsHistoricalSpatialNodes, BuildAieccsSpatialNodes(SelectedAieccsHistoricalSample?.Result));
+        Replace(AieccsHistoricalSpatialLinks, BuildAieccsSpatialLinks(SelectedAieccsHistoricalSample?.Result));
+        AieccsPerceivedTemperaturePoints = BuildAieccsMetricPoints(_session.AieccsState.History, item => item.PerceivedTemperature.ValueC);
+        AieccsTargetAirflowPoints = BuildAieccsMetricPoints(_session.AieccsState.History, item => item.CoordinatedDemand.Ventilation.TargetAirflowCubicMetersPerHour);
+        AieccsCoolingDemandPoints = BuildAieccsMetricPoints(_session.AieccsState.History, item => item.CoordinatedDemand.Cooling.TargetCoolingPowerKw);
+        AieccsWetPadEfficiencyPoints = BuildAieccsMetricPoints(_session.AieccsState.History, item => item.DynamicParameterEstimates.TryGetValue("WetPadEfficiency", out var parameter) ? parameter.Value : null);
+        AieccsStatusSummary = BuildAieccsStatusSummary(_session.AieccsState.LastResult, _session.AieccsState.History.Count);
+        AieccsVisualHeadline = BuildAieccsVisualHeadline(_session.AieccsState.LastResult);
+        AieccsVisualSafetyHeadline = BuildAieccsVisualSafetyHeadline(_session.AieccsState.LastResult);
+        EnsureSelectedAieccsHistoricalSample();
+        RefreshAieccsComparisonProjection();
         RestoreSelectedSample();
         RefreshInstructionLog();
         UpdateEnvironmentStatus(tick, now);
@@ -1077,7 +1312,8 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
                 _session.CommandScheduleState.Commands,
                 _session.CommandScheduleState.Commands.Count,
                 _session.DispatchedCommands.Count,
-                SignalInput.BuildRateSummary()));
+                SignalInput.BuildRateSummary(),
+                _session.AieccsState.LastResult));
     }
 
     private IReadOnlyList<SimulationEventRowViewModel> BuildEventRows(IReadOnlyList<EnvironmentControlTickResult> history) =>
@@ -1087,6 +1323,630 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
         IReadOnlyList<EnvironmentControlTickResult> history,
         DateTimeOffset sessionStartTime) =>
         _overviewService.BuildSampleRows(history, sessionStartTime);
+
+    private static IReadOnlyList<SimulationKeyValueRowViewModel> BuildAieccsSummaryRows(AieccsCycleResult? result)
+    {
+        if (result is null)
+        {
+            return [new SimulationKeyValueRowViewModel("AIECCS", "尚未运行")];
+        }
+
+        var rows = new List<SimulationKeyValueRowViewModel>
+        {
+            new("模式", result.SafetyDecision.Decision.Mode),
+            new("安全裁决", result.SafetyDecision.Approved ? "已批准" : "已拒绝"),
+            new("体感温度", FormatNullable(result.PerceivedTemperature.ValueC, "0.##")),
+            new("目标风量", FormatNullable(result.CoordinatedDemand.Ventilation.TargetAirflowCubicMetersPerHour, "0.##")),
+            new("最小风量", FormatNullable(result.CoordinatedDemand.Ventilation.MinimumAirflowCubicMetersPerHour, "0.##")),
+            new("冷却需求 kW", FormatNullable(result.CoordinatedDemand.Cooling.TargetCoolingPowerKw, "0.##")),
+            new("L_f", FormatParameter(result, "L_f")),
+            new("C_d", FormatParameter(result, "C_d")),
+            new("产湿系数 M", FormatParameter(result, "MoistureProductionCoefficient")),
+            new("湿帘效率 η", FormatParameter(result, "WetPadEfficiency")),
+            new("候选数", result.Candidates.Count.ToString(CultureInfo.InvariantCulture))
+        };
+
+        var coolingState = result.NextState.CoolingConstraintState;
+        if (coolingState is not null)
+        {
+            rows.Add(new SimulationKeyValueRowViewModel("冷却保持", $"Loop={coolingState.CoolingLoopHoldCycles}, WetPad={coolingState.WetPadHoldCycles}"));
+        }
+
+        return rows;
+    }
+
+    private static IReadOnlyList<SimulationAieccsDecisionRowViewModel> BuildAieccsDecisionRows(AieccsCycleResult? result)
+    {
+        if (result is null)
+        {
+            return Array.Empty<SimulationAieccsDecisionRowViewModel>();
+        }
+
+        var rows = new List<SimulationAieccsDecisionRowViewModel>();
+
+        rows.AddRange(result.SafetyDecision.Decision.FanCommands.Select(command =>
+            new SimulationAieccsDecisionRowViewModel("风机", command.FanId, command.ShouldRun ? "开启" : "关闭", FormatNullable(command.FrequencyPercent, "0.##"))));
+        rows.AddRange(result.SafetyDecision.Decision.InletCommands.Select(command =>
+            new SimulationAieccsDecisionRowViewModel("进风口", command.InletId, "开度", FormatNullable(command.OpeningPercent, "0.##"))));
+        rows.AddRange(result.SafetyDecision.Decision.CoolingCommands.Select(command =>
+            new SimulationAieccsDecisionRowViewModel("冷却", command.DeviceId, command.Enabled ? "开启" : "关闭", FormatNullable(command.IntensityPercent, "0.##"))));
+
+        return rows;
+    }
+
+    private static IReadOnlyList<SimulationKeyValueRowViewModel> BuildAieccsVisualStateRows(AieccsCycleResult? result)
+    {
+        if (result is null)
+        {
+            return [new SimulationKeyValueRowViewModel("状态", "等待 AIECCS 仿真")];
+        }
+
+        return
+        [
+            new("舍内温度", FormatNullable(result.EstimatedState.IndoorTemperatureC, "0.##")),
+            new("舍内湿度", FormatNullable(result.EstimatedState.IndoorHumidityPercent, "0.##")),
+            new("风速", FormatNullable(result.EstimatedState.AirSpeedMetersPerSecond, "0.##")),
+            new("静压", FormatNullable(result.EstimatedState.StaticPressurePa, "0.##")),
+            new("氨气", FormatNullable(result.EstimatedState.AmmoniaPpm, "0.##")),
+            new("CO2", FormatNullable(result.EstimatedState.CarbonDioxidePpm, "0.##")),
+            new("绝对湿度", FormatNullable(result.PsychrometricState.AbsoluteHumidityGramsPerCubicMeter, "0.##")),
+            new("露点", FormatNullable(result.PsychrometricState.DewPointC, "0.##")),
+            new("焓值", FormatNullable(result.PsychrometricState.EnthalpyKjPerKgDryAir, "0.##"))
+        ];
+    }
+
+    private static IReadOnlyList<SimulationKeyValueRowViewModel> BuildAieccsVisualDynamicParameterRows(AieccsCycleResult? result)
+    {
+        if (result is null)
+        {
+            return [new SimulationKeyValueRowViewModel("动态系数", "等待 AIECCS 仿真")];
+        }
+
+        static string FormatEstimate(ParameterEstimate? estimate) =>
+            estimate is null
+                ? "-"
+                : $"{estimate.Value:0.###} ({estimate.Source})";
+
+        return
+        [
+            new("漏风率 L_f", FormatEstimate(result.DynamicParameterEstimates.GetValueOrDefault("L_f"))),
+            new("流量系数 C_d", FormatEstimate(result.DynamicParameterEstimates.GetValueOrDefault("C_d"))),
+            new("产湿系数 M", FormatEstimate(result.DynamicParameterEstimates.GetValueOrDefault("MoistureProductionCoefficient"))),
+            new("湿帘效率 η", FormatEstimate(result.DynamicParameterEstimates.GetValueOrDefault("WetPadEfficiency")))
+        ];
+    }
+
+    private static IReadOnlyList<AieccsVisualizationStageViewModel> BuildAieccsVisualStages(AieccsCycleResult? result)
+    {
+        if (result is null)
+        {
+            return
+            [
+                new AieccsVisualizationStageViewModel(
+                    "环境状态估计",
+                    "传感器 -> 估计状态",
+                    "#40637A",
+                    "待运行",
+                    "等待 AIECCS 周期结果。",
+                    [],
+                    ["先应用输入并推进仿真。"])
+            ];
+        }
+
+        var ventilation = result.CoordinatedDemand.Ventilation;
+        var cooling = result.CoordinatedDemand.Cooling;
+        var selectedCandidate = result.Candidates.FirstOrDefault();
+        var decision = result.SafetyDecision.Decision;
+        var coolingState = result.NextState.CoolingConstraintState;
+
+        return
+        [
+            new AieccsVisualizationStageViewModel(
+                "1. 环境状态估计",
+                "SensorSnapshot -> EstimatedEnvironmentState",
+                "#40637A",
+                result.EstimatedState.QualityReport.HasSensorFault ? "降级" : "正常",
+                "把舍内外环境、气体、风速和静压统一到一个可求解状态。",
+                [
+                    new("时间", result.EstimatedState.Timestamp.ToString("HH:mm:ss")),
+                    new("舍内温度", FormatNullable(result.EstimatedState.IndoorTemperatureC, "0.##")),
+                    new("舍内湿度", FormatNullable(result.EstimatedState.IndoorHumidityPercent, "0.##")),
+                    new("质量", result.EstimatedState.QualityReport.HasSensorFault ? "有告警" : "正常")
+                ],
+                result.EstimatedState.QualityReport.Messages.Count == 0
+                    ? ["当前状态估计未发现传感器质量异常。"]
+                    : result.EstimatedState.QualityReport.Messages),
+
+            new AieccsVisualizationStageViewModel(
+                "2. 物理机理层",
+                "Psychrometric + Perceived Temperature",
+                "#9C6A2F",
+                result.PerceivedTemperature.ValueC is null ? "缺值" : "已计算",
+                "先算焓值、露点、绝对湿度，再把温度、湿度、风速合成为体感温度。",
+                [
+                    new("体感温度", FormatNullable(result.PerceivedTemperature.ValueC, "0.##")),
+                    new("露点", FormatNullable(result.PsychrometricState.DewPointC, "0.##")),
+                    new("焓值", FormatNullable(result.PsychrometricState.EnthalpyKjPerKgDryAir, "0.##")),
+                    new("模型", result.PerceivedTemperature.ModelVersion)
+                ],
+                result.PerceivedTemperature.Contributors.Count == 0
+                    ? ["当前体感温度模型没有返回贡献项。"]
+                    : result.PerceivedTemperature.Contributors.Select(item => $"贡献因子: {item}").ToList()),
+
+            new AieccsVisualizationStageViewModel(
+                "3. 动态参数修正",
+                "Online Parameter Estimation",
+                "#5B7F3A",
+                $"{result.DynamicParameterEstimates.Count} 项",
+                "对漏风、流量、产湿和湿帘效率做运行中修正，给后续需求计算补偿。",
+                [
+                    new("L_f", FormatParameter(result, "L_f")),
+                    new("C_d", FormatParameter(result, "C_d")),
+                    new("M", FormatParameter(result, "MoistureProductionCoefficient")),
+                    new("η", FormatParameter(result, "WetPadEfficiency"))
+                ],
+                result.DynamicParameterEstimates.Values
+                    .Select(item => $"{item.ParameterName} 来源: {item.Source}")
+                    .ToList()),
+
+            new AieccsVisualizationStageViewModel(
+                "4. 需求协调层",
+                "Ventilation / Heating / Cooling Demand",
+                "#2D7B6D",
+                result.CoordinatedDemand.PriorityMode,
+                "把体感、气体、湿度和外界条件折算成目标风量、冷却需求和模式边界。",
+                [
+                    new("目标风量", FormatNullable(ventilation.TargetAirflowCubicMetersPerHour, "0.##")),
+                    new("最小风量", FormatNullable(ventilation.MinimumAirflowCubicMetersPerHour, "0.##")),
+                    new("最大风量", FormatNullable(ventilation.MaximumAirflowCubicMetersPerHour, "0.##")),
+                    new("冷却需求", FormatNullable(cooling.TargetCoolingPowerKw, "0.##"))
+                ],
+                ventilation.Reasons
+                    .Concat(cooling.Reasons)
+                    .Concat(result.CoordinatedDemand.CoordinationReasons)
+                    .Take(8)
+                    .ToList()),
+
+            new AieccsVisualizationStageViewModel(
+                "5. 控制求解层",
+                "Candidate Generation / Scoring",
+                "#7B4FA0",
+                $"{result.Candidates.Count} 个候选",
+                "根据需求风量和设备状态生成候选控制向量，形成风机、进风口与冷却组合。",
+                [
+                    new("候选数", result.Candidates.Count.ToString(CultureInfo.InvariantCulture)),
+                    new("首选模式", selectedCandidate?.Mode ?? "-"),
+                    new("首选评分", selectedCandidate?.Score.ToString("0.##", CultureInfo.InvariantCulture) ?? "-"),
+                    new("允许模式", string.Join(" / ", ventilation.AllowedModes))
+                ],
+                selectedCandidate?.ScoreReasons.Count > 0
+                    ? selectedCandidate.ScoreReasons
+                    : ["当前没有候选评分说明。"]),
+
+            new AieccsVisualizationStageViewModel(
+                "6. 安全裁决与执行",
+                "Safety Judge -> Final ControlDecision",
+                result.SafetyDecision.Approved ? "#2D6A4F" : "#A44A3F",
+                result.SafetyDecision.Approved ? "已批准" : "已修正/拒绝",
+                "最后把最小保持时长、湿帘抑制和执行边界压到最终控制向量上。",
+                [
+                    new("最终模式", decision.Mode),
+                    new("风机命令", decision.FanCommands.Count.ToString(CultureInfo.InvariantCulture)),
+                    new("进风口命令", decision.InletCommands.Count.ToString(CultureInfo.InvariantCulture)),
+                    new("冷却保持", coolingState is null ? "-" : $"Loop {coolingState.CoolingLoopHoldCycles} / WetPad {coolingState.WetPadHoldCycles}")
+                ],
+                result.SafetyDecision.Reasons.Count > 0
+                    ? result.SafetyDecision.Reasons
+                    : ["当前安全裁决没有额外说明。"])
+        ];
+    }
+
+    private static IReadOnlyList<AieccsVisualizationCandidateViewModel> BuildAieccsVisualCandidateCards(AieccsCycleResult? result)
+    {
+        if (result is null)
+        {
+            return [];
+        }
+
+        return result.Candidates
+            .Select(candidate => new AieccsVisualizationCandidateViewModel(
+                candidate.CandidateId,
+                candidate.Mode,
+                candidate.Score.ToString("0.##", CultureInfo.InvariantCulture),
+                $"风机 {candidate.FanCommands.Count} / 进风口 {candidate.InletCommands.Count} / 冷却 {candidate.CoolingCommands.Count}",
+                string.Equals(candidate.Mode, result.SafetyDecision.Decision.Mode, StringComparison.Ordinal) ? "#2D6A4F" : "#7B4FA0",
+                string.Equals(candidate.Mode, result.SafetyDecision.Decision.Mode, StringComparison.Ordinal),
+                candidate.ScoreReasons))
+            .ToList();
+    }
+
+    private static IReadOnlyList<AieccsSpatialNodeViewModel> BuildAieccsSpatialNodes(AieccsCycleResult? result)
+    {
+        if (result is null)
+        {
+            return
+            [
+                new AieccsSpatialNodeViewModel("等待仿真", "-", "先推进一个 AIECCS 周期", 320, 176, 190, 82, "#F4EFE5", "#D7D0C3")
+            ];
+        }
+
+        var nodes = new List<AieccsSpatialNodeViewModel>
+        {
+            new("进风口", $"{FormatNullable(result.SafetyDecision.Decision.InletCommands.FirstOrDefault()?.OpeningPercent, "0.#")}%",
+                "顶部射流入口开度", 48, 34, 160, 90, "#E5F2FB", "#AFC5D8"),
+            new("来流空气", $"{FormatNullable(result.EstimatedState.OutdoorTemperatureC, "0.#")}°C",
+                $"室外湿度 {FormatNullable(result.EstimatedState.OutdoorHumidityPercent, "0.#")}%", 250, 40, 178, 92, "#EEF4F8", "#B7C9D9"),
+            new("禽群区", $"{FormatNullable(result.PerceivedTemperature.ValueC, "0.#")}°C",
+                $"体感温度 | 舍内 {FormatNullable(result.EstimatedState.IndoorTemperatureC, "0.#")}°C / {FormatNullable(result.EstimatedState.IndoorHumidityPercent, "0.#")}%RH", 230, 170, 326, 126, "#F9EEDB", "#D7C2A8"),
+            new("空气状态", $"{FormatNullable(result.PsychrometricState.EnthalpyKjPerKgDryAir, "0.#")} kJ/kg",
+                $"露点 {FormatNullable(result.PsychrometricState.DewPointC, "0.#")}°C | 绝对湿度 {FormatNullable(result.PsychrometricState.AbsoluteHumidityGramsPerCubicMeter, "0.#")}", 582, 146, 204, 106, "#F3F8EA", "#C4D6AE"),
+            new("排风风机", $"{result.SafetyDecision.Decision.FanCommands.Count(item => item.ShouldRun)} 台运行",
+                $"目标风量 {FormatNullable(result.CoordinatedDemand.Ventilation.TargetAirflowCubicMetersPerHour, "0")} m3/h", 558, 336, 220, 90, "#FBEDEA", "#DAB8B0"),
+            new("负压 / 风速", $"{FormatNullable(result.EstimatedState.StaticPressurePa, "0.#")} Pa",
+                $"风速 {FormatNullable(result.EstimatedState.AirSpeedMetersPerSecond, "0.#")} m/s", 60, 336, 198, 88, "#F5F1FA", "#CDBFE3")
+        };
+
+        var wetPadCommand = result.SafetyDecision.Decision.CoolingCommands.FirstOrDefault(item => string.Equals(item.DeviceId, "WetPad", StringComparison.Ordinal));
+        if (wetPadCommand is not null)
+        {
+            nodes.Add(new AieccsSpatialNodeViewModel(
+                "湿帘/冷却",
+                wetPadCommand.Enabled ? $"{FormatNullable(wetPadCommand.IntensityPercent, "0.#")}%" : "关闭",
+                $"湿帘效率 {FormatParameter(result, "WetPadEfficiency")}",
+                48, 146, 172, 96, "#EAF6F4", "#B9D8D1"));
+        }
+
+        return nodes;
+    }
+
+    private static IReadOnlyList<AieccsSpatialLinkViewModel> BuildAieccsSpatialLinks(AieccsCycleResult? result)
+    {
+        if (result is null)
+        {
+            return [];
+        }
+
+        var airflow = result.CoordinatedDemand.Ventilation.TargetAirflowCubicMetersPerHour ?? 0;
+        var inletWidth = 164 + Math.Clamp(airflow / 800, 0, 240);
+        var exhaustWidth = 166 + Math.Clamp(airflow / 900, 0, 220);
+        return
+        [
+            new AieccsSpatialLinkViewModel(194, 78, inletWidth, 14, 194, 62, inletWidth, "#A9CCE3", "#7FB3D5", "顶部进风射流"),
+            new AieccsSpatialLinkViewModel(382, 128, 16, 68, 360, 116, 84, "#D7C2A8", "#C8A97E", "混合下沉"),
+            new AieccsSpatialLinkViewModel(548, 224, exhaustWidth, 14, 548, 208, exhaustWidth, "#B7E1CD", "#7DCEA0", "主排风通道"),
+            new AieccsSpatialLinkViewModel(224, 382, 230, 12, 258, 366, 92, "#D2B4DE", "#AF7AC5", "负压牵引")
+        ];
+    }
+
+    private static IReadOnlyList<SimulationAieccsSampleRowViewModel> BuildAieccsSampleRows(IReadOnlyList<AieccsCycleResult> history) =>
+        history
+            .OrderByDescending(item => item.EstimatedState.Timestamp)
+            .Take(160)
+            .Select(item => new SimulationAieccsSampleRowViewModel(
+                item.EstimatedState.Timestamp.ToString("HH:mm:ss"),
+                item.SafetyDecision.Decision.Mode,
+                FormatNullable(item.PerceivedTemperature.ValueC, "0.##"),
+                FormatNullable(item.CoordinatedDemand.Ventilation.TargetAirflowCubicMetersPerHour, "0.##"),
+                FormatNullable(item.CoordinatedDemand.Cooling.TargetCoolingPowerKw, "0.##"),
+                FormatParameter(item, "L_f"),
+                FormatParameter(item, "C_d"),
+                FormatParameter(item, "WetPadEfficiency"),
+                item.SafetyDecision.Approved ? "已批准" : "已拒绝",
+                item))
+            .ToList();
+
+    private static string BuildAieccsStatusSummary(AieccsCycleResult? result, int historyCount)
+    {
+        if (result is null)
+        {
+            return "AIECCS 尚未运行。先应用输入并推进仿真。";
+        }
+
+        return $"最新时刻 {result.EstimatedState.Timestamp:yyyy-MM-dd HH:mm:ss}，模式 {result.SafetyDecision.Decision.Mode}，候选 {result.Candidates.Count} 个，历史采样 {historyCount} 条。";
+    }
+
+    private static string BuildAieccsVisualHeadline(AieccsCycleResult? result)
+    {
+        if (result is null)
+        {
+            return "AIECCS 尚未形成周期结果。";
+        }
+
+        return
+            $"当前周期从环境状态估计出发，经物理量换算、动态参数修正、需求协调、候选求解，再由安全裁决收敛为最终执行向量。当前模式 {result.SafetyDecision.Decision.Mode}。";
+    }
+
+    private static string BuildAieccsVisualSafetyHeadline(AieccsCycleResult? result)
+    {
+        if (result is null)
+        {
+            return "等待最新一次安全裁决。";
+        }
+
+        var coolingState = result.NextState.CoolingConstraintState;
+        var holdSummary = coolingState is null
+            ? "当前未记录保持状态。"
+            : $"冷却保持 Loop={coolingState.CoolingLoopHoldCycles}，WetPad={coolingState.WetPadHoldCycles}。";
+        return
+            $"{(result.SafetyDecision.Approved ? "安全裁决已批准当前候选。" : "安全裁决已对候选进行修正或拒绝。")} {holdSummary}";
+    }
+
+    private AieccsControlParameters BuildAieccsControlParameters() =>
+        new(
+            new CoolingConstraintParameters(
+                MinimumEnabledHoldCycles: AieccsMinimumEnabledHoldCycles,
+                WetPadHumiditySuppressionPercent: AieccsWetPadHumiditySuppressionPercent,
+                WetPadMinimumInletOpeningPercent: AieccsWetPadMinimumInletOpeningPercent,
+                WetPadMinimumFanFrequencyPercent: AieccsWetPadMinimumFanFrequencyPercent));
+
+    private void SeedAieccsParameterSnapshots()
+    {
+        foreach (var preset in AieccsPresets)
+        {
+            AieccsParameterSnapshots.Add(new SimulationAieccsParameterSnapshotViewModel(
+                preset.Title,
+                BuildAieccsSnapshotSummary(preset.Parameters),
+                "未记录结果",
+                preset.Parameters));
+        }
+
+        SelectedAieccsParameterSnapshot = AieccsParameterSnapshots.FirstOrDefault();
+    }
+
+    private void RefreshAieccsParameterComparisonSummary()
+    {
+        if (SelectedAieccsParameterSnapshot is null)
+        {
+            AieccsParameterComparisonSummary = "还没有参数快照，可先保存当前参数。";
+            return;
+        }
+
+        var current = BuildAieccsControlParameters().CoolingConstraints;
+        var selected = SelectedAieccsParameterSnapshot.Parameters.CoolingConstraints;
+        AieccsParameterComparisonSummary =
+            $"当前 Hold={current.MinimumEnabledHoldCycles}, 湿度阈值={current.WetPadHumiditySuppressionPercent:0.#}%, 进风口={current.WetPadMinimumInletOpeningPercent:0.#}%, 风机={current.WetPadMinimumFanFrequencyPercent:0.#}% | " +
+            $"选中 {SelectedAieccsParameterSnapshot.Title}: Hold={selected.MinimumEnabledHoldCycles}, 湿度阈值={selected.WetPadHumiditySuppressionPercent:0.#}%, 进风口={selected.WetPadMinimumInletOpeningPercent:0.#}%, 风机={selected.WetPadMinimumFanFrequencyPercent:0.#}%";
+    }
+
+    private static string BuildAieccsSnapshotSummary(AieccsControlParameters parameters)
+    {
+        var cooling = parameters.CoolingConstraints;
+        return $"Hold {cooling.MinimumEnabledHoldCycles} | 湿度 {cooling.WetPadHumiditySuppressionPercent:0.#}% | 进风口 {cooling.WetPadMinimumInletOpeningPercent:0.#}% | 风机 {cooling.WetPadMinimumFanFrequencyPercent:0.#}%";
+    }
+
+    private static string BuildAieccsResultSummary(IReadOnlyList<AieccsCycleResult> history)
+    {
+        if (history.Count == 0)
+        {
+            return "未记录结果";
+        }
+
+        var perceived = history.Where(item => item.PerceivedTemperature.ValueC is not null).Select(item => item.PerceivedTemperature.ValueC!.Value).ToList();
+        var airflow = history.Where(item => item.CoordinatedDemand.Ventilation.TargetAirflowCubicMetersPerHour is not null).Select(item => item.CoordinatedDemand.Ventilation.TargetAirflowCubicMetersPerHour!.Value).ToList();
+        var cooling = history.Where(item => item.CoordinatedDemand.Cooling.TargetCoolingPowerKw is not null).Select(item => item.CoordinatedDemand.Cooling.TargetCoolingPowerKw!.Value).ToList();
+        var wetPadOnCount = history.Count(item => item.SafetyDecision.Decision.CoolingCommands.Any(command => string.Equals(command.DeviceId, "WetPad", StringComparison.Ordinal) && command.Enabled));
+        var safetyAdjustedCount = history.Count(item => CandidateDiffersFromDecision(item));
+
+        return
+            $"最高体感 {FormatMetric(perceived.DefaultIfEmpty().Max(), "0.#")} | 平均风量 {FormatMetric(airflow.Count == 0 ? 0 : airflow.Average(), "0")} | " +
+            $"最大冷却 {FormatMetric(cooling.DefaultIfEmpty().Max(), "0.#")} | 湿帘开启 {wetPadOnCount} | 安全修正 {safetyAdjustedCount}";
+    }
+
+    private static bool CandidateDiffersFromDecision(AieccsCycleResult result)
+    {
+        var candidate = result.Candidates.FirstOrDefault();
+        if (candidate is null)
+        {
+            return false;
+        }
+
+        if (!string.Equals(candidate.Mode, result.SafetyDecision.Decision.Mode, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (candidate.CoolingCommands.Count != result.SafetyDecision.Decision.CoolingCommands.Count)
+        {
+            return true;
+        }
+
+        for (var index = 0; index < candidate.CoolingCommands.Count; index++)
+        {
+            var source = candidate.CoolingCommands[index];
+            var decision = result.SafetyDecision.Decision.CoolingCommands[index];
+            if (source.Enabled != decision.Enabled || !Nullable.Equals(source.IntensityPercent, decision.IntensityPercent))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string FormatMetric(double value, string format) =>
+        value.ToString(format, CultureInfo.InvariantCulture);
+
+    private static IReadOnlyList<SimulationTimelinePoint> BuildAieccsMetricPoints(
+        IReadOnlyList<AieccsCycleResult> history,
+        Func<AieccsCycleResult, double?> selector) =>
+        history
+            .Select(item => new { item.EstimatedState.Timestamp, Value = selector(item) })
+            .Where(item => item.Value is not null)
+            .Select(item => new SimulationTimelinePoint(item.Timestamp.LocalDateTime, item.Value!.Value))
+            .ToList();
+
+    private static string FormatParameter(AieccsCycleResult result, string name) =>
+        result.DynamicParameterEstimates.TryGetValue(name, out var parameter)
+            ? parameter.Value.ToString("0.###", CultureInfo.InvariantCulture)
+            : "-";
+
+    private static string FormatNullable(double? value, string format) =>
+        value?.ToString(format, CultureInfo.InvariantCulture) ?? "-";
+
+    private void EnsureSelectedAieccsHistoricalSample()
+    {
+        if (SelectedAieccsHistoricalSample is not null)
+        {
+            return;
+        }
+
+        var lastResult = _session.AieccsState.LastResult;
+        var next = lastResult is null
+            ? AieccsSampleRows.FirstOrDefault()
+            : AieccsSampleRows.FirstOrDefault(item =>
+                item.Result.EstimatedState.Timestamp != lastResult.EstimatedState.Timestamp)
+              ?? AieccsSampleRows.FirstOrDefault();
+
+        if (next is not null)
+        {
+            SelectedAieccsHistoricalSample = next;
+        }
+    }
+
+    private void RefreshAieccsComparisonProjection()
+    {
+        Replace(
+            AieccsVisualComparisonRows,
+            BuildAieccsVisualComparisonRows(_session.AieccsState.LastResult, SelectedAieccsHistoricalSample?.Result));
+        Replace(AieccsHistoricalSpatialNodes, BuildAieccsSpatialNodes(SelectedAieccsHistoricalSample?.Result));
+        Replace(AieccsHistoricalSpatialLinks, BuildAieccsSpatialLinks(SelectedAieccsHistoricalSample?.Result));
+        AieccsHistoricalSpatialHeadline = SelectedAieccsHistoricalSample is null
+            ? "请选择一条历史样本进行剖面对照。"
+            : $"历史样本 {SelectedAieccsHistoricalSample.Time} | 模式 {SelectedAieccsHistoricalSample.Mode} | 安全 {SelectedAieccsHistoricalSample.Safety}";
+    }
+
+    private void UpdateAieccsSampleRows(IReadOnlyList<AieccsCycleResult> history)
+    {
+        var nextRows = BuildAieccsSampleRows(history).ToList();
+        var selectedTimestamp = SelectedAieccsHistoricalSample?.Result.EstimatedState.Timestamp;
+        var targetTimestamps = nextRows
+            .Select(item => item.Result.EstimatedState.Timestamp)
+            .ToHashSet();
+
+        for (var index = AieccsSampleRows.Count - 1; index >= 0; index--)
+        {
+            if (!targetTimestamps.Contains(AieccsSampleRows[index].Result.EstimatedState.Timestamp))
+            {
+                AieccsSampleRows.RemoveAt(index);
+            }
+        }
+
+        for (var index = 0; index < nextRows.Count; index++)
+        {
+            var target = nextRows[index];
+            var existingIndex = FindAieccsSampleRowIndex(target.Result.EstimatedState.Timestamp);
+
+            if (existingIndex < 0)
+            {
+                AieccsSampleRows.Insert(index, target);
+                continue;
+            }
+
+            if (existingIndex != index)
+            {
+                AieccsSampleRows.Move(existingIndex, index);
+            }
+        }
+
+        if (selectedTimestamp is not null)
+        {
+            var matched = AieccsSampleRows.FirstOrDefault(item => item.Result.EstimatedState.Timestamp == selectedTimestamp.Value);
+            if (matched is not null && !ReferenceEquals(SelectedAieccsHistoricalSample, matched))
+            {
+                _selectedAieccsHistoricalSample = matched;
+                OnPropertyChanged(nameof(SelectedAieccsHistoricalSample));
+            }
+        }
+    }
+
+    private int FindAieccsSampleRowIndex(DateTimeOffset timestamp)
+    {
+        for (var index = 0; index < AieccsSampleRows.Count; index++)
+        {
+            if (AieccsSampleRows[index].Result.EstimatedState.Timestamp == timestamp)
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static IReadOnlyList<AieccsVisualizationComparisonRowViewModel> BuildAieccsVisualComparisonRows(
+        AieccsCycleResult? current,
+        AieccsCycleResult? historical)
+    {
+        if (current is null)
+        {
+            return
+            [
+                new AieccsVisualizationComparisonRowViewModel("状态", "等待 AIECCS 仿真", "-", "-", "#6A5A45")
+            ];
+        }
+
+        if (historical is null)
+        {
+            return
+            [
+                new AieccsVisualizationComparisonRowViewModel("历史样本", "当前周期", "未选中", "-", "#6A5A45")
+            ];
+        }
+
+        return
+        [
+            BuildComparisonRow("体感温度 °C", current.PerceivedTemperature.ValueC, historical.PerceivedTemperature.ValueC, "0.##"),
+            BuildComparisonRow("目标风量 m3/h", current.CoordinatedDemand.Ventilation.TargetAirflowCubicMetersPerHour, historical.CoordinatedDemand.Ventilation.TargetAirflowCubicMetersPerHour, "0.##"),
+            BuildComparisonRow("冷却需求 kW", current.CoordinatedDemand.Cooling.TargetCoolingPowerKw, historical.CoordinatedDemand.Cooling.TargetCoolingPowerKw, "0.##"),
+            BuildComparisonRow("L_f", ParseParameter(current, "L_f"), ParseParameter(historical, "L_f"), "0.###"),
+            BuildComparisonRow("C_d", ParseParameter(current, "C_d"), ParseParameter(historical, "C_d"), "0.###"),
+            BuildComparisonRow("湿帘效率 η", ParseParameter(current, "WetPadEfficiency"), ParseParameter(historical, "WetPadEfficiency"), "0.###"),
+            new AieccsVisualizationComparisonRowViewModel(
+                "模式",
+                current.SafetyDecision.Decision.Mode,
+                historical.SafetyDecision.Decision.Mode,
+                string.Equals(current.SafetyDecision.Decision.Mode, historical.SafetyDecision.Decision.Mode, StringComparison.Ordinal) ? "一致" : "已变化",
+                string.Equals(current.SafetyDecision.Decision.Mode, historical.SafetyDecision.Decision.Mode, StringComparison.Ordinal) ? "#6A5A45" : "#B54708"),
+            new AieccsVisualizationComparisonRowViewModel(
+                "安全裁决",
+                current.SafetyDecision.Approved ? "已批准" : "已拒绝",
+                historical.SafetyDecision.Approved ? "已批准" : "已拒绝",
+                current.SafetyDecision.Approved == historical.SafetyDecision.Approved ? "一致" : "已变化",
+                current.SafetyDecision.Approved == historical.SafetyDecision.Approved ? "#6A5A45" : "#A61B1B")
+        ];
+    }
+
+    private static double? ParseParameter(AieccsCycleResult result, string name) =>
+        result.DynamicParameterEstimates.TryGetValue(name, out var parameter)
+            ? parameter.Value
+            : null;
+
+    private static AieccsVisualizationComparisonRowViewModel BuildComparisonRow(
+        string metric,
+        double? current,
+        double? historical,
+        string format)
+    {
+        var currentDisplay = FormatNullable(current, format);
+        var historicalDisplay = FormatNullable(historical, format);
+        if (current is null || historical is null)
+        {
+            return new AieccsVisualizationComparisonRowViewModel(metric, currentDisplay, historicalDisplay, "-", "#6A5A45");
+        }
+
+        var delta = current.Value - historical.Value;
+        var deltaDisplay = delta == 0
+            ? "0"
+            : delta > 0
+                ? $"+{delta.ToString(format, CultureInfo.InvariantCulture)}"
+                : delta.ToString(format, CultureInfo.InvariantCulture);
+        var deltaBrush = delta switch
+        {
+            > 0 => "#B54708",
+            < 0 => "#1D6F42",
+            _ => "#6A5A45"
+        };
+        return new AieccsVisualizationComparisonRowViewModel(metric, currentDisplay, historicalDisplay, deltaDisplay, deltaBrush);
+    }
 
     private void RestoreSelectedSample()
     {
@@ -1570,6 +2430,45 @@ public sealed class SimulationWorkbenchViewModel : ViewModelBase
             "保留当前趋势，仅清空事件列表。",
             input => input.ClearStageDisturbance())
     ];
+
+    private static IReadOnlyList<SimulationAieccsPresetOption> BuildAieccsPresets() =>
+    [
+        new SimulationAieccsPresetOption(
+            "balanced",
+            "平衡",
+            "默认均衡策略，兼顾安全、湿度抑制和执行稳定性。",
+            AieccsControlParameters.Default),
+        new SimulationAieccsPresetOption(
+            "conservative",
+            "保守",
+            "提高保持时长并提前抑制湿帘，更偏向稳态与防抖。",
+            new AieccsControlParameters(
+                new CoolingConstraintParameters(
+                    MinimumEnabledHoldCycles: 4,
+                    WetPadHumiditySuppressionPercent: 80,
+                    WetPadMinimumInletOpeningPercent: 28,
+                    WetPadMinimumFanFrequencyPercent: 40))),
+        new SimulationAieccsPresetOption(
+            "aggressive",
+            "激进",
+            "缩短保持时长并放宽湿度抑制，更积极追求降温能力。",
+            new AieccsControlParameters(
+                new CoolingConstraintParameters(
+                    MinimumEnabledHoldCycles: 2,
+                    WetPadHumiditySuppressionPercent: 90,
+                    WetPadMinimumInletOpeningPercent: 22,
+                    WetPadMinimumFanFrequencyPercent: 30))),
+        new SimulationAieccsPresetOption(
+            "humid-safe",
+            "高湿安全",
+            "在高湿场景下更早关湿帘，同时提高通风联动下限。",
+            new AieccsControlParameters(
+                new CoolingConstraintParameters(
+                    MinimumEnabledHoldCycles: 3,
+                    WetPadHumiditySuppressionPercent: 75,
+                    WetPadMinimumInletOpeningPercent: 35,
+                    WetPadMinimumFanFrequencyPercent: 45)))
+    ];
 }
 
 public sealed class SimulationSignalInputViewModel : ViewModelBase
@@ -1850,6 +2749,24 @@ public sealed record SimulationSampleRowViewModel(
     string Reason,
     EnvironmentControlTickResult Tick);
 
+public sealed record SimulationAieccsDecisionRowViewModel(
+    string Kind,
+    string Device,
+    string State,
+    string Value);
+
+public sealed record SimulationAieccsSampleRowViewModel(
+    string Time,
+    string Mode,
+    string PerceivedTemperature,
+    string TargetAirflow,
+    string CoolingPower,
+    string LeakRate,
+    string DischargeCoefficient,
+    string WetPadEfficiency,
+    string Safety,
+    AieccsCycleResult Result);
+
 public sealed record SimulationFanZoneViewModel(
     string Title,
     string Hint,
@@ -1936,6 +2853,18 @@ public sealed record SimulationSignalPresetOption(
     string Title,
     string Description,
     Action<SimulationSignalInputViewModel> Apply);
+
+public sealed record SimulationAieccsPresetOption(
+    string Key,
+    string Title,
+    string Description,
+    AieccsControlParameters Parameters);
+
+public sealed record SimulationAieccsParameterSnapshotViewModel(
+    string Title,
+    string Summary,
+    string ResultSummary,
+    AieccsControlParameters Parameters);
 
 public sealed class SimulationSignalEventItemViewModel : ViewModelBase
 {

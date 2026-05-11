@@ -1,4 +1,5 @@
-﻿using Awing.EnvironmentControl.Domain.Configurations;
+using Awing.EnvironmentControl.Domain.AIECCS.Models;
+using Awing.EnvironmentControl.Domain.Configurations;
 using Awing.EnvironmentControl.Domain.Runtime.Execution;
 using Awing.EnvironmentControl.Domain.Runtime.Models;
 
@@ -218,6 +219,8 @@ public sealed class EnvironmentSimulationSession
     public ControlCommandScheduleState CommandScheduleState { get; set; } = ControlCommandScheduleState.Empty;
     public List<ControlCommand> DispatchedCommands { get; } = [];
     public List<EnvironmentControlTickResult> TickHistory { get; } = [];
+    public AieccsSimulationState AieccsState { get; } = new();
+    public AieccsControlParameters AieccsControlParameters { get; set; } = AieccsControlParameters.Default;
 
     public void Reset(EnvironmentControlInput input, DateTimeOffset? startTime = null)
     {
@@ -230,5 +233,9 @@ public sealed class EnvironmentSimulationSession
         CommandScheduleState = ControlCommandScheduleState.Empty;
         DispatchedCommands.Clear();
         TickHistory.Clear();
+        AieccsControlParameters = AieccsControlParameters.Default;
+        AieccsState.CurrentState = new Domain.AIECCS.Models.AieccsCycleState(null, new Dictionary<string, Domain.AIECCS.Models.ParameterEstimate>());
+        AieccsState.LastResult = null;
+        AieccsState.History.Clear();
     }
 }

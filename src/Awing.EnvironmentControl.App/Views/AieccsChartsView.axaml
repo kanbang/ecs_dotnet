@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Awing.EnvironmentControl.App.ViewModels"
+             xmlns:sp="clr-namespace:ScottPlot.Avalonia;assembly=ScottPlot.Avalonia"
+             x:Class="Awing.EnvironmentControl.App.Views.AieccsChartsView"
+             x:DataType="vm:SimulationWorkbenchViewModel">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="12">
+      <Border Background="#FBF7EF" BorderBrush="#D7D0C3" BorderThickness="1" CornerRadius="8" Padding="10">
+        <sp:AvaPlot x:Name="PerceivedTemperaturePlot" Height="210" />
+      </Border>
+      <Border Background="#FBF7EF" BorderBrush="#D7D0C3" BorderThickness="1" CornerRadius="8" Padding="10">
+        <sp:AvaPlot x:Name="TargetAirflowPlot" Height="210" />
+      </Border>
+      <Border Background="#FBF7EF" BorderBrush="#D7D0C3" BorderThickness="1" CornerRadius="8" Padding="10">
+        <sp:AvaPlot x:Name="CoolingDemandPlot" Height="210" />
+      </Border>
+      <Border Background="#FBF7EF" BorderBrush="#D7D0C3" BorderThickness="1" CornerRadius="8" Padding="10">
+        <sp:AvaPlot x:Name="WetPadEfficiencyPlot" Height="210" />
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

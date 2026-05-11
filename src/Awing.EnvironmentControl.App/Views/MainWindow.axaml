@@ -567,6 +567,306 @@
 
         </Grid>
       </TabItem>
+      <TabItem Header="AIECCS仿真">
+        <Grid Margin="8"
+              ColumnDefinitions="360,8,*"
+              RowDefinitions="Auto,12,*">
+          <Border Grid.Column="0"
+                  Grid.RowSpan="3"
+                  Classes="section-card"
+                  Background="#FBFCF8">
+            <StackPanel DataContext="{Binding SimulationWorkbench}"
+                        x:DataType="vm:SimulationWorkbenchViewModel"
+                        Spacing="12">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="section-title" Text="AIECCS 运行摘要" />
+                <TextBlock Foreground="#5A6B7B"
+                           Text="{Binding AieccsStatusSummary}"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+
+              <Border Classes="table-frame">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                  <StackPanel Spacing="0">
+                    <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                      <Grid ColumnDefinitions="130,*">
+                        <TextBlock Classes="header-cell" Text="项目" />
+                        <TextBlock Grid.Column="1" Classes="header-cell" Text="值" />
+                      </Grid>
+                    </Border>
+                    <ItemsControl ItemsSource="{Binding AieccsSummaryRows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SimulationKeyValueRowViewModel">
+                          <Border Classes="table-row">
+                            <Grid ColumnDefinitions="130,*">
+                              <TextBlock Classes="body-cell" Text="{Binding Name}" />
+                              <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding Value}" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </ScrollViewer>
+              </Border>
+
+              <Border BorderBrush="#C8D7E4"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="10"
+                      Background="#F8FBFE">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                    <TextBlock Foreground="#1F3A56"
+                               FontWeight="Bold"
+                               Text="冷却约束参数" />
+                    <TextBlock Grid.Column="1"
+                               Foreground="#5A6B7B"
+                               Text="{Binding ActiveAieccsPresetTitle, StringFormat=当前预设：{0}}" />
+                  </Grid>
+                  <ItemsControl ItemsSource="{Binding AieccsPresets}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SimulationAieccsPresetOption">
+                        <Button Margin="0,0,4,4"
+                                Classes="scenario-chip"
+                                Content="{Binding Title}"
+                                Tag="{Binding Key}"
+                                ToolTip.Tip="{Binding Description}"
+                                Click="ApplySimulationAieccsPreset_Click" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Grid ColumnDefinitions="150,*,76"
+                        RowDefinitions="Auto,Auto,Auto,Auto"
+                        ColumnSpacing="8"
+                        RowSpacing="6">
+                    <TextBlock VerticalAlignment="Center" Foreground="#35516B" Text="最小保持周期" />
+                    <Slider Grid.Column="1"
+                            Minimum="1"
+                            Maximum="8"
+                            TickFrequency="1"
+                            IsSnapToTickEnabled="True"
+                            Value="{Binding AieccsMinimumEnabledHoldCycles}" />
+                    <TextBox Grid.Column="2"
+                             Height="28"
+                             VerticalContentAlignment="Center"
+                             Text="{Binding AieccsMinimumEnabledHoldCycles}" />
+
+                    <TextBlock Grid.Row="1" VerticalAlignment="Center" Foreground="#35516B" Text="高湿抑制阈值 %" />
+                    <Slider Grid.Row="1"
+                            Grid.Column="1"
+                            Minimum="40"
+                            Maximum="100"
+                            Value="{Binding AieccsWetPadHumiditySuppressionPercent}" />
+                    <TextBox Grid.Row="1"
+                             Grid.Column="2"
+                             Height="28"
+                             VerticalContentAlignment="Center"
+                             Text="{Binding AieccsWetPadHumiditySuppressionPercent}" />
+
+                    <TextBlock Grid.Row="2" VerticalAlignment="Center" Foreground="#35516B" Text="最小进风口开度 %" />
+                    <Slider Grid.Row="2"
+                            Grid.Column="1"
+                            Minimum="0"
+                            Maximum="100"
+                            Value="{Binding AieccsWetPadMinimumInletOpeningPercent}" />
+                    <TextBox Grid.Row="2"
+                             Grid.Column="2"
+                             Height="28"
+                             VerticalContentAlignment="Center"
+                             Text="{Binding AieccsWetPadMinimumInletOpeningPercent}" />
+
+                    <TextBlock Grid.Row="3" VerticalAlignment="Center" Foreground="#35516B" Text="最小风机频率 %" />
+                    <Slider Grid.Row="3"
+                            Grid.Column="1"
+                            Minimum="0"
+                            Maximum="100"
+                            Value="{Binding AieccsWetPadMinimumFanFrequencyPercent}" />
+                    <TextBox Grid.Row="3"
+                             Grid.Column="2"
+                             Height="28"
+                             VerticalContentAlignment="Center"
+                             Text="{Binding AieccsWetPadMinimumFanFrequencyPercent}" />
+                  </Grid>
+                  <TextBlock Foreground="#6A5A45"
+                             FontSize="12"
+                             Text="修改参数后点击“应用当前输入”，下一轮 AIECCS 仿真将按新的约束执行。"
+                             TextWrapping="Wrap" />
+                  <Grid ColumnDefinitions="*,8,*,8,*">
+                    <Button Background="#1F5A91"
+                            Foreground="White"
+                            Content="保存当前参数"
+                            Click="CaptureSimulationAieccsParameters_Click" />
+                    <Button Grid.Column="2"
+                            Background="#6A7D8F"
+                            Foreground="White"
+                            Content="套用选中快照"
+                            Click="ApplySelectedSimulationAieccsParameters_Click" />
+                    <Button Grid.Column="4"
+                            Background="#8A5A2B"
+                            Foreground="White"
+                            Content="清空历史并重跑"
+                            Click="ResetReplaySimulationAieccsParameters_Click" />
+                  </Grid>
+                  <TextBlock Foreground="#5A6B7B"
+                             FontSize="12"
+                             Text="{Binding AieccsParameterComparisonSummary}"
+                             TextWrapping="Wrap" />
+                  <Border Classes="table-frame">
+                    <Grid RowDefinitions="Auto,*">
+                      <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                        <Grid ColumnDefinitions="120,260,*">
+                          <TextBlock Classes="header-cell" Text="快照" />
+                          <TextBlock Grid.Column="1" Classes="header-cell" Text="参数摘要" />
+                          <TextBlock Grid.Column="2" Classes="header-cell" Text="结果摘要" />
+                        </Grid>
+                      </Border>
+                      <ListBox Grid.Row="1"
+                               ItemsSource="{Binding AieccsParameterSnapshots}"
+                               SelectedItem="{Binding SelectedAieccsParameterSnapshot}"
+                               BorderThickness="0"
+                               Background="Transparent"
+                               MaxHeight="220">
+                        <ListBox.ItemTemplate>
+                          <DataTemplate x:DataType="vm:SimulationAieccsParameterSnapshotViewModel">
+                            <Border Classes="table-row" Padding="6,4">
+                              <Grid ColumnDefinitions="120,260,*">
+                                <TextBlock Classes="compact-cell" Text="{Binding Title}" />
+                                <TextBlock Grid.Column="1" Classes="compact-cell" Text="{Binding Summary}" />
+                                <TextBlock Grid.Column="2" Classes="compact-cell" Text="{Binding ResultSummary}" />
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ListBox.ItemTemplate>
+                      </ListBox>
+                    </Grid>
+                  </Border>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Grid.Column="2"
+                  Classes="section-card"
+                  Background="#FFFDF8">
+            <Grid DataContext="{Binding SimulationWorkbench}"
+                  x:DataType="vm:SimulationWorkbenchViewModel"
+                  RowDefinitions="Auto,10,*">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="section-title" Text="当前执行向量" />
+                <TextBlock Foreground="#5A6B7B"
+                           Text="把当前安全裁决拆成风机、进风口和冷却执行命令，便于单独审视 AIECCS 的求解结果。"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <Border Grid.Row="2" Classes="table-frame">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                  <StackPanel Spacing="0">
+                    <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                      <Grid ColumnDefinitions="90,160,100,*">
+                        <TextBlock Classes="header-cell" Text="类别" />
+                        <TextBlock Grid.Column="1" Classes="header-cell" Text="设备" />
+                        <TextBlock Grid.Column="2" Classes="header-cell" Text="状态" />
+                        <TextBlock Grid.Column="3" Classes="header-cell" Text="值" />
+                      </Grid>
+                    </Border>
+                    <ItemsControl ItemsSource="{Binding AieccsDecisionRows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SimulationAieccsDecisionRowViewModel">
+                          <Border Classes="table-row">
+                            <Grid ColumnDefinitions="90,160,100,*">
+                              <TextBlock Classes="body-cell" Text="{Binding Kind}" />
+                              <TextBlock Grid.Column="1" Classes="body-cell" Text="{Binding Device}" />
+                              <TextBlock Grid.Column="2" Classes="body-cell" Text="{Binding State}" />
+                              <TextBlock Grid.Column="3" Classes="body-cell" Text="{Binding Value}" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </ScrollViewer>
+              </Border>
+            </Grid>
+          </Border>
+
+          <Border Grid.Row="2"
+                  Grid.Column="2"
+                  Classes="section-card"
+                  Background="#FFFDF8">
+            <Grid DataContext="{Binding SimulationWorkbench}"
+                  x:DataType="vm:SimulationWorkbenchViewModel"
+                  RowDefinitions="Auto,10,260,12,*">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="section-title" Text="AIECCS 历史采样" />
+                <TextBlock Foreground="#5A6B7B"
+                           Text="按时间倒序查看 AIECCS 每轮求解的关键结果，用来对比模式切换、风量需求和动态系数变化。"
+                           TextWrapping="Wrap" />
+              </StackPanel>
+              <Border Grid.Row="2"
+                      BorderBrush="#D7D0C3"
+                      BorderThickness="1"
+                      CornerRadius="8"
+                      Background="#FBF7EF">
+                <views:AieccsChartsView DataContext="{Binding}" />
+              </Border>
+              <Border Grid.Row="4" Classes="table-frame">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Auto">
+                  <StackPanel Spacing="0">
+                    <Border Background="#EFE8DB" BorderBrush="#D7D0C3" BorderThickness="0,0,0,1">
+                      <Grid MinWidth="860" ColumnDefinitions="78,150,88,96,96,72,72,88,*">
+                        <TextBlock Classes="compact-cell" FontWeight="Bold" Text="时间" />
+                        <TextBlock Grid.Column="1" Classes="compact-cell" FontWeight="Bold" Text="模式" />
+                        <TextBlock Grid.Column="2" Classes="compact-cell" FontWeight="Bold" Text="体感温度" />
+                        <TextBlock Grid.Column="3" Classes="compact-cell" FontWeight="Bold" Text="目标风量" />
+                        <TextBlock Grid.Column="4" Classes="compact-cell" FontWeight="Bold" Text="冷却kW" />
+                        <TextBlock Grid.Column="5" Classes="compact-cell" FontWeight="Bold" Text="L_f" />
+                        <TextBlock Grid.Column="6" Classes="compact-cell" FontWeight="Bold" Text="C_d" />
+                        <TextBlock Grid.Column="7" Classes="compact-cell" FontWeight="Bold" Text="η" />
+                        <TextBlock Grid.Column="8" Classes="compact-cell" FontWeight="Bold" Text="安全裁决" />
+                      </Grid>
+                    </Border>
+                    <ItemsControl ItemsSource="{Binding AieccsSampleRows}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SimulationAieccsSampleRowViewModel">
+                          <Border Classes="table-row">
+                            <Grid MinWidth="860" ColumnDefinitions="78,150,88,96,96,72,72,88,*">
+                              <TextBlock Classes="compact-cell" Text="{Binding Time}" />
+                              <TextBlock Grid.Column="1" Classes="compact-cell" Text="{Binding Mode}" />
+                              <TextBlock Grid.Column="2" Classes="compact-cell" Text="{Binding PerceivedTemperature}" />
+                              <TextBlock Grid.Column="3" Classes="compact-cell" Text="{Binding TargetAirflow}" />
+                              <TextBlock Grid.Column="4" Classes="compact-cell" Text="{Binding CoolingPower}" />
+                              <TextBlock Grid.Column="5" Classes="compact-cell" Text="{Binding LeakRate}" />
+                              <TextBlock Grid.Column="6" Classes="compact-cell" Text="{Binding DischargeCoefficient}" />
+                              <TextBlock Grid.Column="7" Classes="compact-cell" Text="{Binding WetPadEfficiency}" />
+                              <TextBlock Grid.Column="8" Classes="compact-cell" Text="{Binding Safety}" />
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </ScrollViewer>
+              </Border>
+            </Grid>
+          </Border>
+        </Grid>
+      </TabItem>
+      <TabItem Header="AIECCS机理可视化">
+        <Border Margin="8"
+                Classes="section-card"
+                Background="#FBFCF8">
+          <views:AieccsFlowView DataContext="{Binding SimulationWorkbench}"
+                                x:DataType="vm:SimulationWorkbenchViewModel" />
+        </Border>
+      </TabItem>
       <TabItem Header="调试采样">
         <Grid Margin="8"
               ColumnDefinitions="520,8,*"
